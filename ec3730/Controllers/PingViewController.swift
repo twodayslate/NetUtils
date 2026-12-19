@@ -7,6 +7,7 @@
 //
 
 import AddressURL
+import CoreData
 import Foundation
 import SwiftUI
 import SwiftyPing
@@ -326,11 +327,11 @@ struct PingSwiftUIViewController: View {
                     LazyVStack(alignment: .leading, spacing: 0.0) {
                         ForEach(0 ..< entries.count, id: \.self) { i in
                             Text(entries[i]).multilineTextAlignment(.leading).foregroundColor(.green).tag(i).font(Font.system(.footnote, design: .monospaced))
-                        }.onChange(of: entries, perform: { _ in
+                        }.onChange(of: entries) {
                             withAnimation {
                                 reader.scrollTo(entries.count - 1, anchor: .bottom)
                             }
-                        })
+                        }
                     }.padding()
                 }
                 .background(Color.black.ignoresSafeArea(.all, edges: .horizontal))

@@ -207,9 +207,9 @@ struct PurchaseCellView: View {
     private func purchaseTerms() -> some View {
         Group {
             if isOneTimePurchase {
-                Text("Payment will be charged to your Apple ID account at the confirmation of purchase. ") + privacyAndTerms()
+                Text("Payment will be charged to your Apple ID account at the confirmation of purchase. \(privacyAndTerms())")
             } else {
-                Text("Payment will be charged to your Apple ID account at the confirmation of purchase. The subscription automatically renews unless it is canceled at least 24 hours before the end of the current period. Your account will be charged for renewal within 24 hours prior to the end of the current period. You can manage and cancel your subscriptions by going to your App Store account settings after purchase. ") + privacyAndTerms()
+                Text("Payment will be charged to your Apple ID account at the confirmation of purchase. The subscription automatically renews unless it is canceled at least 24 hours before the end of the current period. Your account will be charged for renewal within 24 hours prior to the end of the current period. You can manage and cancel your subscriptions by going to your App Store account settings after purchase. \(privacyAndTerms())")
             }
         }
         .font(.caption2)
@@ -218,13 +218,9 @@ struct PurchaseCellView: View {
     }
 
     private func privacyAndTerms() -> Text {
-        Text("By using our services you agree to and have read our ") +
-            Text("[Privacy Policy](https://zac.gorak.us/ios/privacy)")
-            .underline() +
-            Text(" and ") +
-            Text("[Terms of Use](https://zac.gorak.us/ios/terms)")
-            .underline() +
-            Text(".")
+        let privacy = Text("[Privacy Policy](https://zac.gorak.us/ios/privacy)").underline()
+        let terms = Text("[Terms of Use](https://zac.gorak.us/ios/terms)").underline()
+        return Text("By using our services you agree to and have read our \(privacy) and \(terms).")
     }
 
     private func restore() async {

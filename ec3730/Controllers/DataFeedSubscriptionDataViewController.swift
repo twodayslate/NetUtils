@@ -153,13 +153,6 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
     }
 }
 
-extension DataFeedSubscriptionTableViewController: UITextViewDelegate {
-    func textView(_: UITextView, shouldInteractWith URL: URL, in _: NSRange, interaction _: UITextItemInteraction) -> Bool {
-        open(URL, title: "")
-        return false
-    }
-}
-
 extension DataFeedSubscriptionTableViewController: DataFeedUserApiKeyDelegate {
     func didUpdateUserApiKey(_: DataFeed) {
         reloadStore()

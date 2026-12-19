@@ -100,8 +100,7 @@ final class StoreKitModel: ObservableObject {
 
         let purchaseResult: Product.PurchaseResult
         do {
-            if #available(iOS 17, *),
-               let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene {
+            if let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene {
                 purchaseResult = try await product.purchase(confirmIn: scene)
             } else {
                 purchaseResult = try await product.purchase()

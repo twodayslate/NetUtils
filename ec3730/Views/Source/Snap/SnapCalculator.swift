@@ -7,10 +7,6 @@ struct SnapPointCalculator<State: SnapState> {
         let state: State
         let offset: CGFloat
         let contentHeight: CGFloat
-
-        static var zero: SnapResult {
-            SnapResult(state: .invisibleState, offset: UIScreen.main.bounds.height, contentHeight: 0)
-        }
     }
 
     struct SnapRange {
@@ -35,7 +31,9 @@ struct SnapPointCalculator<State: SnapState> {
     }
 
     func callAsFunction(state: State) -> SnapResult {
-        results.first { $0.state == state } ?? .zero
+        if let result = results.first(where: { $0.state == state }) { return result }
+        let height = results.first.map { $0.offset + $0.contentHeight } ?? 0
+        return SnapResult(state: .invisibleState, offset: height, contentHeight: 0)
     }
 
     func callAsFunction(current: SnapResult, drag: DragGesture.Value) -> SnapResult {

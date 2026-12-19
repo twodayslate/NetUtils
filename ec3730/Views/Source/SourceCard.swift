@@ -122,16 +122,16 @@ struct SourceCardView: View {
         }
         .padding(.top, 0.5)
         .background(Color(UIColor.systemGroupedBackground))
-        .onChange(of: url) { _ in
+        .onChange(of: url) {
             urlText = url.absoluteString
         }
         .onAppear {
             webView.load(URLRequest(url: url))
         }
-        .onChange(of: source) { text in
+        .onChange(of: source) { _, text in
             updateTextView(text: text, language: language)
         }
-        .onChange(of: language) { lang in
+        .onChange(of: language) { _, lang in
             updateTextView(text: source, language: lang)
         }
         .sheet(isPresented: $showShareSheet, content: {

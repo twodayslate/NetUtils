@@ -88,9 +88,9 @@ final class DataFeedsTableViewController: PurchaseTableViewController {
     }
 }
 
-extension DataFeedsTableViewController: UITextViewDelegate {
-    func textView(_: UITextView, shouldInteractWith URL: URL, in _: NSRange, interaction _: UITextItemInteraction) -> Bool {
-        open(URL, title: "")
-        return false
+extension PurchaseTableViewController: UITextViewDelegate {
+    func textView(_: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
+        guard case let .link(url) = textItem.content else { return defaultAction }
+        return UIAction { [weak self] _ in self?.open(url, title: "") }
     }
 }

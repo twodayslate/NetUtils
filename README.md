@@ -18,7 +18,7 @@ NetUtils is a Network Utility application that can do a whole lot, including:
 
 ### In-app purchases
 
-NetUtils uses StoreKit 2 on iOS 15 and later. StoreKit verifies purchases on the device. Building the app requires no App Store shared secret.
+NetUtils requires iOS 26 or later and uses StoreKit 2. StoreKit verifies purchases on the device. Building the app requires no App Store shared secret.
 
 WhoisXML supports monthly and yearly subscriptions and a one-time purchase. Google Web Risk has a separate one-time purchase. Users can also enter their own service API keys under **Settings → Data Feeds**. The default service keys are stored on [Cloudflare Workers](https://www.cloudflare.com/products/cloudflare-workers/).
 

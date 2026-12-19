@@ -116,7 +116,7 @@ class DataFeedUserApiKeyTableViewController: UITableViewController {
 
         title = subscriber.name
 
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Save", style: .done, target: self, action: #selector(save(_:)))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Save", style: .prominent, target: self, action: #selector(save(_:)))
     }
 
     @objc func save(_: Any?) {
@@ -162,8 +162,8 @@ class DataFeedUserApiKeyTableViewController: UITableViewController {
 }
 
 extension DataFeedUserApiKeyTableViewController: UITextViewDelegate {
-    func textView(_: UITextView, shouldInteractWith URL: URL, in _: NSRange, interaction _: UITextItemInteraction) -> Bool {
-        open(URL, title: "")
-        return false
+    func textView(_: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
+        guard case let .link(url) = textItem.content else { return defaultAction }
+        return UIAction { [weak self] _ in self?.open(url, title: "") }
     }
 }

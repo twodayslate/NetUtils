@@ -115,7 +115,6 @@ final class StoreKitModelTests: XCTestCase {
 
     @MainActor
     func testCancelledPurchaseLeavesFeedLocked() async throws {
-        guard #available(iOS 17, *) else { throw XCTSkip("Requires StoreKit error simulation.") }
         let store = StoreKitModel()
         await store.loadProducts()
         let product = try XCTUnwrap(store.products["googlewebrisk.onetime"])
@@ -128,7 +127,6 @@ final class StoreKitModelTests: XCTestCase {
 
     @MainActor
     func testFailedRestorePreservesExistingAccess() async throws {
-        guard #available(iOS 17, *) else { throw XCTSkip("Requires StoreKit error simulation.") }
         let store = StoreKitModel()
         await store.loadProducts()
         let product = try XCTUnwrap(store.products["whois.onetime"])
@@ -144,7 +142,6 @@ final class StoreKitModelTests: XCTestCase {
 
     @MainActor
     func testFailedVerificationDoesNotGrantAccess() async throws {
-        guard #available(iOS 17, *) else { throw XCTSkip("Requires StoreKit error simulation.") }
         let store = StoreKitModel()
         await store.loadProducts()
         let product = try XCTUnwrap(store.products["googlewebrisk.onetime"])

@@ -4,13 +4,12 @@ protocol DataFeedPurchaseProtocol: DataFeedService {
     var purchaseGroup: PurchaseGroup { get }
 }
 
+@MainActor
 extension DataFeedPurchaseProtocol {
-    @MainActor
     var paid: Bool {
         StoreKitModel.shared.owns(purchaseGroup)
     }
 
-    @MainActor
     var owned: Bool {
         #if DEBUG
             if purchaseGroup == .whois, UserDefaults.standard.bool(forKey: "FASTLANE_SNAPSHOT") {

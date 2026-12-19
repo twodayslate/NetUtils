@@ -37,13 +37,13 @@ struct ContentView: View {
             .onAppear {
                 updateTheme(theme)
             }
-            .onChange(of: model.selectedScreen) { value in
+            .onChange(of: model.selectedScreen) { _, value in
                 setScreen(value)
             }
-            .onChange(of: theme) { value in
+            .onChange(of: theme) { _, value in
                 updateTheme(value)
             }
-            .onChange(of: reachability.connection) { _ in
+            .onChange(of: reachability.connection) {
                 // Update the modal so we get new icons for connectivity
                 model.objectWillChange.send()
             }

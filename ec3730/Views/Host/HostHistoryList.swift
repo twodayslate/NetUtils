@@ -1,4 +1,5 @@
 import AddressURL
+import CoreData
 import SwiftUI
 
 struct HostHistoryList: View {
