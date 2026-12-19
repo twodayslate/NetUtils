@@ -44,7 +44,7 @@ struct PurchaseCellView: View {
                     .renderingMode(.template)
                     .resizable()
                     .foregroundColor(.accentColor)
-                    .aspectRatio(contentMode: .fit)
+                    .scaledToFit()
                     .frame(width: imageSize)
                 VStack(alignment: .leading) {
                     Text(heading)
