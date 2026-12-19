@@ -12,6 +12,8 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
     private let subscriber: DataFeedPurchaseProtocol
     private var sections = [Section]()
 
+    override var purchaseGroup: PurchaseGroup? { subscriber.purchaseGroup }
+
     init(subscriber: DataFeedPurchaseProtocol) {
         self.subscriber = subscriber
         super.init(style: .insetGrouped)

@@ -32,6 +32,71 @@ final class StoreKitModelTests: XCTestCase {
     }
 
     @MainActor
+    private func waitForPrices(in store: StoreKitModel, currency: String) async {
+        let updated = expectation(description: "StoreKit delivered prices in \(currency)")
+        let observer = store.$products
+            .first { products in
+                Set(products.keys) == PurchaseGroup.allProductIDs &&
+                    products.values.allSatisfy { $0.priceFormatStyle.currencyCode == currency }
+            }
+            .sink { _ in updated.fulfill() }
+        defer { observer.cancel() }
+        await fulfillment(of: [updated], timeout: 10)
+    }
+
+    @MainActor
+    func testStorefrontChangesRefreshDisplayedPrices() async throws {
+        let store = StoreKitModel()
+        session.storefront = "USA"
+        store.start()
+        await waitForPrices(in: store, currency: "USD")
+
+        let id = "whois.yearly.auto"
+        for (storefront, currency) in [("GBR", "GBP"), ("USA", "USD")] {
+            session.storefront = storefront
+            await waitForPrices(in: store, currency: currency)
+            let available = try await Product.products(for: [id])
+            let expected = try XCTUnwrap(available.first)
+            let displayed = try XCTUnwrap(store.products[id])
+            XCTAssertEqual(displayed.displayPrice, expected.displayPrice)
+            XCTAssertTrue(displayed.purchaseTitle.contains(expected.displayPrice))
+        }
+    }
+
+    @MainActor
+    func testRestoreReportsMissingSelectedFeedDespiteUnrelatedPurchase() async throws {
+        let store = StoreKitModel.shared
+        await store.loadProducts()
+        let product = try XCTUnwrap(store.products["googlewebrisk.onetime"])
+        _ = try await store.purchase(product)
+
+        let whois = DataFeedSubscriptionTableViewController(subscriber: WhoisXml.current)
+        let whoisMessage = try await whois.restorePurchases()
+        XCTAssertEqual(whoisMessage, "No active purchases were found for this data feed.")
+        XCTAssertFalse(store.owns(.whois))
+
+        let webRisk = DataFeedSubscriptionTableViewController(subscriber: GoogleWebRisk.current)
+        let webRiskMessage = try await webRisk.restorePurchases()
+        XCTAssertNil(webRiskMessage)
+        XCTAssertTrue(store.owns(.webRisk))
+
+        let allFeeds = DataFeedsTableViewController(style: .grouped)
+        let allFeedsMessage = try await allFeeds.restorePurchases()
+        XCTAssertNil(allFeedsMessage)
+    }
+
+    @MainActor
+    func testRestoreReportsNoPurchasesForSelectedFeedAndAllFeeds() async throws {
+        let feed = DataFeedSubscriptionTableViewController(subscriber: WhoisXml.current)
+        let feedMessage = try await feed.restorePurchases()
+        XCTAssertEqual(feedMessage, "No active purchases were found for this data feed.")
+
+        let allFeeds = DataFeedsTableViewController(style: .grouped)
+        let allFeedsMessage = try await allFeeds.restorePurchases()
+        XCTAssertEqual(allFeedsMessage, "No active purchases were found.")
+    }
+
+    @MainActor
     func testCatalogMatchesConfiguredFeeds() async {
         let store = StoreKitModel()
         await store.loadProducts()

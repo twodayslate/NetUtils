@@ -6,6 +6,8 @@ class PurchaseTableViewController: UITableViewController {
     let store = StoreKitModel.shared
     private var storeChanges: AnyCancellable?
 
+    var purchaseGroup: PurchaseGroup? { nil }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Restore", style: .plain, target: self, action: #selector(restore))
@@ -23,14 +25,21 @@ class PurchaseTableViewController: UITableViewController {
     @objc private func restore() {
         Task {
             do {
-                try await store.restore()
-                if store.purchasedIdentifiers.isEmpty {
-                    alert(with: "No active purchases were found.")
+                if let message = try await restorePurchases() {
+                    alert(with: message)
                 }
             } catch {
                 alert(with: error)
             }
         }
+    }
+
+    func restorePurchases() async throws -> String? {
+        try await store.restore()
+        if let purchaseGroup {
+            return store.owns(purchaseGroup) ? nil : "No active purchases were found for this data feed."
+        }
+        return store.purchasedIdentifiers.isEmpty ? "No active purchases were found." : nil
     }
 
     func buy(_ product: Product) {

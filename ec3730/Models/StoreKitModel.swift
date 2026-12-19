@@ -44,8 +44,10 @@ final class StoreKitModel: ObservableObject {
     @Published private(set) var hasCheckedEntitlements = false
 
     private var updates: Task<Void, Never>?
+    private var storefrontUpdates: Task<Void, Never>?
     private var refresh: Task<Void, Never>?
     private var expiration: Task<Void, Never>?
+    private var productsNeedReload = false
 
     func start() {
         guard updates == nil else { return }
@@ -58,12 +60,21 @@ final class StoreKitModel: ObservableObject {
                 await self.process(transaction)
             }
         }
+        storefrontUpdates = Task { [weak self] in
+            for await _ in Storefront.updates {
+                guard let self else { return }
+                // Stop displaying prices from the previous storefront while the catalog reloads.
+                self.products = [:]
+                await self.loadProducts()
+            }
+        }
         Task { await refreshEntitlements() }
         Task { await loadProducts() }
     }
 
     deinit {
         updates?.cancel()
+        storefrontUpdates?.cancel()
         expiration?.cancel()
     }
 
@@ -76,17 +87,26 @@ final class StoreKitModel: ObservableObject {
     }
 
     func loadProducts() async {
-        guard !isLoadingProducts else { return }
+        guard !isLoadingProducts else {
+            productsNeedReload = true
+            return
+        }
         isLoadingProducts = true
         defer { isLoadingProducts = false }
 
-        do {
-            let available = try await Product.products(for: PurchaseGroup.allProductIDs)
-            products = Dictionary(uniqueKeysWithValues: available.map { ($0.id, $0) })
-        } catch {
-            // Keep previously loaded prices. The purchase screens offer a retry for missing products.
-            print("Failed to load products: \(error.localizedDescription)")
-        }
+        repeat {
+            productsNeedReload = false
+            do {
+                let available = try await Product.products(for: PurchaseGroup.allProductIDs)
+                // A storefront change during this request requires a fresh catalog.
+                if !productsNeedReload {
+                    products = Dictionary(uniqueKeysWithValues: available.map { ($0.id, $0) })
+                }
+            } catch {
+                // Keep previously loaded prices. The purchase screens offer a retry for missing products.
+                print("Failed to load products: \(error.localizedDescription)")
+            }
+        } while productsNeedReload
     }
 
     func purchase(_ product: Product) async throws -> PurchaseOutcome {
