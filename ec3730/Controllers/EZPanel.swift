@@ -4,12 +4,8 @@ import SwiftUI
  An simple NavigationView that has an X in the top right
  */
 struct EZPanel<Content: View>: View {
-    let content: () -> Content
+    @ViewBuilder let content: () -> Content
     @Environment(\.presentationMode) var presentationMode: Binding<PresentationMode>
-
-    init(@ViewBuilder content: @escaping () -> Content) {
-        self.content = content
-    }
 
     var body: some View {
         NavigationView {

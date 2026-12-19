@@ -11,50 +11,48 @@ struct DeviceInfoSectionView: View {
     }
 
     var body: some View {
-        Group {
-            if section.enabled {
-                FSDisclosureGroup(isExpanded: $isExpanded, content: {
-                    VStack(spacing: 0) {
+        if section.enabled {
+            FSDisclosureGroup(isExpanded: $isExpanded, content: {
+                VStack(spacing: 0) {
+                    ForEach(Array(section.rows.enumerated()), id: \.offset) { _, row in
+                        row
+                    }
+                }
+                .cornerRadius(6)
+            }, label: {
+                HStack(alignment: .center) {
+                    Text(section.title).font(.headline).padding()
+                    Spacer()
+                }
+            })
+            .background(Color(UIColor.systemGroupedBackground))
+            .contextMenu {
+                Button(action: {
+                    withAnimation {
+                        isExpanded.toggle()
+                    }
+                }, label: {
+                    Label(isExpanded ? "Collapse" : "Expand", systemImage: isExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
+                })
+                Button(action: {
+                    withAnimation {
+                        focused.toggle()
+                    }
+                }, label: {
+                    Label("Focus", systemImage: "rectangle.and.text.magnifyingglass")
+                })
+            }
+            .sheet(isPresented: $focused, content: {
+                EZPanel(content: {
+                    ScrollView {
                         ForEach(Array(section.rows.enumerated()), id: \.offset) { _, row in
                             row
                         }
                     }
-                    .cornerRadius(6)
-                }, label: {
-                    HStack(alignment: .center) {
-                        Text(section.title).font(.headline).padding()
-                        Spacer()
-                    }
+                    .navigationTitle(section.title)
+                    .navigationBarTitleDisplayMode(.inline)
                 })
-                .background(Color(UIColor.systemGroupedBackground))
-                .contextMenu {
-                    Button(action: {
-                        withAnimation {
-                            isExpanded.toggle()
-                        }
-                    }, label: {
-                        Label(isExpanded ? "Collapse" : "Expand", systemImage: isExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
-                    })
-                    Button(action: {
-                        withAnimation {
-                            focused.toggle()
-                        }
-                    }, label: {
-                        Label("Focus", systemImage: "rectangle.and.text.magnifyingglass")
-                    })
-                }
-                .sheet(isPresented: $focused, content: {
-                    EZPanel(content: {
-                        ScrollView {
-                            ForEach(Array(section.rows.enumerated()), id: \.offset) { _, row in
-                                row
-                            }
-                        }
-                        .navigationTitle(section.title)
-                        .navigationBarTitleDisplayMode(.inline)
-                    })
-                })
-            }
+            })
         }
     }
 }
