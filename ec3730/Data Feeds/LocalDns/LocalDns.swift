@@ -3,7 +3,6 @@ import CloudKit
 import CoreData
 import Foundation
 import KeychainAccess
-import StoreKit
 
 final class LocalDns: DataFeedSingleton {
     var name: String = "Simple IP Lookup"

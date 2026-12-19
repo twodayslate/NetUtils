@@ -3,15 +3,17 @@ import StoreKit
 import SwiftUI
 
 struct PurchaseCellView: View {
-    @ObservedObject var model: StoreKitModel
+    let group: PurchaseGroup
+    @ObservedObject private var model = StoreKitModel.shared
     @ObservedObject var sectionModel: HostSectionModel
 
     @EnvironmentObject var demoSheet: DemoSheet
     @EnvironmentObject var navigation: NavigationSplitTabModel<ScreenId>
 
-    @State var isRestoring: Bool = false
-    @State var showDemoData: Bool = false
-    @State var subscriptionPeriod = Int.random(in: 0 ..< 100) > 50 ? Product.SubscriptionPeriod.Unit.month : .year
+    @State private var subscriptionPeriod = Product.SubscriptionPeriod.Unit.month
+    @State private var isWorking = false
+    @State private var showMessage = false
+    @State private var message = ""
 
     var heading: String {
         sectionModel.dataFeed.name
@@ -30,7 +32,7 @@ struct PurchaseCellView: View {
     }
 
     var isOneTimePurchase: Bool {
-        model.defaultProduct?.type == .nonConsumable
+        group == .webRisk
     }
 
     @State var supportsIntroOffer = false
@@ -64,15 +66,10 @@ struct PurchaseCellView: View {
             .frame(maxWidth: .infinity)
             .padding(.bottom, 6)
 
-            if !isOneTimePurchase, supportsIntroOffer {
-                let promoUnitType = product?.subscription?.introductoryOffer?.period.unit ?? Product.SubscriptionPeriod.Unit.day
-
-                let unitType = product?.subscription?.subscriptionPeriod.unit ?? .month
-
-                (Text("Start your free \(product?.subscription?.introductoryOffer?.period.value ?? 3)-\(promoUnitType.debugDescription.lowercased()) trial").bold() + Text(" then all \(heading) Data is available for \(product?.displayPrice ?? "-")/\(unitType.debugDescription.lowercased()) automatically"))
+            if supportsIntroOffer, let offer = product?.subscription?.introductoryOffer {
+                Text("Try free for \(offer.period.displayDuration). The subscription then renews automatically at the price below.")
                     .font(.footnote)
-                    .foregroundColor(Color(uiColor: UIColor.secondaryLabel))
-                    .multilineTextAlignment(.leading)
+                    .foregroundColor(.secondary)
             }
 
             VStack(alignment: .center) {
@@ -91,7 +88,7 @@ struct PurchaseCellView: View {
                                 }, label: {
                                     Label("Restore", systemImage: "arrow.clockwise.circle")
                                 })
-                                .disabled(isRestoring)
+                                .disabled(model.isProcessing)
                                 Spacer()
 
                                 Button {
@@ -118,12 +115,13 @@ struct PurchaseCellView: View {
         .padding()
         .background(Color(UIColor.systemBackground))
         .contextMenu(menuItems: {
-            Button {
-                Task {
-                    await buy()
+            if let product {
+                Button {
+                    Task { await buy(product) }
+                } label: {
+                    Label(product.purchaseTitle, systemImage: "lock")
                 }
-            } label: {
-                Label(isOneTimePurchase ? "Buy" : "Subscribe", systemImage: "lock")
+                .disabled(model.isProcessing || !model.hasCheckedEntitlements)
             }
             Button {
                 Task {
@@ -132,7 +130,8 @@ struct PurchaseCellView: View {
             } label: {
                 Label("Restore", systemImage: "arrow.clockwise")
             }
-            if !isOneTimePurchase {
+            .disabled(model.isProcessing)
+            if subscriptions.count > 1 {
                 Button {
                     if subscriptionPeriod == .month {
                         subscriptionPeriod = .year
@@ -156,58 +155,51 @@ struct PurchaseCellView: View {
             }
         })
         .task(id: product) {
-            withAnimation {
-                supportsIntroOffer = false
-            }
-            let value = await product?.subscription?.isEligibleForIntroOffer ?? false
-            withAnimation {
-                supportsIntroOffer = value
-            }
+            supportsIntroOffer = false
+            guard let subscription = product?.subscription,
+                  subscription.introductoryOffer?.paymentMode == .freeTrial else { return }
+            let eligible = await subscription.isEligibleForIntroOffer
+            guard !Task.isCancelled else { return }
+            supportsIntroOffer = eligible
+        }
+        .alert("App Store", isPresented: $showMessage) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(message)
         }
     }
 
-    var product: Product? {
+    private var subscriptions: [Product] {
+        model.products(for: group).filter { $0.type == .autoRenewable }
+    }
+
+    private var product: Product? {
         if isOneTimePurchase {
-            return model.defaultProduct
+            return model.products(for: group).first
         }
-
-        return model.products?.filter {
-            $0.subscription?.subscriptionPeriod.unit == subscriptionPeriod
-        }.first ?? model.defaultProduct
+        return subscriptions.first { $0.subscription?.subscriptionPeriod.unit == subscriptionPeriod } ?? subscriptions.first
     }
 
+    @ViewBuilder
     private func buyButton() -> some View {
-        Button(action: {
-            Task {
-                await buy()
+        if isWorking || !model.hasCheckedEntitlements || (product == nil && model.isLoadingProducts) {
+            ProgressView().frame(maxWidth: .infinity)
+        } else if let product {
+            Button {
+                Task { await buy(product) }
+            } label: {
+                Text(product.purchaseTitle)
+                    .bold()
+                    .padding()
+                    .frame(maxWidth: .infinity)
+                    .background(Color.accentColor)
+                    .foregroundColor(.white)
+                    .cornerRadius(Style.buyButtonCornerRadius)
             }
-        }, label: {
-            Group {
-                if isOneTimePurchase {
-                    Text("Buy Now for only \(product?.displayPrice ?? "-")").bold()
-                } else {
-                    Text("Subscibe Now for only \(product?.displayPrice ?? "-")").bold()
-                }
-            }
-            .opacity(isRestoring ? 0.5 : 1.0)
-            .padding()
-            .frame(maxWidth: .infinity)
-            .background(Color.accentColor)
-            .foregroundColor(.white)
-            .cornerRadius(Style.buyButtonCornerRadius)
-        })
-        .opacity(isRestoring ? 0.5 : 1.0)
-        .disabled(isRestoring)
-        .overlay {
-            RoundedRectangle(cornerRadius: Style.buyButtonCornerRadius)
-                .strokeBorder(Color.accentColor, lineWidth: 2)
-                .opacity(isRestoring ? 1.0 : 0.0)
-        }
-        .overlay {
-            if isRestoring {
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .tint(.accentColor)
+            .disabled(model.isProcessing)
+        } else {
+            Button("Prices unavailable. Try again") {
+                Task { await model.loadProducts() }
             }
         }
     }
@@ -235,34 +227,34 @@ struct PurchaseCellView: View {
             Text(".")
     }
 
-    func restore() async {
-        isRestoring = true
+    private func restore() async {
+        isWorking = true
+        defer { isWorking = false }
         do {
             try await model.restore()
-            await syncDataFeedPurchaseState()
-        } catch {}
-        isRestoring = false
+            if !model.owns(group) {
+                presentMessage("No active purchases were found for this data feed.")
+            }
+        } catch {
+            presentMessage(error.localizedDescription)
+        }
     }
 
-    func buy() async {
-        // TODO: generalize block
-        guard let product else {
-            return
-        }
-        isRestoring = true
+    private func buy(_ product: Product) async {
+        isWorking = true
+        defer { isWorking = false }
         do {
-            _ = try await model.purchase(product)
-            await syncDataFeedPurchaseState()
-        } catch {}
-        isRestoring = false
+            if try await model.purchase(product) == .pending {
+                presentMessage("Your purchase is pending approval.")
+            }
+        } catch {
+            presentMessage(error.localizedDescription)
+        }
     }
 
-    private func syncDataFeedPurchaseState() async {
-        guard let purchase = sectionModel.dataFeed as? DataFeedPurchaseProtocol else {
-            return
-        }
-        await purchase.retrieve()
-        await purchase.verify()
+    private func presentMessage(_ text: String) {
+        message = text
+        showMessage = true
     }
 }
 
@@ -270,13 +262,13 @@ struct LockedCellView_Previews: PreviewProvider {
     static var previews: some View {
         Group {
             Group {
-                PurchaseCellView(model: StoreKitModel.whois, sectionModel: WhoisXmlDnsSectionModel())
+                PurchaseCellView(group: .whois, sectionModel: WhoisXmlDnsSectionModel())
             }
             Group {
-                PurchaseCellView(model: StoreKitModel.webrisk, sectionModel: GoogleWebRiskSectionModel())
+                PurchaseCellView(group: .webRisk, sectionModel: GoogleWebRiskSectionModel())
             }
             Group {
-                PurchaseCellView(model: StoreKitModel.whois, sectionModel: WhoisXmlDnsSectionModel())
+                PurchaseCellView(group: .whois, sectionModel: WhoisXmlDnsSectionModel())
             }.preferredColorScheme(.dark)
         }.environmentObject(NavigationSplitTabModel(root: ScreenId.host, screens: [.host, .settings]))
     }

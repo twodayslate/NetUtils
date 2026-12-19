@@ -1,27 +1,21 @@
-//
-//  DataFeedSubscriptionDataViewController.swift
-//  ec3730
-//
-//  Created by Zachary Gorak on 10/10/19.
-//  Copyright © 2019 Zachary Gorak. All rights reserved.
-//
-
-import Foundation
 import StoreKit
 import UIKit
 
-class DataFeedSubscriptionTableViewController: UITableViewController {
-    let subscriber: DataFeed
-    let manager: DataFeedSubscriptionCellManager
-    var iapDelegate: DataFeedInAppPurchaseUpdateDelegate?
-    var userApiUpdateDelegate: DataFeedUserApiKeyDelegate?
+final class DataFeedSubscriptionTableViewController: PurchaseTableViewController {
+    private enum Section {
+        case products([Product])
+        case unavailable
+        case usage
+        case apiKey
+    }
 
-    init(subscriber: DataFeed) {
+    private let subscriber: DataFeedPurchaseProtocol
+    private var sections = [Section]()
+
+    init(subscriber: DataFeedPurchaseProtocol) {
         self.subscriber = subscriber
-
-        manager = DataFeedSubscriptionCellManager(subscriber: self.subscriber)
-
         super.init(style: .insetGrouped)
+        title = subscriber.name
     }
 
     @available(*, unavailable)
@@ -29,246 +23,131 @@ class DataFeedSubscriptionTableViewController: UITableViewController {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override func viewDidLoad() {
-        super.viewDidLoad()
+    override func reloadStore() {
+        let products = store.products(for: subscriber.purchaseGroup)
+        let subscriptions = products.filter { $0.type == .autoRenewable }
+        let oneTime = products.filter { $0.type == .nonConsumable }
 
-        title = subscriber.name
-
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Restore", style: .plain, target: self, action: #selector(restore(_:)))
-    }
-
-    @objc func restore(_: Any?) {
-        guard let purchase = subscriber as? DataFeedPurchaseProtocol else {
-            return
+        sections = []
+        if !subscriptions.isEmpty {
+            sections.append(.products(subscriptions))
         }
-
-        Task {
-            do {
-                try await purchase.restore()
-                await MainActor.run {
-                    self.didUpdateInAppPurchase(self.subscriber, error: nil, transaction: nil)
-                }
-            } catch {
-                await MainActor.run {
-                    self.didUpdateInAppPurchase(self.subscriber, error: error, transaction: nil)
-                }
-            }
+        if !oneTime.isEmpty {
+            sections.append(.products(oneTime))
         }
-    }
-
-    var hasUsage: Bool {
-        if let serviceSubscriber = subscriber as? DataFeedService {
-            if serviceSubscriber.totalUsage > 0 {
-                return true
-            }
+        if products.count < subscriber.purchaseGroup.productIDs.count, !subscriber.paid {
+            sections.append(.unavailable)
         }
-        return false
+        if subscriber.totalUsage > 0 {
+            sections.append(.usage)
+        }
+        sections.append(.apiKey)
+        super.reloadStore()
     }
-
-    var subscriptionIndex = -1
-    var oneTimeIndex = -1
-    var usageIndex = -1
 
     override func numberOfSections(in _: UITableView) -> Int {
-        var count = 0
-
-        if manager.subscriptionCells.count > 1 {
-            subscriptionIndex = count
-            count += 1
-        }
-
-        if manager.oneTimePurchaseCell != nil {
-            oneTimeIndex = count
-            count += 1
-        }
-
-        if hasUsage {
-            usageIndex = count
-            count += 1
-        }
-
-        count += 1 // API key
-
-        return count
+        sections.count
     }
 
     override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int {
-        if section == subscriptionIndex {
-            return manager.subscriptionCells.count
+        switch sections[section] {
+        case let .products(products): return products.count
+        case .usage: return 5
+        case .apiKey, .unavailable: return 1
         }
-
-        if section == usageIndex {
-            // want today, month, year, total, clear
-            return 5
-        }
-
-        return 1
     }
 
     override func tableView(_: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        if indexPath.section == subscriptionIndex {
-            let cell = manager.subscriptionCells[indexPath.row]
-
-            // hide price if the user already paid for this product
-            if (subscriber as? DataFeedPurchaseProtocol)?.paid ?? false {
-                cell.detailTextLabel?.text = nil
+        let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
+        switch sections[indexPath.section] {
+        case let .products(products):
+            let product = products[indexPath.row]
+            cell.textLabel?.text = product.purchaseOption
+            if store.purchasedIdentifiers.contains(product.id) {
+                cell.accessoryType = .checkmark
             }
-
-            return cell
-        }
-
-        if indexPath.section == oneTimeIndex, let cell = manager.oneTimePurchaseCell {
-            if (subscriber as? DataFeedPurchaseProtocol)?.paid ?? false {
-                cell.detailTextLabel?.text = nil
+            if !subscriber.paid {
+                cell.detailTextLabel?.text = product.displayPrice
             }
-
-            return cell
+            cell.isUserInteractionEnabled = !subscriber.paid && !store.isProcessing && store.hasCheckedEntitlements
+        case .unavailable:
+            cell.textLabel?.text = store.isLoadingProducts ? "Loading prices…" : "Prices unavailable. Try again"
+            cell.isUserInteractionEnabled = !store.isLoadingProducts
+        case .usage:
+            return usageCell(row: indexPath.row)
+        case .apiKey:
+            cell.textLabel?.text = "API Key"
+            cell.accessoryType = .disclosureIndicator
+            cell.detailTextLabel?.text = subscriber.userKey == nil ? "Default" : "User Provided"
         }
-
-        if indexPath.section == usageIndex {
-            let cell = UITableViewCell(style: .value1, reuseIdentifier: "usage")
-            cell.detailTextLabel?.text = "-"
-            cell.selectionStyle = .none
-            switch indexPath.row {
-            case 0:
-                cell.textLabel?.text = "Past Day"
-                if let total = (subscriber as? DataFeedService)?.usageToday {
-                    cell.detailTextLabel?.text = "\(total)"
-                }
-            case 1:
-                cell.textLabel?.text = "Past month"
-                if let total = (subscriber as? DataFeedService)?.usageThisMonth {
-                    cell.detailTextLabel?.text = "\(total)"
-                }
-            case 2:
-                cell.textLabel?.text = "Past Year"
-                if let total = (subscriber as? DataFeedService)?.usageThisYear {
-                    cell.detailTextLabel?.text = "\(total)"
-                }
-            case 3:
-                cell.textLabel?.text = "Total"
-                if let total = (subscriber as? DataFeedService)?.totalUsage {
-                    cell.detailTextLabel?.text = "\(total)"
-                }
-            default:
-                let center = CenterTextTableViewCell()
-                center.centerLabel.text = "Clear"
-                center.centerLabel.textColor = tableView.tintColor
-                return center
-            }
-            return cell
-        }
-
-        let cell = UITableViewCell(style: .value1, reuseIdentifier: "userAPI")
-        cell.textLabel?.text = "API Key"
-        cell.accessoryType = .disclosureIndicator
-        if subscriber.userKey == nil {
-            cell.detailTextLabel?.text = "Default"
-        } else {
-            cell.detailTextLabel?.text = "User Provided"
-        }
-
         return cell
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        tableView.reloadData()
+    private func usageCell(row: Int) -> UITableViewCell {
+        let cell = UITableViewCell(style: .value1, reuseIdentifier: "usage")
+        cell.selectionStyle = .none
+        switch row {
+        case 0:
+            cell.textLabel?.text = "Past Day"
+            cell.detailTextLabel?.text = "\(subscriber.usageToday)"
+        case 1:
+            cell.textLabel?.text = "Past Month"
+            cell.detailTextLabel?.text = "\(subscriber.usageThisMonth)"
+        case 2:
+            cell.textLabel?.text = "Past Year"
+            cell.detailTextLabel?.text = "\(subscriber.usageThisYear)"
+        case 3:
+            cell.textLabel?.text = "Total"
+            cell.detailTextLabel?.text = "\(subscriber.totalUsage)"
+        default:
+            let center = CenterTextTableViewCell()
+            center.centerLabel.text = "Clear"
+            center.centerLabel.textColor = tableView.tintColor
+            return center
+        }
+        return cell
     }
 
     override func tableView(_: UITableView, viewForFooterInSection section: Int) -> UIView? {
-        // No footer for API key
-        if section == tableView.numberOfSections - 1 {
-            return nil
-        }
+        guard case let .products(products) = sections[section] else { return nil }
 
-        let thankYou = UILabel()
-        thankYou.text = "Thank you for your support!"
-        thankYou.textAlignment = .center
-        thankYou.textColor = UIColor.systemGray
-
-        if section == subscriptionIndex, let subscription = subscriber as? DataFeedSubscription {
-            if subscription.paid {
-                return thankYou
-            } else {
-                let footer = IAPFooterView()
-                footer.label.delegate = self
-                return footer
-            }
-        }
-
-        if section == oneTimeIndex, let oneTime = subscriber as? DataFeedOneTimePurchase, oneTime.oneTime.purchased {
+        if products.contains(where: { store.purchasedIdentifiers.contains($0.id) }) {
+            let thankYou = UILabel()
+            thankYou.text = "Thank you for your support!"
+            thankYou.textAlignment = .center
+            thankYou.textColor = .systemGray
             return thankYou
         }
 
+        if products.first?.subscription != nil, !subscriber.paid {
+            let footer = IAPFooterView()
+            footer.label.delegate = self
+            return footer
+        }
         return nil
     }
 
     override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
-        if section == usageIndex {
-            return "Usage"
-        }
-
+        if case .usage = sections[section] { return "Usage" }
         return nil
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-
-        if indexPath.section == tableView.numberOfSections - 1 {
+        switch sections[indexPath.section] {
+        case let .products(products):
+            guard !subscriber.paid else { return }
+            buy(products[indexPath.row])
+        case .unavailable:
+            Task { await store.loadProducts() }
+        case .apiKey:
             let controller = DataFeedUserApiKeyController(subscriber: subscriber)
             controller.userApiDelegate = self
-            navigationController?.present(controller, animated: true)
-            return
-        }
-
-        if let serv = (subscriber as? DataFeedService), indexPath.section == usageIndex {
-            serv.clearUsage {
-                DispatchQueue.main.async {
-                    self.usageIndex = -1
-                    self.tableView.reloadData()
-                }
-            }
-            return
-        }
-
-        guard !((subscriber as? DataFeedPurchaseProtocol)?.paid ?? true) else {
-            return
-        }
-
-        if let cell = tableView.cellForRow(at: indexPath) as? DataFeedSubscriptionCell {
-            Task {
-                do {
-                    let transaction = try await cell.subscription.buy()
-                    if let dataFeedSubscription = self.subscriber as? DataFeedSubscription {
-                        await dataFeedSubscription.verifySubscriptions()
-                    }
-                    await MainActor.run {
-                        self.didUpdateInAppPurchase(self.subscriber, error: nil, transaction: transaction)
-                    }
-                } catch {
-                    await MainActor.run {
-                        self.didUpdateInAppPurchase(self.subscriber, error: error, transaction: nil)
-                    }
-                }
-            }
-        }
-
-        if let cell = tableView.cellForRow(at: indexPath) as? DataFeedOneTimeCell {
-            Task {
-                do {
-                    let transaction = try await cell.product.purchase()
-                    if let oneTime = self.subscriber as? DataFeedOneTimePurchase {
-                        await oneTime.verify()
-                    }
-                    await MainActor.run {
-                        self.didUpdateInAppPurchase(self.subscriber, error: nil, transaction: transaction)
-                    }
-                } catch {
-                    await MainActor.run {
-                        self.didUpdateInAppPurchase(self.subscriber, error: error, transaction: nil)
-                    }
-                }
+            present(controller, animated: true)
+        case .usage:
+            guard indexPath.row == 4 else { return }
+            subscriber.clearUsage { [weak self] in
+                DispatchQueue.main.async { self?.reloadStore() }
             }
         }
     }
@@ -281,26 +160,8 @@ extension DataFeedSubscriptionTableViewController: UITextViewDelegate {
     }
 }
 
-// MARK: - DataFeedUserApiKeyDelegate
-
 extension DataFeedSubscriptionTableViewController: DataFeedUserApiKeyDelegate {
-    func didUpdateUserApiKey(_ feed: DataFeed) {
-        userApiUpdateDelegate?.didUpdateUserApiKey(feed)
-        DispatchQueue.main.async {
-            self.tableView.reloadData()
-        }
-    }
-}
-
-extension DataFeedSubscriptionTableViewController: DataFeedInAppPurchaseUpdateDelegate {
-    func didUpdateInAppPurchase(_ feed: DataFeed, error: Error?, transaction: Transaction?) {
-        iapDelegate?.didUpdateInAppPurchase(feed, error: error, transaction: transaction)
-
-        DispatchQueue.main.async {
-            self.tableView.reloadData()
-            if let error {
-                self.alert(with: error)
-            }
-        }
+    func didUpdateUserApiKey(_: DataFeed) {
+        reloadStore()
     }
 }

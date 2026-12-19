@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 class WhoisXmlDnsSectionModel: HostSectionModel {
     required convenience init() {
-        self.init(WhoisXml.current, service: WhoisXml.dnsService, storeModel: StoreKitModel.dns)
+        self.init(WhoisXml.current, service: WhoisXml.dnsService)
     }
 
     @MainActor
@@ -80,12 +80,12 @@ class WhoisXmlDnsSectionModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
-        if let record = try? cache.object(forKey: host) {
-            return try configure(with: record)
+        guard canQuery else {
+            throw MoreStoreKitError.NotPurchased
         }
 
-        guard dataFeed.userKey != nil || storeModel?.owned ?? false else {
-            throw MoreStoreKitError.NotPurchased
+        if let record = try? cache.object(forKey: host) {
+            return try configure(with: record)
         }
 
         let response: DnsCoordinate = try await WhoisXml.dnsService.query(["domain": host])

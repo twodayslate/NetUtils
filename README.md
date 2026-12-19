@@ -8,30 +8,21 @@ NetUtils is a Network Utility application that can do a whole lot, including:
    - WiFi information
    - VPN information
 - Host information
-- WHOIS information from Whois XML API (subscription required)
-- DNS information from Whois XML API (subscription required)
+- WHOIS information from WhoisXML API
+- DNS information from WhoisXML API
 - Google Web Risk Information
 - Ping utility
 - View page source
 
 ## Requirements
 
-### API Keys
+### In-app purchases
 
-In order to use/build this project you will have to create an Api Key `enum`. An example is below:
+NetUtils uses StoreKit 2 on iOS 15 and later. StoreKit verifies purchases on the device. Building the app requires no App Store shared secret.
 
-```swift
-struct ApiKey {
-    let name: String
-    let key: String
+WhoisXML supports monthly and yearly subscriptions and a one-time purchase. Google Web Risk has a separate one-time purchase. Users can also enter their own service API keys under **Settings → Data Feeds**. The default service keys are stored on [Cloudflare Workers](https://www.cloudflare.com/products/cloudflare-workers/).
 
-    static var inApp: ApiKey {
-        return ApiKey(name: "In-App Purchases", key: "my_key_here")
-    }
-}
-```
-
-This is necessary to support for In-App purchases properly. Service related keys are stored on the [Cloudflare Workers®](https://www.cloudflare.com/products/cloudflare-workers/) server.
+Open `ec3730.xcworkspace` and run the `ec3730` scheme to test purchases locally with `ec3730/Store.storekit`. The `ec3730Tests` target uses the same catalog for its StoreKit tests.
 
 ### Releasing
 

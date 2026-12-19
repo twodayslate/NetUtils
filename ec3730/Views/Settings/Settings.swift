@@ -1,6 +1,5 @@
 import MessageUI
 import SimpleCommon
-import StoreKit
 import SwiftUI
 
 enum AppTheme: Int {

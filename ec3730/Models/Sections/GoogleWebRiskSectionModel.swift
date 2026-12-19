@@ -3,7 +3,6 @@ import SwiftUI
 class GoogleWebRiskSectionModel: HostSectionModel {
     required convenience init() {
         self.init(GoogleWebRisk.current, service: GoogleWebRisk.lookupService)
-        storeModel = StoreKitModel.webrisk
     }
 
     override var demoUrl: URL {
@@ -52,7 +51,7 @@ class GoogleWebRiskSectionModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
-        guard dataFeed.userKey != nil || storeModel?.owned ?? false else {
+        guard canQuery else {
             throw MoreStoreKitError.NotPurchased
         }
 

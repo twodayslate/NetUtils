@@ -1,11 +1,9 @@
 import Cache
-import StoreKit
 import SwiftUI
 
 class WhoisXmlWhoisSectionModel: HostSectionModel {
     required convenience init() {
         self.init(WhoisXml.current, service: WhoisXml.whoisService)
-        storeModel = StoreKitModel.whois
     }
 
     @MainActor
@@ -623,12 +621,12 @@ class WhoisXmlWhoisSectionModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
-        if let record = try? cache.object(forKey: host) {
-            return try configure(with: record)
+        guard canQuery else {
+            throw MoreStoreKitError.NotPurchased
         }
 
-        guard dataFeed.userKey != nil || storeModel?.owned ?? false else {
-            throw MoreStoreKitError.NotPurchased
+        if let record = try? cache.object(forKey: host) {
+            return try configure(with: record)
         }
 
         let response: Coordinate = try await WhoisXml.whoisService.query(["domain": host])

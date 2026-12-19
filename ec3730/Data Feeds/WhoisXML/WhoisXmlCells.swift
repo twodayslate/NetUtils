@@ -75,31 +75,3 @@ class ContactCell: UITableViewCell {
         stack.addArrangedSubview(row)
     }
 }
-
-class WhoisXmlCellManager: CellManager {
-    var currentRecord: WhoisRecord?
-
-    override func askForMoney() {
-        if !WhoisXml.current.owned {
-            let locked = WhoisLockedTableViewCell(WhoisXml.current, heading: "Unlock WHOIS Lookup",
-                                                  subheading: "Our hosted WHOIS Lookup provides the registration details, also known as a WHOIS Record, of domain names")
-            locked.iapDelegate = self
-            cells = [locked]
-        }
-    }
-
-    // swiftlint:disable:next cyclomatic_complexity
-    func configure(_: WhoisRecord?) {
-        stopLoading()
-    }
-
-    override func reload() {
-        if let prod = dataFeed as? DataFeedPurchaseProtocol {
-            if prod.owned {
-                configure(currentRecord)
-            } else {
-                askForMoney()
-            }
-        }
-    }
-}

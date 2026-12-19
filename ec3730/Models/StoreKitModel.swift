@@ -1,180 +1,187 @@
+import Combine
+import Foundation
 import StoreKit
-import SwiftUI
+import UIKit
 
 enum MoreStoreKitError: Error {
     case NotPurchased
 }
 
-class StoreKitModel: ObservableObject {
-    var defaultPurchaseIdentifier: String
-    var purchaseIdentifiers: [String]
+enum PurchaseGroup: CaseIterable {
+    case whois
+    case webRisk
+    case monapi
 
-    private var productSet: Set<String> {
-        var ans = [String]()
-        ans.append(defaultPurchaseIdentifier)
-        ans.append(contentsOf: purchaseIdentifiers)
-        return Set(ans)
+    /// Display order, with the default purchase first.
+    var productIDs: [String] {
+        switch self {
+        case .whois:
+            return ["whois.monthly.auto", "whois.yearly.auto", "whois.onetime"]
+        case .webRisk:
+            return ["googlewebrisk.onetime"]
+        case .monapi:
+            return ["monapi.monthly.auto", "monapi.yearly.auto", "monapi.onetime"]
+        }
     }
 
-    @Published private(set) var products: [Product]?
-    @Published private(set) var defaultProduct: Product?
+    static let allProductIDs = Set(allCases.flatMap(\.productIDs))
+}
 
+@MainActor
+final class StoreKitModel: ObservableObject {
+    static let shared = StoreKitModel()
+
+    enum PurchaseOutcome {
+        case purchased
+        case pending
+        case cancelled
+    }
+
+    @Published private(set) var products = [String: Product]()
     @Published private(set) var purchasedIdentifiers = Set<String>()
-    var updateListenerTask: Task<Void, Error>?
+    @Published private(set) var isLoadingProducts = false
+    @Published private(set) var isProcessing = false
+    @Published private(set) var hasCheckedEntitlements = false
 
-    init(defaultId: String, ids: [String]) {
-        defaultPurchaseIdentifier = defaultId
-        purchaseIdentifiers = ids
+    private var updates: Task<Void, Never>?
+    private var refresh: Task<Void, Never>?
+    private var expiration: Task<Void, Never>?
 
-        // Start a transaction listener as close to app launch as possible so you don't miss any transactions.
-        updateListenerTask = listenForTransactions()
+    func start() {
+        guard updates == nil else { return }
 
-        Task {
-            // Initialize the store by starting a product request.
-            try await retrieve()
+        updates = Task { [weak self] in
+            for await result in Transaction.updates {
+                guard let self else { return }
+                guard case let .verified(transaction) = result,
+                      PurchaseGroup.allProductIDs.contains(transaction.productID) else { continue }
+                await self.process(transaction)
+            }
         }
+        Task { await refreshEntitlements() }
+        Task { await loadProducts() }
     }
 
     deinit {
-        updateListenerTask?.cancel()
+        updates?.cancel()
+        expiration?.cancel()
     }
 
-    func listenForTransactions() -> Task<Void, Error> {
-        Task.detached {
-            // Iterate through any transactions which didn't come from a direct call to `purchase()`.
-            for await result in Transaction.updates {
-                do {
-                    let transaction = try self.checkVerified(result)
+    func products(for group: PurchaseGroup) -> [Product] {
+        group.productIDs.compactMap { products[$0] }
+    }
 
-                    // Deliver content to the user.
-                    await self.updatePurchasedIdentifiers(transaction)
+    func owns(_ group: PurchaseGroup) -> Bool {
+        !purchasedIdentifiers.isDisjoint(with: group.productIDs)
+    }
 
-                    // Always finish a transaction.
-                    await transaction.finish()
-                } catch {
-                    // StoreKit has a receipt it can read but it failed verification. Don't deliver content to the user.
-                    print("Transaction failed verification")
-                }
-            }
+    func loadProducts() async {
+        guard !isLoadingProducts else { return }
+        isLoadingProducts = true
+        defer { isLoadingProducts = false }
+
+        do {
+            let available = try await Product.products(for: PurchaseGroup.allProductIDs)
+            products = Dictionary(uniqueKeysWithValues: available.map { ($0.id, $0) })
+        } catch {
+            // Keep previously loaded prices. The purchase screens offer a retry for missing products.
+            print("Failed to load products: \(error.localizedDescription)")
         }
     }
 
-    /// App Store sync and update products
-    @MainActor
-    func restore(completion block: (() -> Void)? = nil) async throws {
+    func purchase(_ product: Product) async throws -> PurchaseOutcome {
+        guard !isProcessing else { return .cancelled }
+        guard PurchaseGroup.allProductIDs.contains(product.id) else {
+            throw DataFeedError.invalidProduct(id: product.id)
+        }
+
+        isProcessing = true
+        defer { isProcessing = false }
+
+        let purchaseResult: Product.PurchaseResult
+        do {
+            if #available(iOS 17, *),
+               let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene {
+                purchaseResult = try await product.purchase(confirmIn: scene)
+            } else {
+                purchaseResult = try await product.purchase()
+            }
+        } catch StoreKitError.userCancelled {
+            return .cancelled
+        }
+
+        switch purchaseResult {
+        case let .success(result):
+            let transaction = try result.payloadValue
+            guard transaction.productID == product.id else {
+                throw DataFeedError.invalidProduct(id: transaction.productID)
+            }
+            await process(transaction)
+            return .purchased
+        case .userCancelled:
+            return .cancelled
+        case .pending:
+            return .pending
+        @unknown default:
+            throw StoreKitError.unknown
+        }
+    }
+
+    func restore() async throws {
+        guard !isProcessing else { return }
+        isProcessing = true
+        defer { isProcessing = false }
+
         try await AppStore.sync()
-
-        try await update()
-
-        block?()
+        await refreshEntitlements()
     }
 
-    /// Update the products and update purchase identifiers
-    @MainActor
-    func update() async throws {
-        let products = try await Product.products(for: productSet)
-        self.products = products
-        for product in products {
-            if let transaction = await product.latestTransaction {
-                try await updatePurchasedIdentifiers(transaction.payloadValue)
-            } else {
-                objectWillChange.send()
-                // can't get the latest transaction so assume it isn't purchased
-                purchasedIdentifiers.remove(product.id)
+    private func process(_ transaction: Transaction) async {
+        await refreshEntitlements()
+        await transaction.finish()
+    }
+
+    func refreshEntitlements() async {
+        // Serialize snapshots so a foreground refresh can't overwrite a newer purchase or refund.
+        let previous = refresh
+        let task = Task {
+            await previous?.value
+            await readEntitlements()
+        }
+        refresh = task
+        await task.value
+    }
+
+    private func readEntitlements() async {
+        var identifiers = Set<String>()
+        var nextExpiration: Date?
+        // StoreKit includes subscriptions in billing grace and excludes expired subscriptions.
+        for await result in Transaction.currentEntitlements {
+            guard case let .verified(transaction) = result,
+                  PurchaseGroup.allProductIDs.contains(transaction.productID),
+                  transaction.revocationDate == nil, !transaction.isUpgraded else { continue }
+
+            identifiers.insert(transaction.productID)
+            if let date = transaction.expirationDate, date > Date() {
+                nextExpiration = min(nextExpiration ?? date, date)
+            }
+        }
+
+        if purchasedIdentifiers != identifiers {
+            purchasedIdentifiers = identifiers
+        }
+        if !hasCheckedEntitlements {
+            hasCheckedEntitlements = true
+        }
+
+        expiration?.cancel()
+        if let nextExpiration {
+            expiration = Task { [weak self] in
+                let delay = max(0, nextExpiration.timeIntervalSinceNow)
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                await self?.refreshEntitlements()
             }
         }
     }
-
-    func purchase(_ product: Product) async throws -> StoreKit.Transaction? {
-        // Begin a purchase.
-        let result = try await product.purchase()
-
-        switch result {
-        case let .success(verification):
-            let transaction = try checkVerified(verification)
-
-            // Deliver content to the user.
-            await updatePurchasedIdentifiers(transaction)
-
-            // Always finish a transaction.
-            await transaction.finish()
-
-            return transaction
-        case .userCancelled, .pending:
-            return nil
-        default:
-            return nil
-        }
-    }
-
-    @MainActor
-    func retrieve(completion block: (([Product]) -> Void)? = nil) async throws {
-        let products = try await Product.products(for: productSet)
-        self.products = products
-        for product in products {
-            if product.id == defaultPurchaseIdentifier {
-                defaultProduct = product
-            }
-
-            if let transaction = await product.latestTransaction {
-                try await updatePurchasedIdentifiers(transaction.payloadValue)
-            }
-        }
-        block?(products)
-    }
-
-    func checkVerified<T>(_ result: VerificationResult<T>) throws -> T {
-        // Check if the transaction passes StoreKit verification.
-        switch result {
-        case .unverified:
-            // StoreKit has parsed the JWS but failed verification. Don't deliver content to the user.
-            throw SKError(.clientInvalid)
-        case let .verified(safe):
-            // If the transaction is verified, unwrap and return it.
-            return safe
-        }
-    }
-
-    @MainActor
-    func updatePurchasedIdentifiers(_ transaction: StoreKit.Transaction) async {
-        objectWillChange.send()
-        if transaction.revocationDate == nil {
-            // check if the purchse is expired
-            if let expirationDate = transaction.expirationDate {
-                if expirationDate >= Date() {
-                    purchasedIdentifiers.insert(transaction.productID)
-                } else {
-                    purchasedIdentifiers.remove(transaction.productID)
-                }
-            } else {
-                // If the App Store has not revoked the transaction, add it to the list of `purchasedIdentifiers`.
-                purchasedIdentifiers.insert(transaction.productID)
-            }
-        } else {
-            // If the App Store has revoked this transaction, remove it from the list of `purchasedIdentifiers`.
-            purchasedIdentifiers.remove(transaction.productID)
-        }
-    }
-
-    var owned: Bool {
-        !purchasedIdentifiers.isEmpty
-    }
-}
-
-extension StoreKitModel {
-    static var whois: StoreKitModel = .init(defaultId: "whois.monthly.auto", ids: ["whois.yearly.auto", "whois.onetime"])
-
-    static var dns: StoreKitModel = .whois
-
-    static var reputation: StoreKitModel = .whois
-
-    static var contacts: StoreKitModel = .whois
-
-    static var geoLocation: StoreKitModel = .whois
-
-    static var categorization: StoreKitModel = .whois
-
-    static var monapi: StoreKitModel = .init(defaultId: "monapi.monthly.auto", ids: ["monapi.yearly.auto", "monapi.onetime"])
-
-    static var webrisk: StoreKitModel = .init(defaultId: "googlewebrisk.onetime", ids: [])
 }

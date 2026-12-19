@@ -4,7 +4,6 @@ import SwiftUI
 class WhoisXmlReputationSectionModel: HostSectionModel {
     required convenience init() {
         self.init(WhoisXml.current, service: WhoisXml.reputationService)
-        storeModel = StoreKitModel.whois
     }
 
     @MainActor
@@ -56,7 +55,7 @@ class WhoisXmlReputationSectionModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
-        guard dataFeed.userKey != nil || storeModel?.owned ?? false else {
+        guard canQuery else {
             throw MoreStoreKitError.NotPurchased
         }
 

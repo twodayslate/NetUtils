@@ -17,24 +17,16 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
     @ObservedObject var model: HostViewModel
 
     @ObservedObject var sectionModel: HostSectionModel
-    /// easy way to force get changes instead of having sectionmodel bubble them up
-    /// correctly
-    @ObservedObject var storeModel: StoreKitModel
-
-    @State var identifiersIds = [String]()
+    @ObservedObject private var store = StoreKitModel.shared
 
     @MainActor
     var canQuery: Bool {
-        if let storeModel = sectionModel.storeModel {
-            return storeModel.owned || sectionModel.dataFeed.userKey != nil
-        }
-        return true
+        sectionModel.canQuery
     }
 
     init(model: HostViewModel, sectionModel: HostSectionModel) {
         self.model = model
         self.sectionModel = sectionModel
-        storeModel = sectionModel.storeModel ?? StoreKitModel(defaultId: "", ids: [])
         _isExpanded = AppStorage(wrappedValue: true, "\(Self.self).isExpanded." + sectionModel.service.name)
     }
 
@@ -55,12 +47,6 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                               }
                           })
                           .disabled(shouldDisable)
-                          .onAppear {
-                              // update purchase state
-                              Task {
-                                  try? await sectionModel.storeModel?.update()
-                              }
-                          }
                           .background(Color(UIColor.systemGroupedBackground))
                           .contextMenu(menuItems: {
                               Button(action: {
