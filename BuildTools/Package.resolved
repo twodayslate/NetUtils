@@ -15,8 +15,8 @@
         "repositoryURL": "https://github.com/krzyzanowskim/CryptoSwift.git",
         "state": {
           "branch": null,
-          "revision": "e45a26384239e028ec87fbcc788f513b67e10d8f",
-          "version": "1.9.0"
+          "revision": "f2a627b84c1ff96f21ac2fcb623ab36142dd5512",
+          "version": "1.10.0"
         }
       },
       {
@@ -24,8 +24,8 @@
         "repositoryURL": "https://github.com/jpsim/SourceKitten.git",
         "state": {
           "branch": null,
-          "revision": "731ffe6a35344a19bab00cdca1c952d5b4fee4d8",
-          "version": "0.37.2"
+          "revision": "1cde6e9fb78e64f9b9d38c4992cac4f071d7eb63",
+          "version": "0.39.0"
         }
       },
       {
@@ -33,8 +33,8 @@
         "repositoryURL": "https://github.com/apple/swift-argument-parser.git",
         "state": {
           "branch": null,
-          "revision": "c5d11a805e765f52ba34ec7284bd4fcd6ba68615",
-          "version": "1.7.0"
+          "revision": "6a52f3251125d74daf04fcbd5e6f08a75d074382",
+          "version": "1.8.2"
         }
       },
       {
@@ -42,8 +42,8 @@
         "repositoryURL": "https://github.com/ileitch/swift-filename-matcher",
         "state": {
           "branch": null,
-          "revision": "eef5ac0b6b3cdc64b3039b037bed2def8a1edaeb",
-          "version": "2.0.1"
+          "revision": "d8a7c52b026b3160928594c8844ecf5a119c5d1a",
+          "version": "2.0.2"
         }
       },
       {
@@ -51,8 +51,8 @@
         "repositoryURL": "https://github.com/swiftlang/swift-syntax.git",
         "state": {
           "branch": null,
-          "revision": "65b02a90ad2cc213e09309faeb7f6909e0a8577a",
-          "version": "604.0.0-prerelease-2026-01-20"
+          "revision": "a8b1c535647243d603b6772e7e8306c993a0c188",
+          "version": "605.0.0-prerelease-2026-06-26"
         }
       },
       {
@@ -60,8 +60,8 @@
         "repositoryURL": "https://github.com/nicklockwood/SwiftFormat",
         "state": {
           "branch": null,
-          "revision": "22a472ced4c621a0e41b982a6f32dec868d09392",
-          "version": "0.59.1"
+          "revision": "907437ed88aae927eb2c29b9aeeeb203b5ae40ef",
+          "version": "0.64.8"
         }
       },
       {
@@ -69,8 +69,8 @@
         "repositoryURL": "https://github.com/realm/SwiftLint.git",
         "state": {
           "branch": null,
-          "revision": "88952528a590ed366c6f76f6bfb980b5ebdcefc1",
-          "version": "0.63.2"
+          "revision": "6aba03e3d8302b33f106e0f922210f35ca4b52cf",
+          "version": "0.65.1"
         }
       },
       {
@@ -96,8 +96,8 @@
         "repositoryURL": "https://github.com/jpsim/Yams.git",
         "state": {
           "branch": null,
-          "revision": "deaf82e867fa2cbd3cd865978b079bfcf384ac28",
-          "version": "6.2.1"
+          "revision": "ec58c1dfc0eed69642d2a68458449e72edcdcabf",
+          "version": "6.4.1"
         }
       }
     ]

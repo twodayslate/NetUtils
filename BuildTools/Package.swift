@@ -5,8 +5,8 @@ let package = Package(
     name: "BuildTools",
     platforms: [.macOS(.v10_11)],
     dependencies: [
-        .package(url: "https://github.com/nicklockwood/SwiftFormat", from: "0.59.1"),
-        .package(url: "https://github.com/realm/SwiftLint.git", .upToNextMajor(from: "0.63.2")),
+        .package(url: "https://github.com/nicklockwood/SwiftFormat", from: "0.64.8"),
+        .package(url: "https://github.com/realm/SwiftLint.git", .upToNextMajor(from: "0.65.1")),
     ],
     targets: [.target(name: "BuildTools", path: "")]
 )
