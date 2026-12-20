@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import StoreKit
 
 protocol DataFeedSingleton: DataFeed {
     static var current: Self { get }

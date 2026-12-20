@@ -14,7 +14,7 @@ let package = Package(
         .library(name: "RunestoneThemeCommon", targets: ["RunestoneThemeCommon"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/simonbs/Runestone", from: "0.1.2"),
+        .package(url: "https://github.com/simonbs/Runestone", from: "0.5.2"),
     ],
     targets: [
         .target(name: "RunestoneTomorrowTheme", dependencies: ["Runestone", "RunestoneThemeCommon"], resources: [.process("Colors.xcassets")]),

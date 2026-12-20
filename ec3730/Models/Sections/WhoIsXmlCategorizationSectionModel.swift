@@ -4,7 +4,7 @@ import Foundation
 @MainActor
 class WhoIsXmlCategorizationSectionModel: HostSectionModel {
     required convenience init() {
-        self.init(WhoisXml.current, service: WhoisXml.CategorizationService, storeModel: StoreKitModel.categorization)
+        self.init(WhoisXml.current, service: WhoisXml.CategorizationService)
     }
 
     @MainActor
@@ -127,12 +127,12 @@ class WhoIsXmlCategorizationSectionModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
-        if let record = try? cache.object(forKey: host + "v3") {
-            return try configure(with: record)
+        guard canQuery else {
+            throw MoreStoreKitError.NotPurchased
         }
 
-        guard dataFeed.userKey != nil || storeModel?.owned ?? false else {
-            throw MoreStoreKitError.NotPurchased
+        if let record = try? cache.object(forKey: host + "v3") {
+            return try configure(with: record)
         }
 
         let response: WhoIsXmlCategorizationResultV3 = try await WhoisXml.CategorizationService.query(

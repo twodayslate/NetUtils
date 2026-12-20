@@ -1,21 +1,21 @@
-//
-//  DataFeedPurchaseProtocol.swift
-//  ec3730
-//
-//  Created by Zachary Gorak on 10/17/19.
-//  Copyright © 2019 Zachary Gorak. All rights reserved.
-//
-
 import Foundation
-import StoreKit
 
-protocol DataFeedPurchaseProtocol: DataFeed {
-    var paid: Bool { get }
-    var owned: Bool { get }
+protocol DataFeedPurchaseProtocol: DataFeedService {
+    var purchaseGroup: PurchaseGroup { get }
+}
 
-    var defaultProduct: Product? { get }
+@MainActor
+extension DataFeedPurchaseProtocol {
+    var paid: Bool {
+        StoreKitModel.shared.owns(purchaseGroup)
+    }
 
-    func restore() async throws
-    func verify() async
-    func retrieve() async
+    var owned: Bool {
+        #if DEBUG
+            if purchaseGroup == .whois, UserDefaults.standard.bool(forKey: "FASTLANE_SNAPSHOT") {
+                return true
+            }
+        #endif
+        return userKey != nil || paid
+    }
 }

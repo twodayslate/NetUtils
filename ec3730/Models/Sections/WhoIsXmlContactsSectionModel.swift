@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 class WhoIsXmlContactsSectionModel: HostSectionModel {
     required convenience init() {
-        self.init(WhoisXml.current, service: WhoisXml.contactsService, storeModel: StoreKitModel.contacts)
+        self.init(WhoisXml.current, service: WhoisXml.contactsService)
     }
 
     @MainActor
@@ -131,12 +131,12 @@ class WhoIsXmlContactsSectionModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
-        if let record = try? cache.object(forKey: host) {
-            return try configure(with: record)
+        guard canQuery else {
+            throw MoreStoreKitError.NotPurchased
         }
 
-        guard dataFeed.userKey != nil || storeModel?.owned ?? false else {
-            throw MoreStoreKitError.NotPurchased
+        if let record = try? cache.object(forKey: host) {
+            return try configure(with: record)
         }
 
         let response: WhoIsXmlContactsResult = try await WhoisXml.contactsService.query(

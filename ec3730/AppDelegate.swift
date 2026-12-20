@@ -16,11 +16,16 @@ import Version
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
-    var window: UIWindow?
     let services = WhoisXml.current.services + GoogleWebRisk.current.services
 
     func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         #if DEBUG
+            // Hosted tests need to configure their local StoreKit session before the first request.
+            if NSClassFromString("XCTestCase") != nil {
+                return true
+            }
+
+            // https://docs.fastlane.tools/actions/snapshot/#speed-up-snapshots
             if ProcessInfo().arguments.contains("SKIP_ANIMATIONS") {
                 UIView.setAnimationsEnabled(false)
             }
@@ -28,38 +33,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             handleUITests()
         #endif
 
+        StoreKitModel.shared.start()
+
         SimpleAppIcon.allIcons.insert(.dark)
         SimpleAppIcon.allIcons.insert(.light)
         SimpleAppIcon.allIcons.insert(.legacy)
 
         UIDevice.current.isBatteryMonitoringEnabled = true
-
-        print(Bundle.main.bundleIdentifier?.description ?? "NO BUNDLE IDENTIFIER")
-
-        Bundle.main.storeVersion?.update { canUpdate, version, error in
-            guard error == nil else {
-                print("An error has occured! \(error!.localizedDescription)")
-                return
-            }
-
-            guard let version = version else {
-                print("Unable to get new version")
-                return
-            }
-
-            if canUpdate {
-                DispatchQueue.main.async {
-                    self.window?.rootViewController?.showError("Update Available!", message: "An update to \(String(describing: version)) is available in the App Store")
-                }
-            }
-        }
-
-        window = UIWindow(frame: UIScreen.main.bounds)
-        window?.backgroundColor = UIColor.black
-
-        let tabViewController = UIHostingController(rootView: ContentView())
-        window!.rootViewController = tabViewController
-        window!.makeKeyAndVisible()
 
         return true
     }
@@ -81,14 +61,42 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
         return container
     }()
+}
 
-    func applicationWillResignActive(_: UIApplication) {}
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
 
-    func applicationDidEnterBackground(_: UIApplication) {}
+    func scene(_ scene: UIScene, willConnectTo _: UISceneSession, options _: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: windowScene)
+        window.backgroundColor = .black
+        window.rootViewController = UIHostingController(rootView: ContentView())
+        self.window = window
+        window.makeKeyAndVisible()
 
-    func applicationWillEnterForeground(_: UIApplication) {}
+        Bundle.main.storeVersion?.update { canUpdate, version, error in
+            guard error == nil else {
+                print("An error has occured! \(error!.localizedDescription)")
+                return
+            }
 
-    func applicationDidBecomeActive(_: UIApplication) {}
+            guard let version = version else {
+                print("Unable to get new version")
+                return
+            }
 
-    func applicationWillTerminate(_: UIApplication) {}
+            if canUpdate {
+                DispatchQueue.main.async {
+                    self.window?.rootViewController?.showError("Update Available!", message: "An update to \(String(describing: version)) is available in the App Store")
+                }
+            }
+        }
+    }
+
+    func sceneDidBecomeActive(_: UIScene) {
+        guard StoreKitModel.shared.hasCheckedEntitlements else { return }
+        Task {
+            await StoreKitModel.shared.refreshEntitlements()
+        }
+    }
 }

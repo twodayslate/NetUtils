@@ -6,7 +6,7 @@ struct DeviceInfoView: View {
         URL(staticString: "https://fingerprint.netutils.workers.dev/"),
         onFinish: { model, webView in
             Task(priority: .background) {
-                let htmlString = try await webView.evaluateJavaScript("document.documentElement.innerText.toString()")
+                let htmlString = try? await webView.evaluateJavaScript("document.documentElement.innerText.toString()")
                 guard let htmlString = htmlString as? String else {
                     return
                 }
@@ -18,14 +18,11 @@ struct DeviceInfoView: View {
         URL(staticString: "https://fingerprint2.netutils.workers.dev/"),
         onFinish: { model, webView in
             Task(priority: .background) {
-                let json = try await webView.evaluateJavaScript("document.documentElement.innerText.toString()")
-                guard let json = json as? String, let jsonData = json.data(using: .utf8) else {
-                    return
-                }
-                guard let d = try? JSONSerialization.jsonObject(with: jsonData, options: []) as? [String: Any] else {
-                    return
-                }
-                guard let htmlString = d["hash"] as? String else {
+                let json = try? await webView.evaluateJavaScript("document.documentElement.innerText.toString()")
+                guard let json = json as? String,
+                      let jsonData = json.data(using: .utf8),
+                      let d = try? JSONSerialization.jsonObject(with: jsonData, options: []) as? [String: Any],
+                      let htmlString = d["hash"] as? String else {
                     return
                 }
                 await model.update(fingerprint: htmlString)

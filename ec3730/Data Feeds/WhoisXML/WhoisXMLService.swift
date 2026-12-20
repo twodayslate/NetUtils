@@ -268,11 +268,11 @@ class WhoisXMLService: Service {
 
         let (data, _) = try await WhoisXml.session.data(from: balanceURL)
 
-        guard let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any] else {
-            throw DataFeedError.parse
-        }
-
-        guard let jsonDataArray = json["data"] as? [Any?], jsonDataArray.count == 1, let first = jsonDataArray[0] as? [String: Any?], let balance = first["credits"] as? Int else {
+        guard let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
+              let jsonDataArray = json["data"] as? [Any?],
+              jsonDataArray.count == 1,
+              let first = jsonDataArray[0] as? [String: Any?],
+              let balance = first["credits"] as? Int else {
             throw DataFeedError.parse
         }
 

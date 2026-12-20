@@ -8,10 +8,10 @@
 
 import Foundation
 import KeychainAccess
-import StoreKit
+import UIKit
 
 /// API wrapper for https://whoisxmlapi.com/
-final class WhoisXml: DataFeedSingleton, DataFeedOneTimePurchase {
+final class WhoisXml: DataFeedSingleton, DataFeedPurchaseProtocol {
     let name: String = "WhoisXML API"
 
     var webpage: URL {
@@ -41,13 +41,7 @@ final class WhoisXml: DataFeedSingleton, DataFeedOneTimePurchase {
 
     static var session = URLSession.shared
 
-    var subscriptions: [Subscription] = {
-        let monthly = Subscription("whois.monthly.auto")
-        let yearly = Subscription("whois.yearly.auto")
-        return [monthly, yearly]
-    }()
-
-    var oneTime: OneTimePurchase = .init("whois.onetime")
+    let purchaseGroup = PurchaseGroup.whois
 }
 
 // MARK: - Endpoints
@@ -117,57 +111,5 @@ extension WhoisXml: DataFeedService {
             WhoisXml.CategorizationService,
             WhoisXml.GeoLocationService,
         ]
-    }
-}
-
-// MARK: - DataFeedSubscription
-
-extension WhoisXml: DataFeedSubscription {
-    var owned: Bool {
-        if userKey != nil {
-            return true
-        }
-        return paid
-    }
-
-    var paid: Bool {
-        #if DEBUG
-            if UserDefaults.standard.bool(forKey: "FASTLANE_SNAPSHOT") {
-                return true
-            }
-        #endif
-
-        if subscriptions.first(where: { $0.isSubscribed }) != nil {
-            return true
-        }
-
-        return oneTime.purchased
-    }
-
-    var defaultProduct: Product? {
-        guard let product = subscriptions[0].product else {
-            Task { await retrieve() }
-            return nil
-        }
-        return product
-    }
-
-    func restore() async throws {
-        try await AppStore.sync()
-        await subscriptions[0].verifySubscription()
-        await subscriptions[1].verifySubscription()
-        await oneTime.verifyPurchase()
-    }
-
-    func verify() async {
-        await subscriptions[0].verifySubscription()
-        await subscriptions[1].verifySubscription()
-        await oneTime.verifyPurchase()
-    }
-
-    func retrieve() async {
-        await subscriptions[0].retrieveProduct()
-        await subscriptions[1].retrieveProduct()
-        await oneTime.retrieveProduct()
     }
 }

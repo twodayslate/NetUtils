@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import SafariServices
 import UIKit
 
 /**
@@ -119,8 +120,6 @@ public extension UIViewController {
         }
     }
 }
-
-import SafariServices
 
 // MARK: - SFSafariViewControllerDelegate
 

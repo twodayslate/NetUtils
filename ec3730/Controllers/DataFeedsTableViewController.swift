@@ -1,76 +1,86 @@
-//
-//  DataFeedsTableViewController.swift
-//  ec3730
-//
-//  Created by Zachary Gorak on 10/10/19.
-//  Copyright © 2019 Zachary Gorak. All rights reserved.
-//
-
-import Foundation
+import Combine
 import StoreKit
 import UIKit
 
-class DataFeedsTableViewController: UITableViewController {
-    let dataFeeds = DataFeedCells()
+class PurchaseTableViewController: UITableViewController {
+    let store = StoreKitModel.shared
+    private var storeChanges: AnyCancellable?
 
-    override func numberOfSections(in _: UITableView) -> Int {
-        1
-    }
-
-    override func tableView(_: UITableView, numberOfRowsInSection _: Int) -> Int {
-        dataFeeds.cells.count
-    }
-
-    override func tableView(_: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = dataFeeds.cells[indexPath.row]
-        cell.iapDelegate = self
-        return cell
-    }
+    var purchaseGroup: PurchaseGroup? { nil }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-
-        title = "Data Feeds"
-
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Restore", style: .plain, target: self, action: #selector(restore(_:)))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Restore", style: .plain, target: self, action: #selector(restore))
+        storeChanges = store.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in self?.reloadStore() }
+        reloadStore()
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-
-        refreshPurchaseState()
+    func reloadStore() {
+        navigationItem.rightBarButtonItem?.isEnabled = !store.isProcessing
+        tableView.reloadData()
     }
 
-    @objc func restore(_: Any?) {
+    @objc private func restore() {
         Task {
-            var firstError: Error?
-            for purchase in dataFeeds.purchases {
-                do {
-                    try await purchase.restore()
-                } catch {
-                    if firstError == nil {
-                        firstError = error
-                    }
+            do {
+                if let message = try await restorePurchases() {
+                    alert(with: message)
                 }
-            }
-            await MainActor.run {
-                self.tableView.reloadData()
-                if let firstError {
-                    self.alert(with: firstError)
-                }
+            } catch {
+                alert(with: error)
             }
         }
     }
 
-    private func refreshPurchaseState() {
+    func restorePurchases() async throws -> String? {
+        try await store.restore()
+        if let purchaseGroup {
+            return store.owns(purchaseGroup) ? nil : "No active purchases were found for this data feed."
+        }
+        return store.purchasedIdentifiers.isEmpty ? "No active purchases were found." : nil
+    }
+
+    func buy(_ product: Product) {
         Task {
-            for purchase in dataFeeds.purchases {
-                await purchase.retrieve()
-                await purchase.verify()
+            do {
+                if try await store.purchase(product) == .pending {
+                    alert(with: "Your purchase is pending approval.")
+                }
+            } catch {
+                alert(with: error)
             }
-            await MainActor.run {
-                self.tableView.reloadData()
-            }
+        }
+    }
+}
+
+final class DataFeedsTableViewController: PurchaseTableViewController {
+    private let feeds: [(feed: DataFeedPurchaseProtocol, description: String)] = [
+        (WhoisXml.current, "Look up WHOIS records, DNS, reputation, contacts, geolocation, and website categories."),
+        (GoogleWebRisk.current, "Check URLs for security threats."),
+    ]
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Data Feeds"
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 150
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        reloadStore()
+    }
+
+    override func tableView(_: UITableView, numberOfRowsInSection _: Int) -> Int {
+        feeds.count
+    }
+
+    override func tableView(_: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let (feed, description) = feeds[indexPath.row]
+        return DataFeedCell(feed: feed, description: description, store: store) { [weak self] product in
+            self?.buy(product)
         }
     }
 
@@ -81,41 +91,15 @@ class DataFeedsTableViewController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        if let cell = tableView.cellForRow(at: indexPath) as? DataFeedCell {
-            if let subscriber = cell.subscriber as? DataFeedPurchaseProtocol {
-                let controller = DataFeedSubscriptionTableViewController(subscriber: subscriber)
-                controller.iapDelegate = self
-                controller.userApiUpdateDelegate = self
-                navigationController?.pushViewController(controller, animated: true)
-            }
-        }
-
-        self.tableView.deselectRow(at: indexPath, animated: true)
+        tableView.deselectRow(at: indexPath, animated: true)
+        let controller = DataFeedSubscriptionTableViewController(subscriber: feeds[indexPath.row].feed)
+        navigationController?.pushViewController(controller, animated: true)
     }
 }
 
-extension DataFeedsTableViewController: UITextViewDelegate {
-    func textView(_: UITextView, shouldInteractWith URL: URL, in _: NSRange, interaction _: UITextItemInteraction) -> Bool {
-        open(URL, title: "")
-        return false
-    }
-}
-
-extension DataFeedsTableViewController: DataFeedInAppPurchaseUpdateDelegate {
-    func didUpdateInAppPurchase(_: DataFeed, error: Error?, transaction _: Transaction?) {
-        DispatchQueue.main.async {
-            self.tableView.reloadData()
-            if let error {
-                self.alert(with: error)
-            }
-        }
-    }
-}
-
-extension DataFeedsTableViewController: DataFeedUserApiKeyDelegate {
-    func didUpdateUserApiKey(_: DataFeed) {
-        DispatchQueue.main.async {
-            self.tableView.reloadData()
-        }
+extension PurchaseTableViewController: UITextViewDelegate {
+    func textView(_: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
+        guard case let .link(url) = textItem.content else { return defaultAction }
+        return UIAction { [weak self] _ in self?.open(url, title: "") }
     }
 }

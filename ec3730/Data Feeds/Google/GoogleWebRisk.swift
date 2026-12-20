@@ -10,9 +10,9 @@ import CloudKit
 import CoreData
 import Foundation
 import KeychainAccess
-import StoreKit
+import UIKit
 
-final class GoogleWebRisk: DataFeedSingleton, DataFeedOneTimePurchase {
+final class GoogleWebRisk: DataFeedSingleton, DataFeedPurchaseProtocol {
     var name: String = "Google Web Risk API"
 
     var webpage: URL = .init(string: "https://cloud.google.com/web-risk/")!
@@ -39,7 +39,7 @@ final class GoogleWebRisk: DataFeedSingleton, DataFeedOneTimePurchase {
 
     static var session = URLSession.shared
 
-    var oneTime: OneTimePurchase = .init("googlewebrisk.onetime")
+    let purchaseGroup = PurchaseGroup.webRisk
 
     var services: [Service] = [GoogleWebRisk.lookupService]
 }

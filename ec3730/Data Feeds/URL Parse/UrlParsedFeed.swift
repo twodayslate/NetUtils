@@ -3,7 +3,6 @@ import CloudKit
 import CoreData
 import Foundation
 import KeychainAccess
-import StoreKit
 
 final class URLParsedFeed: DataFeedSingleton {
     var name: String = "Parse URL"

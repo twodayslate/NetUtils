@@ -25,12 +25,14 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
     @MainActor @Published
     var latestQueryDate: Date?
 
-    @Published var storeModel: StoreKitModel?
+    @MainActor
+    var canQuery: Bool {
+        (dataFeed as? DataFeedPurchaseProtocol)?.owned ?? true
+    }
 
-    init(_ feed: DataFeed, service: Service, storeModel: StoreKitModel? = nil) {
+    init(_ feed: DataFeed, service: Service) {
         dataFeed = feed
         self.service = service
-        self.storeModel = storeModel
     }
 
     required init() {

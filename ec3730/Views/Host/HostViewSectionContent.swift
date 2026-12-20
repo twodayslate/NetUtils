@@ -14,15 +14,8 @@ struct HostViewSectionContent: View {
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
-            if let storeModel = sectionModel.storeModel {
-                if canQuery {
-                    // Need se-0309
-                    ForEach(sectionModel.content) { row in
-                        row
-                    }
-                } else {
-                    PurchaseCellView(model: storeModel, sectionModel: sectionModel)
-                }
+            if !canQuery, let feed = sectionModel.dataFeed as? DataFeedPurchaseProtocol {
+                PurchaseCellView(group: feed.purchaseGroup, sectionModel: sectionModel)
             } else {
                 ForEach(sectionModel.content) { row in
                     row

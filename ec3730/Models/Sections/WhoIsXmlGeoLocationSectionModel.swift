@@ -4,7 +4,7 @@ import Foundation
 @MainActor
 class WhoIsXmlGeoLocationSectionModel: HostSectionModel {
     required convenience init() {
-        self.init(WhoisXml.current, service: WhoisXml.GeoLocationService, storeModel: StoreKitModel.geoLocation)
+        self.init(WhoisXml.current, service: WhoisXml.GeoLocationService)
     }
 
     @MainActor
@@ -122,12 +122,12 @@ class WhoIsXmlGeoLocationSectionModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
-        if let record = try? cache.object(forKey: host) {
-            return try configure(with: record)
+        guard canQuery else {
+            throw MoreStoreKitError.NotPurchased
         }
 
-        guard dataFeed.userKey != nil || storeModel?.owned ?? false else {
-            throw MoreStoreKitError.NotPurchased
+        if let record = try? cache.object(forKey: host) {
+            return try configure(with: record)
         }
 
         let response: WhoIsXmlGeoLocationResult = try await WhoisXml.GeoLocationService.query(

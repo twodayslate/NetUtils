@@ -82,6 +82,7 @@ class HostViewModel: ObservableObject {
     func query(url: URL? = nil, completion block: (([Error]) -> Void)? = nil) async {
         cancel()
         isQuerying = true
+        await StoreKitModel.shared.refreshEntitlements()
 
         let group = DispatchGroup()
         let errors = ActorArray<Error>()

@@ -1,6 +1,6 @@
 import Combine
 import DeviceKit
-import MachO
+import MachO.dyld.utils
 import SwiftUI
 
 extension ProcessInfo.ThermalState: @retroactive CustomStringConvertible {
@@ -51,10 +51,8 @@ class ProcessInfoModel: DeviceInfoSectionModel {
         rows.append(.row(title: "Prcoess Identifier (PID)", content: "\(info.processIdentifier)"))
         rows.append(.row(title: "Thermal State", content: info.thermalState.description))
 
-        func getArchitecture() -> NSString {
-            let info = NXGetLocalArchInfo()
-            return NSString(utf8String: (info?.pointee.description)!)!
+        if let architecture = macho_arch_name_for_mach_header(nil) {
+            rows.append(.row(title: "Architecture", content: String(cString: architecture)))
         }
-        rows.append(.row(title: "Architecture", content: getArchitecture() as String))
     }
 }
