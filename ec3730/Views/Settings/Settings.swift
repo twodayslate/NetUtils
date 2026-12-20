@@ -22,11 +22,21 @@ struct Settings: View {
     @State var showFailRatingPrompt = false
 
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.pageLayout) private var pageLayout
+    @Environment(\.showingPageSettings) private var showingPageSettings
 
     @Environment(\.simpleAppIcon) var appIcon
 
     var body: some View {
         List {
+            if !pageLayout.wrappedValue.isVisible(.pages) {
+                Section {
+                    NavigationLink(destination: PagesView()) {
+                        SimpleIconLabel(systemImage: "square.grid.2x2", text: "Pages")
+                    }
+                    .accessibilityIdentifier("settings-pages-launcher")
+                }
+            }
             Section {
                 NavigationLink(destination: {
                     UIViewControllerView(DataFeedsTableViewController(style: .grouped))
@@ -44,6 +54,10 @@ struct Settings: View {
             }
 
             Section("Appearance") {
+                NavigationLink(destination: PageSettings(), isActive: showingPageSettings) {
+                    SimpleIconLabel(systemImage: "rectangle.bottomthird.inset.filled", text: "Tab Bar")
+                }
+                .accessibilityIdentifier("pages-settings-link")
                 NavigationLink(destination: AppIconChooser(), label: {
                     HStack {
                         SimpleIconLabel(image: appIcon?.image, text: "App Icon", iconScale: 1.0)

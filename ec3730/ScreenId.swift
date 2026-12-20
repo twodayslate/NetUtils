@@ -7,7 +7,23 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
     case ping
     case device
     case viewSource
+    case pages
     case settings
+
+    static let featurePages: [ScreenId] = [.host, .connectivity, .ping, .device, .viewSource]
+    static let allPages = featurePages + [.pages, .settings]
+
+    var pageID: String {
+        switch self {
+        case .host: return "host"
+        case .connectivity: return "connectivity"
+        case .ping: return "ping"
+        case .viewSource: return "viewSource"
+        case .device: return "device"
+        case .pages: return "pages"
+        case .settings: return "settings"
+        }
+    }
 
     var body: some View {
         switch self {
@@ -21,6 +37,8 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
             SourceCardView()
         case .device:
             DeviceInfoView()
+        case .pages:
+            PagesView()
         case .settings:
             Settings()
         }
@@ -28,6 +46,10 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
 
     var id: Self {
         self
+    }
+
+    var tabImage: Image {
+        tabImage(isSelected: false, connection: Reachability.shared.connection)
     }
 
     func tabImage(isSelected: Bool, connection: Reachability.Connection) -> Image {
@@ -43,6 +65,8 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
             name = "Source"
         case .device:
             name = "Device"
+        case .pages:
+            return Image(systemName: isSelected ? "square.grid.2x2.fill" : "square.grid.2x2")
         case .settings:
             name = "Settings"
         }
@@ -62,6 +86,8 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
             return "View Source"
         case .device:
             return "Device"
+        case .pages:
+            return "Pages"
         case .settings:
             return "Settings"
         }

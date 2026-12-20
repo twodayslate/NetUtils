@@ -220,3 +220,72 @@ final class StoreKitModelTests: XCTestCase {
         XCTAssertFalse(store.isProcessing)
     }
 }
+
+final class PageLayoutTests: XCTestCase {
+    func testDefaultTabsShowPagesWithoutOverflow() {
+        let layout = PageLayout()
+        XCTAssertEqual(layout.tabs, [.host, .connectivity, .ping, .device, .pages])
+        XCTAssertEqual(layout.hiddenPages, [.viewSource, .settings])
+        XCTAssertEqual(layout.tiles, ScreenId.featurePages)
+    }
+
+    func testLayoutRestoresVisibilityAndIndependentTileOrder() {
+        var layout = PageLayout()
+        layout.setVisible(false, for: .device)
+        layout.setVisible(true, for: .viewSource)
+        layout.moveTabs(from: IndexSet(integer: 2), to: 0)
+        let tabs = layout.tabs
+        layout.moveTile(.viewSource, to: .host)
+
+        let restored = PageLayout(rawValue: layout.rawValue)
+        XCTAssertEqual(restored, layout)
+        XCTAssertEqual(restored.tabs, tabs)
+        XCTAssertEqual(restored.tiles.first, .viewSource)
+        XCTAssertFalse(restored.isVisible(.device))
+        XCTAssertTrue(restored.isVisible(.viewSource))
+    }
+
+    func testRestoringPartialLayoutIgnoresUnknownAndDuplicatePages() {
+        let layout = PageLayout(rawValue: "ping,ping,-pages,-settings,unknown|viewSource,viewSource,unknown")
+        XCTAssertEqual(Set(layout.order), Set(ScreenId.allPages))
+        XCTAssertEqual(layout.order.count, ScreenId.allPages.count)
+        XCTAssertEqual(layout.order.first, .ping)
+        XCTAssertEqual(Set(layout.tiles), Set(ScreenId.featurePages))
+        XCTAssertEqual(layout.tiles.count, ScreenId.featurePages.count)
+        XCTAssertEqual(layout.tiles.first, .viewSource)
+        XCTAssertTrue(layout.isVisible(.pages))
+    }
+
+    func testPagesAndSettingsCannotBothBeHidden() {
+        var layout = PageLayout()
+        layout.setVisible(false, for: .pages)
+        XCTAssertTrue(layout.isVisible(.pages))
+
+        layout.setVisible(true, for: .settings)
+        layout.setVisible(false, for: .pages)
+        layout.setVisible(false, for: .settings)
+        XCTAssertFalse(layout.isVisible(.pages))
+        XCTAssertTrue(layout.isVisible(.settings))
+        XCTAssertEqual(layout.navigationPage, .settings)
+    }
+
+    func testSidebarEditsKeepAReachableLauncher() {
+        var layout = PageLayout()
+        layout.setTabs([.ping, .viewSource])
+        XCTAssertEqual(layout.tabs, [.ping, .viewSource, .pages])
+        layout.setTabs([])
+        XCTAssertEqual(layout.tabs, [.pages])
+    }
+
+    func testOverflowKeepsLauncherInFirstFourTabs() {
+        var layout = PageLayout()
+        layout.setVisible(true, for: .viewSource)
+        XCTAssertEqual(layout.tabs.count, 6)
+        XCTAssertTrue(layout.tabs.prefix(4).contains(.pages))
+
+        layout.setVisible(true, for: .settings)
+        layout.setVisible(false, for: .pages)
+        XCTAssertEqual(layout.tabs.count, 6)
+        XCTAssertTrue(layout.tabs.prefix(4).contains(.settings))
+    }
+}

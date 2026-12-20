@@ -1,0 +1,126 @@
+import SwiftUI
+
+struct PageLayout: Equatable, RawRepresentable {
+    static let defaultsKey = "pageLayout"
+
+    private(set) var order = ScreenId.allPages
+    private var visible: Set<ScreenId> = [.host, .connectivity, .ping, .device, .pages]
+    private(set) var tiles = ScreenId.featurePages
+
+    init() {}
+
+    init(rawValue: String) {
+        let sections = rawValue.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let tabs = sections.first else { return }
+        var restored: [ScreenId] = []
+        for token in tabs.split(separator: ",") {
+            let hidden = token.hasPrefix("-")
+            let id = hidden ? String(token.dropFirst()) : String(token)
+            guard let page = ScreenId.allPages.first(where: { $0.pageID == id }),
+                  !restored.contains(page) else { continue }
+            restored.append(page)
+            if hidden { visible.remove(page) } else { visible.insert(page) }
+        }
+        order = restored + order.filter { !restored.contains($0) }
+        if !visible.contains(.settings) { visible.insert(.pages) }
+
+        if sections.count == 2 {
+            var restoredTiles: [ScreenId] = []
+            for id in sections[1].split(separator: ",") {
+                guard let page = ScreenId.featurePages.first(where: { $0.pageID == id }),
+                      !restoredTiles.contains(page) else { continue }
+                restoredTiles.append(page)
+            }
+            tiles = restoredTiles + tiles.filter { !restoredTiles.contains($0) }
+        }
+    }
+
+    var rawValue: String {
+        order.map { (isVisible($0) ? "" : "-") + $0.pageID }.joined(separator: ",")
+            + "|" + tiles.map(\.pageID).joined(separator: ",")
+    }
+
+    var navigationPage: ScreenId {
+        isVisible(.pages) ? .pages : .settings
+    }
+
+    var tabs: [ScreenId] {
+        var tabs = order.filter(isVisible)
+        // The compact bar reserves its fifth slot for More when it overflows.
+        if tabs.count > 5, let index = tabs.firstIndex(of: navigationPage), index >= 4 {
+            tabs.swapAt(3, index)
+        }
+        return tabs
+    }
+
+    var hiddenPages: [ScreenId] {
+        order.filter { !isVisible($0) }
+    }
+
+    func isVisible(_ page: ScreenId) -> Bool {
+        visible.contains(page)
+    }
+
+    func canHide(_ page: ScreenId) -> Bool {
+        switch page {
+        case .pages: return isVisible(.settings)
+        case .settings: return isVisible(.pages)
+        default: return true
+        }
+    }
+
+    mutating func setVisible(_ show: Bool, for page: ScreenId) {
+        if show {
+            visible.insert(page)
+        } else if canHide(page) {
+            visible.remove(page)
+        }
+    }
+
+    mutating func setTabs(_ pages: [ScreenId]) {
+        let pages = pages.filter { ScreenId.allPages.contains($0) }
+        visible = Set(pages)
+        if !visible.contains(.settings) { visible.insert(.pages) }
+        order = pages + order.filter { !pages.contains($0) }
+    }
+
+    mutating func moveTabs(from offsets: IndexSet, to destination: Int) {
+        order.move(fromOffsets: offsets, toOffset: destination)
+    }
+
+    mutating func moveTile(_ page: ScreenId, to target: ScreenId) {
+        guard let source = tiles.firstIndex(of: page),
+              let destination = tiles.firstIndex(of: target) else { return }
+        tiles.remove(at: source)
+        tiles.insert(page, at: destination)
+    }
+}
+
+private struct PageLayoutKey: EnvironmentKey {
+    static let defaultValue = Binding.constant(PageLayout())
+}
+
+private struct OpenSettingsKey: EnvironmentKey {
+    static let defaultValue: () -> Void = {}
+}
+
+private struct ShowingPageSettingsKey: EnvironmentKey {
+    static let defaultValue = Binding.constant(false)
+}
+
+extension EnvironmentValues {
+    var pageLayout: Binding<PageLayout> {
+        get { self[PageLayoutKey.self] }
+        set { self[PageLayoutKey.self] = newValue }
+    }
+
+    var openSettings: () -> Void {
+        get { self[OpenSettingsKey.self] }
+        set { self[OpenSettingsKey.self] = newValue }
+    }
+
+    var showingPageSettings: Binding<Bool> {
+        get { self[ShowingPageSettingsKey.self] }
+        set { self[ShowingPageSettingsKey.self] = newValue }
+    }
+}

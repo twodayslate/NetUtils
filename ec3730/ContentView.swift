@@ -4,6 +4,9 @@ import SwiftUI
 struct ContentView: View {
     @State private var selectedScreen: ScreenId
     @AppStorage("theme") var theme: Int = 0
+    @AppStorage(PageLayout.defaultsKey) private var pageLayout = PageLayout()
+    @State private var showingSettings = false
+    @State private var showingPageSettings = false
 
     @StateObject var reachability = ReachabilityModel()
     @Environment(\.simpleAppIconModel) var iconModel
@@ -11,7 +14,9 @@ struct ContentView: View {
     init() {
         let data = UserDefaults.standard.data(forKey: "lastScreen")
         let screen = data.flatMap { try? JSONDecoder().decode(ScreenId.self, from: $0) }
-        _selectedScreen = State(initialValue: screen ?? .host)
+        let layout = UserDefaults.standard.string(forKey: PageLayout.defaultsKey).map(PageLayout.init(rawValue:)) ?? PageLayout()
+        let root = screen.flatMap { layout.isVisible($0) ? $0 : nil } ?? layout.navigationPage
+        _selectedScreen = State(initialValue: screen == nil ? .host : root)
     }
 
     var body: some View {
@@ -22,18 +27,31 @@ struct ContentView: View {
             .onChange(of: selectedScreen) { _, value in
                 setScreen(value)
             }
+            .onChange(of: pageLayout) { _, layout in
+                updateNavigation(layout)
+            }
             .onChange(of: theme) { _, value in
                 updateTheme(value)
             }
+            .sheet(isPresented: $showingSettings, onDismiss: {
+                showingPageSettings = false
+            }) {
+                PagesSettingsSheet()
+                    .environment(\.pageLayout, $pageLayout)
+                    .environment(\.showingPageSettings, $showingPageSettings)
+            }
+            .environment(\.pageLayout, $pageLayout)
+            .environment(\.openSettings) { showingSettings = true }
+            .environment(\.showingPageSettings, $showingPageSettings)
             .environmentObject(HostViewModel.shared)
-            .environment(\.selectedScreen, $selectedScreen)
+            .environment(\.selectedScreen, screenSelection)
             .environment(\.simpleAppIconModel, iconModel)
             .environment(\.managedObjectContext, PersistenceController.shared.container.viewContext)
     }
 
     private var tabs: some View {
         TabView(selection: $selectedScreen) {
-            ForEach(ScreenId.allCases) { screen in
+            ForEach(pageLayout.tabs) { screen in
                 Tab(value: screen) {
                     navigation(for: screen)
                 } label: {
@@ -60,6 +78,22 @@ struct ContentView: View {
             Text(screen.title)
         } icon: {
             screen.tabImage(isSelected: selectedScreen == screen, connection: reachability.connection)
+        }
+    }
+
+    private var screenSelection: Binding<ScreenId> {
+        Binding(get: { selectedScreen }, set: { screen in
+            if screen == .settings, !pageLayout.isVisible(.settings) {
+                showingSettings = true
+            } else {
+                selectedScreen = screen
+            }
+        })
+    }
+
+    private func updateNavigation(_ layout: PageLayout) {
+        if !layout.isVisible(selectedScreen) {
+            selectedScreen = layout.navigationPage
         }
     }
 
