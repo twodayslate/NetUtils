@@ -4,6 +4,53 @@ import SwiftUI
 struct HostQueryThreadView: View {
     let address: URL
     @FetchRequest private var lookups: FetchedResults<HostDataGroup>
+
+    init(url address: URL) {
+        self.address = address
+        _lookups = FetchRequest(fetchRequest: HostDataGroup.queriesRequest(for: address))
+    }
+
+    var body: some View {
+        let snapshots = HostQueryThread.ordered(Array(lookups))
+
+        Group {
+            if let latest = snapshots.first {
+                HostResult(latest)
+                    .id(latest.objectID)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            NavigationLink {
+                                HostQueryChangesView(group: latest)
+                            } label: {
+                                Text("Compare")
+                            }
+                            .disabled(!snapshots.contains { $0.date < latest.date })
+                            .accessibilityIdentifier("queryChanges")
+                            .accessibilityHint("Compare with the previous saved lookup")
+                        }
+                        ToolbarItem(placement: .bottomBar) {
+                            NavigationLink {
+                                HostQueryTimeTravelView(url: address)
+                            } label: {
+                                Label("Time Machine", systemImage: "clock.arrow.circlepath")
+                                    .labelStyle(.titleAndIcon)
+                            }
+                            .accessibilityIdentifier("queryTimeMachine")
+                            .accessibilityHint("Browse the saved lookups for this URL")
+                        }
+                    }
+            } else {
+                ContentUnavailableView("No Saved Lookups", systemImage: "clock")
+            }
+        }
+        .navigationTitle(address.host ?? address.absoluteString)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct HostQueryTimeTravelView: View {
+    let address: URL
+    @FetchRequest private var lookups: FetchedResults<HostDataGroup>
     @State private var selectedID: NSManagedObjectID?
     @State private var showTimeline = false
 
@@ -55,7 +102,7 @@ struct HostQueryThreadView: View {
                 ContentUnavailableView("No Saved Lookups", systemImage: "clock")
             }
         }
-        .navigationTitle(address.host ?? address.absoluteString)
+        .navigationTitle("Time Machine")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
