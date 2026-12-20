@@ -30,13 +30,6 @@
 		C81B60F46C486955BDDF71EA /* ScanTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 642872CB5495BC0BBCE98FAE /* ScanTarget.swift */; };
 		50C7F84AF3BAF66D1C89C651 /* ScannerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45E08997120CCB9896666568 /* ScannerModel.swift */; };
 		2BF0964B15CDF72FB655A6CB /* ScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BE6A5332A50ADE523F9015B /* ScannerView.swift */; };
-		B01A0000000000000000000E /* WakeOnLANStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B01A0000000000000000000D /* WakeOnLANStorage.swift */; };
-		B01A0000000000000000000C /* WakeOnLANPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B01A0000000000000000000B /* WakeOnLANPersistenceTests.swift */; };
-		B01A0000000000000000000A /* WakeOnLANIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = B01A00000000000000000009 /* WakeOnLANIntent.swift */; };
-		B01A00000000000000000008 /* WakeOnLANTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B01A00000000000000000007 /* WakeOnLANTests.swift */; };
-		B01A00000000000000000006 /* WakeOnLANView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B01A00000000000000000005 /* WakeOnLANView.swift */; };
-		B01A00000000000000000004 /* WakeOnLANStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B01A00000000000000000003 /* WakeOnLANStore.swift */; };
-		B01A00000000000000000002 /* WakeOnLAN.swift in Sources */ = {isa = PBXBuildFile; fileRef = B01A00000000000000000001 /* WakeOnLAN.swift */; };
 		C7DBF11CB4BF4F4C9F79B84C /* PingStatisticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */; };
 		4D3FB8507661481DB3741E30 /* PingStatistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E03A0E0D194A0E9B0722E0 /* PingStatistics.swift */; };
 		215DA5EC753B416DA83CDDE9 /* Store.storekit in Resources */ = {isa = PBXBuildFile; fileRef = F6A6B5FB2AC17DE2001795A8 /* Store.storekit */; };
@@ -281,13 +274,6 @@
 		642872CB5495BC0BBCE98FAE /* ScanTarget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanTarget.swift; sourceTree = "<group>"; };
 		45E08997120CCB9896666568 /* ScannerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerModel.swift; sourceTree = "<group>"; };
 		3BE6A5332A50ADE523F9015B /* ScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerView.swift; sourceTree = "<group>"; };
-		B01A0000000000000000000D /* WakeOnLANStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeOnLANStorage.swift; sourceTree = "<group>"; };
-		B01A0000000000000000000B /* WakeOnLANPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeOnLANPersistenceTests.swift; sourceTree = "<group>"; };
-		B01A00000000000000000009 /* WakeOnLANIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeOnLANIntent.swift; sourceTree = "<group>"; };
-		B01A00000000000000000007 /* WakeOnLANTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeOnLANTests.swift; sourceTree = "<group>"; };
-		B01A00000000000000000005 /* WakeOnLANView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeOnLANView.swift; sourceTree = "<group>"; };
-		B01A00000000000000000003 /* WakeOnLANStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeOnLANStore.swift; sourceTree = "<group>"; };
-		B01A00000000000000000001 /* WakeOnLAN.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeOnLAN.swift; sourceTree = "<group>"; };
 		D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingStatisticsTests.swift; sourceTree = "<group>"; };
 		A9E03A0E0D194A0E9B0722E0 /* PingStatistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingStatistics.swift; sourceTree = "<group>"; };
 		A6B7C8D90000000000000002 /* PageLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageLayout.swift; sourceTree = "<group>"; };
@@ -606,7 +592,6 @@
 		F6397FE325E8936600914B3F /* Views */ = {
 			isa = PBXGroup;
 			children = (
-				B01A00000000000000000005 /* WakeOnLANView.swift */,
 				A6B7C8D90000000000000004 /* PagesView.swift */,
 				F6659ECA287A298300038ECA /* Source */,
 				F6659EC92870CA9C00038ECA /* Host */,
@@ -745,10 +730,6 @@
 		F66643B126F02A4C000F17BC /* Models */ = {
 			isa = PBXGroup;
 			children = (
-				B01A00000000000000000001 /* WakeOnLAN.swift */,
-				B01A00000000000000000009 /* WakeOnLANIntent.swift */,
-				B01A0000000000000000000D /* WakeOnLANStorage.swift */,
-				B01A00000000000000000003 /* WakeOnLANStore.swift */,
 				F66643B226F02A5B000F17BC /* HostViewModel.swift */,
 				BCF951634A05417C94606A2B /* HostQueryComparison.swift */,
 				2C07008D1DC848F2B3F40828 /* HostQueryThread.swift */,
@@ -923,8 +904,6 @@
 			children = (
 				F7D1B13044DA98BC6674B4F4 /* LANDiscoveryTests.swift */,
 				1152C1A8C6F92EC222EC3684 /* ScannerTests.swift */,
-				B01A00000000000000000007 /* WakeOnLANTests.swift */,
-				B01A0000000000000000000B /* WakeOnLANPersistenceTests.swift */,
 				F6C8D8BB212E5AEB00309373 /* ec3730Tests.swift */,
 				9DE6A29B6D364FC7AE810FF7 /* HostQueryComparisonTests.swift */,
 				D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */,
@@ -1297,11 +1276,6 @@
 				F6A6410C2844235D00E00F7F /* HostBarView.swift in Sources */,
 				F6E53FBA286FB09F0041A3DA /* ScreenId.swift in Sources */,
 				A6B7C8D90000000000000001 /* PageLayout.swift in Sources */,
-				B01A00000000000000000002 /* WakeOnLAN.swift in Sources */,
-				B01A0000000000000000000A /* WakeOnLANIntent.swift in Sources */,
-				B01A0000000000000000000E /* WakeOnLANStorage.swift in Sources */,
-				B01A00000000000000000004 /* WakeOnLANStore.swift in Sources */,
-				B01A00000000000000000006 /* WakeOnLANView.swift in Sources */,
 				A6B7C8D90000000000000003 /* PagesView.swift in Sources */,
 				A6B7C8D90000000000000005 /* PageSettings.swift in Sources */,
 				F6D0B77A235902E3009E493B /* DataFeedPurchaseProtocol.swift in Sources */,
@@ -1427,8 +1401,6 @@
 				E1640000000000000000000A /* CloudflareFamilyDNSTests.swift in Sources */,
 				1FAF56302E5F182AE780F075 /* LANDiscoveryTests.swift in Sources */,
 				A2D6BA1EAB0501BB73D4653A /* ScannerTests.swift in Sources */,
-				B01A00000000000000000008 /* WakeOnLANTests.swift in Sources */,
-				B01A0000000000000000000C /* WakeOnLANPersistenceTests.swift in Sources */,
 				F6C8D8BC212E5AEB00309373 /* ec3730Tests.swift in Sources */,
 				610266050AD44411BC0F525D /* HostQueryComparisonTests.swift in Sources */,
 				C7DBF11CB4BF4F4C9F79B84C /* PingStatisticsTests.swift in Sources */,
