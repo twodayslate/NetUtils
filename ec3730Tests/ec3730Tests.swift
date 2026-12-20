@@ -260,7 +260,7 @@ final class PageLayoutTests: XCTestCase {
     func testDefaultTabsShowPagesWithoutOverflow() {
         let layout = PageLayout()
         XCTAssertEqual(layout.tabs, [.host, .connectivity, .ping, .scanner, .pages])
-        XCTAssertEqual(layout.hiddenPages, [.device, .viewSource, .settings])
+        XCTAssertEqual(layout.hiddenPages, [.device, .viewSource, .wakeOnLAN, .settings])
         XCTAssertEqual(layout.tiles, ScreenId.featurePages)
     }
 
@@ -329,12 +329,13 @@ final class PageLayoutTests: XCTestCase {
         layout.setVisible(true, for: .device)
         layout.setVisible(true, for: .viewSource)
         layout.setVisible(true, for: .settings)
+        layout.setVisible(true, for: .wakeOnLAN)
         let saved = layout.rawValue
-        XCTAssertEqual(layout.tabs(limit: 8), ScreenId.allPages)
-        XCTAssertEqual(layout.overflowPages(limit: 8), [])
-        XCTAssertEqual(layout.overflowPages(limit: 5), [.device, .viewSource, .scanner, .settings])
+        XCTAssertEqual(layout.tabs(limit: ScreenId.allPages.count), ScreenId.allPages)
+        XCTAssertEqual(layout.overflowPages(limit: ScreenId.allPages.count), [])
+        XCTAssertEqual(layout.overflowPages(limit: 5), [.device, .viewSource, .wakeOnLAN, .scanner, .settings])
         XCTAssertTrue(layout.tabs(limit: 5).prefix(4).contains(.pages))
-        XCTAssertEqual(layout.tabs(limit: 8), ScreenId.allPages)
+        XCTAssertEqual(layout.tabs(limit: ScreenId.allPages.count), ScreenId.allPages)
         XCTAssertEqual(layout.rawValue, saved, "Capacity changes must not rewrite the saved order")
     }
 
