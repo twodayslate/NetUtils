@@ -118,6 +118,168 @@ final class CloudflareFamilyDNSTests: XCTestCase {
     }
 
     @MainActor
+    func testSupersededResponseCannotReplaceNewestResult() async throws {
+        let oldURL = try XCTUnwrap(URL(string: "https://old.example"))
+        // Repeating the same hostname must still supersede the previous request.
+        for newURL in [URL(string: "https://new.example")!, oldURL] {
+            let started = [expectation(description: "Older lookup"), expectation(description: "Newer lookup")]
+            let service = DeferredDNSService(started: started)
+            let model = CloudflareFamilyDNSSectionModel(CloudflareFamilyDNS.current, service: service)
+            let older = Task { try await model.query(url: oldURL) }
+            await fulfillment(of: [started[0]], timeout: 5)
+            let newer = Task { try await model.query(url: newURL) }
+            await fulfillment(of: [started[1]], timeout: 5)
+
+            await service.complete(1, with: .success(dnsResponse(address: "192.0.2.1")))
+            let latestData = try await newer.value
+            let latestDate = model.latestQueryDate
+            await service.complete(0, with: .success(dnsResponse(address: "0.0.0.0")))
+            await assertCancelled(older)
+
+            XCTAssertEqual(model.latestQueriedUrl, newURL)
+            XCTAssertEqual(model.latestQueryDate, latestDate)
+            XCTAssertEqual(model.latestData, latestData)
+            XCTAssertEqual(try decode(XCTUnwrap(model.dataToCopy)).filterStatus, .notBlocked)
+            XCTAssertEqual(model.content.first?.json["Status"] as? String, "Not blocked")
+        }
+    }
+
+    @MainActor
+    func testSupersededResponseCannotRestoreResultsAfterNewerFailure() async throws {
+        let started = [expectation(description: "Older lookup"), expectation(description: "Newer lookup")]
+        let service = DeferredDNSService(started: started)
+        let model = CloudflareFamilyDNSSectionModel(CloudflareFamilyDNS.current, service: service)
+        let older = Task { try await model.query(url: URL(string: "https://old.example")) }
+        await fulfillment(of: [started[0]], timeout: 5)
+        let newURL = try XCTUnwrap(URL(string: "https://new.example"))
+        let newer = Task { try await model.query(url: newURL) }
+        await fulfillment(of: [started[1]], timeout: 5)
+        await service.complete(1, with: .failure(URLError(.notConnectedToInternet)))
+        do {
+            _ = try await newer.value
+            XCTFail("Expected the newer lookup to fail")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .notConnectedToInternet)
+        }
+        await service.complete(0, with: .success(dnsResponse(address: "0.0.0.0")))
+        await assertCancelled(older)
+        XCTAssertEqual(model.latestQueriedUrl, newURL)
+        XCTAssertTrue(model.content.isEmpty)
+        XCTAssertNil(model.latestData)
+        XCTAssertNil(model.dataToCopy)
+    }
+
+    @MainActor
+    func testInvalidLookupSupersedesPendingResponse() async throws {
+        let started = expectation(description: "Pending lookup")
+        let service = DeferredDNSService(started: [started])
+        let model = CloudflareFamilyDNSSectionModel(CloudflareFamilyDNS.current, service: service)
+        let pending = Task { try await model.query(url: URL(string: "https://old.example")) }
+        await fulfillment(of: [started], timeout: 5)
+        do {
+            _ = try await model.query(url: nil)
+            XCTFail("Expected an invalid-URL failure")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .badURL)
+        }
+        await service.complete(0, with: .success(dnsResponse(address: "0.0.0.0")))
+        await assertCancelled(pending)
+        XCTAssertTrue(model.content.isEmpty)
+        XCTAssertNil(model.latestData)
+        XCTAssertNil(model.dataToCopy)
+    }
+
+    @MainActor
+    func testCancelledResponseDoesNotPopulateSection() async throws {
+        let started = expectation(description: "Pending lookup")
+        let service = DeferredDNSService(started: [started])
+        let model = CloudflareFamilyDNSSectionModel(CloudflareFamilyDNS.current, service: service)
+        let pending = Task { try await model.query(url: URL(string: "https://old.example")) }
+        await fulfillment(of: [started], timeout: 5)
+        pending.cancel()
+        await service.complete(0, with: .success(dnsResponse(address: "0.0.0.0")))
+        await assertCancelled(pending)
+        XCTAssertTrue(model.content.isEmpty)
+        XCTAssertNil(model.latestData)
+        XCTAssertNil(model.dataToCopy)
+    }
+
+    @MainActor
+    func testHostLookupOnlyCompletesForCurrentRequest() async throws {
+        let savedOrder = UserDefaults.standard.object(forKey: HostViewModel.orderKey)
+        defer { UserDefaults.standard.set(savedOrder, forKey: HostViewModel.orderKey) }
+        for finishOlderFirst in [true, false] {
+            let started = [expectation(description: "Older lookup"), expectation(description: "Newer lookup")]
+            let service = DeferredDNSService(started: started)
+            let section = CloudflareFamilyDNSSectionModel(CloudflareFamilyDNS.current, service: service)
+            let model = HostViewModel()
+            model.sections = [HostViewSection(model: model, sectionModel: section)]
+            let oldURL = try XCTUnwrap(URL(string: "https://old.example"))
+            let newURL = try XCTUnwrap(URL(string: "https://new.example"))
+            var savedURLs = [URL]()
+            let older = Task {
+                await model.query(url: oldURL) { _ in
+                    savedURLs.append(oldURL)
+                }
+            }
+            await fulfillment(of: [started[0]], timeout: 5)
+            let newer = Task {
+                await model.query(url: newURL) { errors in
+                    XCTAssertTrue(errors.isEmpty)
+                    XCTAssertEqual(section.latestQueriedUrl, newURL)
+                    XCTAssertEqual(section.content.first?.json["Status"] as? String, "Not blocked")
+                    savedURLs.append(newURL)
+                }
+            }
+            await fulfillment(of: [started[1]], timeout: 5)
+            if finishOlderFirst {
+                await service.complete(0, with: .success(dnsResponse(address: "0.0.0.0")))
+                await older.value
+                XCTAssertTrue(model.isQuerying)
+                XCTAssertTrue(savedURLs.isEmpty)
+            }
+            await service.complete(1, with: .success(dnsResponse(address: "192.0.2.1")))
+            await newer.value
+            XCTAssertFalse(model.isQuerying)
+            XCTAssertEqual(savedURLs, [newURL])
+            if !finishOlderFirst {
+                await service.complete(0, with: .success(dnsResponse(address: "0.0.0.0")))
+                await older.value
+            }
+            XCTAssertFalse(model.isQuerying)
+            XCTAssertEqual(savedURLs, [newURL])
+            XCTAssertEqual(section.latestQueriedUrl, newURL)
+            XCTAssertEqual(section.content.first?.json["Status"] as? String, "Not blocked")
+        }
+    }
+
+    @MainActor
+    func testCancelledHostLookupDoesNotCompleteOrSaveResults() async throws {
+        let savedOrder = UserDefaults.standard.object(forKey: HostViewModel.orderKey)
+        defer { UserDefaults.standard.set(savedOrder, forKey: HostViewModel.orderKey) }
+        let started = expectation(description: "Pending lookup")
+        let service = DeferredDNSService(started: [started])
+        let section = CloudflareFamilyDNSSectionModel(CloudflareFamilyDNS.current, service: service)
+        let model = HostViewModel()
+        model.sections = [HostViewSection(model: model, sectionModel: section)]
+        var completed = false
+        let pending = Task {
+            await model.query(url: URL(string: "https://old.example")) { _ in
+                completed = true
+            }
+        }
+        await fulfillment(of: [started], timeout: 5)
+        model.cancel()
+        XCTAssertFalse(model.isQuerying)
+        await service.complete(0, with: .success(dnsResponse(address: "0.0.0.0")))
+        await pending.value
+        XCTAssertFalse(completed)
+        XCTAssertFalse(model.isQuerying)
+        XCTAssertTrue(section.content.isEmpty)
+        XCTAssertNil(section.dataToCopy)
+    }
+
+    @MainActor
     func testSavedResultRestoresThroughHostHistory() throws {
         let model = CloudflareFamilyDNSSectionModel()
         let data = try XCTUnwrap(model.configure(with: Data(blockedJSON.utf8)))
@@ -151,6 +313,49 @@ final class CloudflareFamilyDNSTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [CloudflareDNSURLProtocol.self]
         return URLSession(configuration: configuration)
+    }
+
+    private func dnsResponse(address: String) -> Data {
+        Data("{\"Status\":0,\"Answer\":[{\"type\":1,\"data\":\"\(address)\"}]}".utf8)
+    }
+
+    @MainActor
+    private func assertCancelled(_ lookup: Task<Data, Error>, file: StaticString = #filePath, line: UInt = #line) async {
+        do {
+            _ = try await lookup.value
+            XCTFail("Expected the obsolete lookup to be cancelled", file: file, line: line)
+        } catch {
+            XCTAssertTrue(error is CancellationError, "Unexpected error: \(error)", file: file, line: line)
+        }
+    }
+}
+
+/// Deliberately ignores cancellation so tests can deliver late responses in any order.
+private actor DeferredDNSService: Service {
+    let name = "NSFW Check"
+    let description = "Manually completed DNS responses"
+    private let started: [XCTestExpectation]
+    private var pending = [CheckedContinuation<Data, Error>?]()
+
+    init(started: [XCTestExpectation]) {
+        self.started = started
+    }
+
+    nonisolated func endpoint(_: [String: Any?]?) -> DataFeedEndpoint? { nil }
+
+    func query<T: Codable>(_: [String: Any?]?) async throws -> T {
+        let data: Data = try await withCheckedThrowingContinuation { continuation in
+            let index = pending.count
+            pending.append(continuation)
+            started[index].fulfill()
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    func complete(_ index: Int, with result: Result<Data, Error>) {
+        let continuation = pending[index]
+        pending[index] = nil
+        continuation?.resume(with: result)
     }
 }
 
