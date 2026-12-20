@@ -23,12 +23,12 @@ class EC3730UITests: XCTestCase {
 
         // In UI tests it is usually best to stop immediately when a failure occurs.
         continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
         // UI tests must launch the application that they test. Doing this in setup will make sure it happens for each test method.
         app = XCUIApplication()
         app.launchArguments += ["UI-Testing"]
         setupSnapshot(app)
         app.launch()
+        XCUIDevice.shared.orientation = .portrait
         let portrait = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             let frame = self.app.windows.firstMatch.frame
             return frame.height > frame.width
