@@ -97,6 +97,25 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
     }
 
+    func testReopensOverflowTabAfterNestedNavigation() throws {
+        guard app.tabBars.buttons["More"].exists else {
+            throw XCTSkip("This test requires the native More tab.")
+        }
+
+        openVC("Settings")
+        app.cells.containing(.staticText, identifier: "Section Order").firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Section Order"].waitForExistence(timeout: 5))
+
+        openVC("Host")
+        XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
+
+        openVC("Settings")
+        XCTAssertTrue(app.navigationBars["Section Order"].waitForExistence(timeout: 5))
+
+        openVC("View Source")
+        XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))
+    }
+
     private func openVC(_ key: String) {
         let updateAlert = app.alerts["Update Available!"]
         if updateAlert.exists {
@@ -136,7 +155,11 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(more.waitForExistence(timeout: 5))
         more.tap()
 
-        let option = app.staticTexts[key].firstMatch
+        let option = app.tables.cells.containing(.staticText, identifier: key).firstMatch
+        // More can restore a nested destination instead of its list.
+        for _ in 0 ..< 2 where !option.isHittable {
+            more.tap()
+        }
         XCTAssertTrue(option.waitForExistence(timeout: 5))
         option.tap()
     }

@@ -68,13 +68,10 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
     }
 }
 
-private struct SelectedScreenKey: EnvironmentKey {
-    static let defaultValue = Binding.constant(ScreenId.host)
+private enum ScreenDefaults {
+    static let selection = Binding.constant(ScreenId.host)
 }
 
 extension EnvironmentValues {
-    var selectedScreen: Binding<ScreenId> {
-        get { self[SelectedScreenKey.self] }
-        set { self[SelectedScreenKey.self] = newValue }
-    }
+    @Entry var selectedScreen: Binding<ScreenId> = ScreenDefaults.selection
 }
