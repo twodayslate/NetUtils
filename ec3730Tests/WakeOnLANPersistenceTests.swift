@@ -34,6 +34,7 @@ final class WakeOnLANTestContext {
 private final class TestWakeCredentials {
     var passwords: [UUID: String] = [:]
     var unavailable = false
+    var removalUnavailable = false
     var readCount = 0
 
     var credentials: WakeOnLANCredentials {
@@ -45,7 +46,10 @@ private final class TestWakeCredentials {
                 return self.passwords[$0]
             },
             write: { self.passwords[$0] = $1 },
-            remove: { self.passwords.removeValue(forKey: $0) }
+            remove: {
+                if self.removalUnavailable { throw WakeOnLANError.unavailablePassword }
+                self.passwords.removeValue(forKey: $0)
+            }
         )
     }
 }
@@ -113,6 +117,9 @@ final class WakeOnLANPersistenceTests: XCTestCase {
         XCTAssertEqual(store.devices.map(\.id), [protected.id, plain.id, added.id])
         let persisted = try context.profiles()
         XCTAssertEqual(persisted, store.devices)
+        store.delete(added)
+        XCTAssertEqual(store.devices.map(\.id), [protected.id, plain.id])
+        XCTAssertEqual(credentials.readCount, 1, "Deleting a plain device must not read Keychain passwords")
         credentials.unavailable = false
         _ = try await store.sendSavedDevice(id: protected.id)
         XCTAssertEqual(sent, [plain.id, protected.id])
@@ -213,6 +220,7 @@ final class WakeOnLANPersistenceTests: XCTestCase {
         XCTAssertEqual(credentials.readCount, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: context.storage.legacyJSONURL.path))
         XCTAssertNil(context.storage.legacyDefaults.data(forKey: WakeOnLANStorage.legacyDefaultsKey))
+        credentials.unavailable = false
         store.delete(protected)
         store.delete(plain)
         // Reproduce interrupted legacy cleanup after the last imported device was deleted.
@@ -321,5 +329,79 @@ final class WakeOnLANPersistenceTests: XCTestCase {
              "address": device.address, "port": device.port, "secureOnPassword": ""]
         }
         return try JSONSerialization.data(withJSONObject: array)
+    }
+}
+
+extension WakeOnLANPersistenceTests {
+    func testDisablingSecureOnAfterRemovalFailureRetainsProfileAndRetriesAfterRelaunch() throws {
+        let context = try WakeOnLANTestContext(test: self)
+        let credentials = TestWakeCredentials()
+        let store = WakeOnLANStore(storage: context.storage, credentials: credentials.credentials)
+        var original = device()
+        original.secureOnPassword = "010203040506"
+        try store.save(original)
+        let before = store.devices
+        var edited = try XCTUnwrap(before.first)
+        edited.requiresSecureOn = false
+        edited.name = "Renamed PC"
+        credentials.removalUnavailable = true
+        XCTAssertThrowsError(try store.save(edited))
+        XCTAssertEqual(store.devices, before)
+        XCTAssertEqual(try context.profiles(), before)
+        XCTAssertEqual(credentials.passwords[original.id], "01:02:03:04:05:06")
+        credentials.removalUnavailable = false
+        let reloaded = WakeOnLANStore(storage: context.reopenedStorage(),
+                                      credentials: credentials.credentials)
+        try reloaded.save(edited)
+        XCTAssertEqual(reloaded.devices, [edited])
+        XCTAssertEqual(try context.profiles(), [edited])
+        XCTAssertNil(credentials.passwords[original.id])
+    }
+
+    func testDeletingAfterRemovalFailureRetainsProfileAndRetries() throws {
+        let context = try WakeOnLANTestContext(test: self)
+        let credentials = TestWakeCredentials()
+        let store = WakeOnLANStore(storage: context.storage, credentials: credentials.credentials)
+        var original = device()
+        original.secureOnPassword = "010203040506"
+        try store.save(original)
+        let before = store.devices
+        credentials.removalUnavailable = true
+        store.delete(original)
+        XCTAssertTrue(store.showMessage)
+        XCTAssertEqual(String(localized: store.messageTitle), "Could Not Delete Device")
+        XCTAssertEqual(store.devices, before)
+        XCTAssertEqual(try context.profiles(), before)
+        XCTAssertEqual(credentials.passwords[original.id], "01:02:03:04:05:06")
+        credentials.removalUnavailable = false
+        store.showMessage = false
+        store.delete(original)
+        XCTAssertFalse(store.showMessage)
+        XCTAssertTrue(store.devices.isEmpty)
+        XCTAssertTrue(try context.profiles().isEmpty)
+        XCTAssertNil(credentials.passwords[original.id])
+    }
+
+    func testFailedSwiftDataCommitRestoresPasswordAfterDisablingOrDeleting() throws {
+        let context = try WakeOnLANTestContext(test: self)
+        let credentials = TestWakeCredentials()
+        let writer = WakeOnLANStore(storage: context.storage, credentials: credentials.credentials)
+        var original = device()
+        original.secureOnPassword = "010203040506"
+        try writer.save(original)
+        let before = writer.devices
+        let store = WakeOnLANStore(storage: context.reopenedStorage(allowsSave: false),
+                                   credentials: credentials.credentials)
+        var edited = try XCTUnwrap(before.first)
+        edited.requiresSecureOn = false
+        XCTAssertThrowsError(try store.save(edited))
+        XCTAssertEqual(credentials.passwords[original.id], "01:02:03:04:05:06")
+        XCTAssertEqual(store.devices, before)
+        XCTAssertEqual(try context.profiles(), before)
+        store.delete(original)
+        XCTAssertTrue(store.showMessage)
+        XCTAssertEqual(credentials.passwords[original.id], "01:02:03:04:05:06")
+        XCTAssertEqual(store.devices, before)
+        XCTAssertEqual(try context.profiles(), before)
     }
 }

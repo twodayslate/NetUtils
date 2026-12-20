@@ -9,9 +9,10 @@ struct WakeOnLANCredentials {
     var write: (UUID, String) throws -> Void
     var remove: (UUID) throws -> Void
 
-    func replace(_ id: UUID, with password: String, committing save: () throws -> Void) throws {
+    func replace(_ id: UUID, with password: String?, committing save: () throws -> Void) throws {
+        // Snapshot before changing or removing the credential so a failed metadata save can restore it.
         let previous = try read(id)
-        try write(id, password)
+        if let password { try write(id, password) } else { try remove(id) }
         do {
             try save()
         } catch {
@@ -82,13 +83,12 @@ final class WakeOnLANStore {
         } else {
             updated.append(device)
         }
-        if password.isEmpty {
+        if !device.requiresSecureOn, previous?.requiresSecureOn == true {
+            try credentials.replace(device.id, with: nil) { try persist(updated) }
+        } else if password.isEmpty {
             try persist(updated)
         } else {
             try credentials.replace(device.id, with: password) { try persist(updated) }
-        }
-        if !device.requiresSecureOn, previous?.requiresSecureOn == true {
-            try credentials.remove(device.id)
         }
     }
 
@@ -96,8 +96,12 @@ final class WakeOnLANStore {
         do {
             try ensureLoaded()
             guard let saved = devices.first(where: { $0.id == device.id }) else { return }
-            try persist(devices.filter { $0.id != device.id })
-            if saved.requiresSecureOn { try credentials.remove(saved.id) }
+            let updated = devices.filter { $0.id != device.id }
+            if saved.requiresSecureOn {
+                try credentials.replace(saved.id, with: nil) { try persist(updated) }
+            } else {
+                try persist(updated)
+            }
         } catch {
             messageTitle = "Could Not Delete Device"
             message = error.localizedDescription
