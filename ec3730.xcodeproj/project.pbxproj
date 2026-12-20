@@ -13,6 +13,18 @@
 		610266050AD44411BC0F525D /* HostQueryComparisonTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DE6A29B6D364FC7AE810FF7 /* HostQueryComparisonTests.swift */; };
 		D08B747280F64095A072512A /* HostQueryChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABDE8BEAB49240F898B10A74 /* HostQueryChangesView.swift */; };
 		23C0166DD2964B07B9688BBA /* HostQueryComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCF951634A05417C94606A2B /* HostQueryComparison.swift */; };
+		A2D6BA1EAB0501BB73D4653A /* ScannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1152C1A8C6F92EC222EC3684 /* ScannerTests.swift */; };
+		0FEF72CDD9F7851D6E65569C /* BonjourBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CBD4A12F8DE14C3765425A4 /* BonjourBrowserView.swift */; };
+		B09415F34ECB7C81F76E6662 /* BonjourResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB4E054A5AF4602535115676 /* BonjourResolver.swift */; };
+		BC02CFD731DF55BAF4ED4EEF /* BonjourScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A725FF2DD624AB9CD26AF016 /* BonjourScanner.swift */; };
+		30CCC12AC21320994C166B75 /* PortScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9A0C1694B20B547DC0BD038 /* PortScanner.swift */; };
+		80C164701D2CCA88ADE2767D /* PortScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 858970B21B8CC42485F93217 /* PortScannerView.swift */; };
+		1E68EC9E32BB1CF10DB229F4 /* ScanConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7CEBE5D8B02CCBE91E12FAB /* ScanConfiguration.swift */; };
+		621C80E1CB2258853C3AE259 /* ScanConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4433EE9D090529EFA630824 /* ScanConnection.swift */; };
+		C13D06B8B05E791002527146 /* ScanReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DC43FAD3034FBAB98BA20A1 /* ScanReport.swift */; };
+		C81B60F46C486955BDDF71EA /* ScanTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 642872CB5495BC0BBCE98FAE /* ScanTarget.swift */; };
+		50C7F84AF3BAF66D1C89C651 /* ScannerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45E08997120CCB9896666568 /* ScannerModel.swift */; };
+		2BF0964B15CDF72FB655A6CB /* ScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BE6A5332A50ADE523F9015B /* ScannerView.swift */; };
 		C7DBF11CB4BF4F4C9F79B84C /* PingStatisticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */; };
 		4D3FB8507661481DB3741E30 /* PingStatistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E03A0E0D194A0E9B0722E0 /* PingStatistics.swift */; };
 		215DA5EC753B416DA83CDDE9 /* Store.storekit in Resources */ = {isa = PBXBuildFile; fileRef = F6A6B5FB2AC17DE2001795A8 /* Store.storekit */; };
@@ -240,6 +252,18 @@
 		9DE6A29B6D364FC7AE810FF7 /* HostQueryComparisonTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryComparisonTests.swift; sourceTree = "<group>"; };
 		ABDE8BEAB49240F898B10A74 /* HostQueryChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryChangesView.swift; sourceTree = "<group>"; };
 		BCF951634A05417C94606A2B /* HostQueryComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryComparison.swift; sourceTree = "<group>"; };
+		1152C1A8C6F92EC222EC3684 /* ScannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerTests.swift; sourceTree = "<group>"; };
+		4CBD4A12F8DE14C3765425A4 /* BonjourBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BonjourBrowserView.swift; sourceTree = "<group>"; };
+		AB4E054A5AF4602535115676 /* BonjourResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BonjourResolver.swift; sourceTree = "<group>"; };
+		A725FF2DD624AB9CD26AF016 /* BonjourScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BonjourScanner.swift; sourceTree = "<group>"; };
+		A9A0C1694B20B547DC0BD038 /* PortScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortScanner.swift; sourceTree = "<group>"; };
+		858970B21B8CC42485F93217 /* PortScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortScannerView.swift; sourceTree = "<group>"; };
+		B7CEBE5D8B02CCBE91E12FAB /* ScanConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanConfiguration.swift; sourceTree = "<group>"; };
+		D4433EE9D090529EFA630824 /* ScanConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanConnection.swift; sourceTree = "<group>"; };
+		8DC43FAD3034FBAB98BA20A1 /* ScanReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanReport.swift; sourceTree = "<group>"; };
+		642872CB5495BC0BBCE98FAE /* ScanTarget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanTarget.swift; sourceTree = "<group>"; };
+		45E08997120CCB9896666568 /* ScannerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerModel.swift; sourceTree = "<group>"; };
+		3BE6A5332A50ADE523F9015B /* ScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerView.swift; sourceTree = "<group>"; };
 		D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingStatisticsTests.swift; sourceTree = "<group>"; };
 		A9E03A0E0D194A0E9B0722E0 /* PingStatistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingStatistics.swift; sourceTree = "<group>"; };
 		A6B7C8D90000000000000002 /* PageLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageLayout.swift; sourceTree = "<group>"; };
@@ -482,6 +506,24 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		0F98ADB6D5CDD6D4A887B003 /* Scanner */ = {
+			isa = PBXGroup;
+			children = (
+				4CBD4A12F8DE14C3765425A4 /* BonjourBrowserView.swift */,
+				AB4E054A5AF4602535115676 /* BonjourResolver.swift */,
+				A725FF2DD624AB9CD26AF016 /* BonjourScanner.swift */,
+				A9A0C1694B20B547DC0BD038 /* PortScanner.swift */,
+				858970B21B8CC42485F93217 /* PortScannerView.swift */,
+				B7CEBE5D8B02CCBE91E12FAB /* ScanConfiguration.swift */,
+				D4433EE9D090529EFA630824 /* ScanConnection.swift */,
+				8DC43FAD3034FBAB98BA20A1 /* ScanReport.swift */,
+				642872CB5495BC0BBCE98FAE /* ScanTarget.swift */,
+				45E08997120CCB9896666568 /* ScannerModel.swift */,
+				3BE6A5332A50ADE523F9015B /* ScannerView.swift */,
+			);
+			path = Scanner;
+			sourceTree = "<group>";
+		};
 		35A03C267A216770A8B1937B /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
@@ -810,6 +852,7 @@
 		F6C8D8A3212E5AE900309373 /* ec3730 */ = {
 			isa = PBXGroup;
 			children = (
+				0F98ADB6D5CDD6D4A887B003 /* Scanner */,
 				AAC727B92843AD2A00482D73 /* DemoData */,
 				F6A4EB9E2301F31100439562 /* ec3730.entitlements */,
 				F6A6B5FB2AC17DE2001795A8 /* Store.storekit */,
@@ -845,6 +888,7 @@
 		F6C8D8BA212E5AEB00309373 /* ec3730Tests */ = {
 			isa = PBXGroup;
 			children = (
+				1152C1A8C6F92EC222EC3684 /* ScannerTests.swift */,
 				F6C8D8BB212E5AEB00309373 /* ec3730Tests.swift */,
 				9DE6A29B6D364FC7AE810FF7 /* HostQueryComparisonTests.swift */,
 				D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */,
@@ -1179,6 +1223,17 @@
 				E16400000000000000000002 /* CloudflareFamilyDNS.swift in Sources */,
 				E16400000000000000000004 /* CloudflareFamilyDNSRecord.swift in Sources */,
 				E16400000000000000000006 /* CloudflareFamilyDNSSectionModel.swift in Sources */,
+				0FEF72CDD9F7851D6E65569C /* BonjourBrowserView.swift in Sources */,
+				B09415F34ECB7C81F76E6662 /* BonjourResolver.swift in Sources */,
+				BC02CFD731DF55BAF4ED4EEF /* BonjourScanner.swift in Sources */,
+				30CCC12AC21320994C166B75 /* PortScanner.swift in Sources */,
+				80C164701D2CCA88ADE2767D /* PortScannerView.swift in Sources */,
+				1E68EC9E32BB1CF10DB229F4 /* ScanConfiguration.swift in Sources */,
+				621C80E1CB2258853C3AE259 /* ScanConnection.swift in Sources */,
+				C13D06B8B05E791002527146 /* ScanReport.swift in Sources */,
+				C81B60F46C486955BDDF71EA /* ScanTarget.swift in Sources */,
+				50C7F84AF3BAF66D1C89C651 /* ScannerModel.swift in Sources */,
+				2BF0964B15CDF72FB655A6CB /* ScannerView.swift in Sources */,
 				F6FDDFC82304803100FBF75E /* UserDefaults.swift in Sources */,
 				2E07167328FEA629009C3844 /* WhoIsXmlContactsSectionModel.swift in Sources */,
 				F6397FED25EEFEAE00914B3F /* TappedText.swift in Sources */,
@@ -1325,6 +1380,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E1640000000000000000000A /* CloudflareFamilyDNSTests.swift in Sources */,
+				A2D6BA1EAB0501BB73D4653A /* ScannerTests.swift in Sources */,
 				F6C8D8BC212E5AEB00309373 /* ec3730Tests.swift in Sources */,
 				610266050AD44411BC0F525D /* HostQueryComparisonTests.swift in Sources */,
 				C7DBF11CB4BF4F4C9F79B84C /* PingStatisticsTests.swift in Sources */,

@@ -6,12 +6,13 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
     case host
     case connectivity
     case ping
+    case scanner
     case device
     case viewSource
     case pages
     case settings
 
-    static let featurePages: [ScreenId] = [.host, .connectivity, .ping, .device, .viewSource]
+    static let featurePages: [ScreenId] = [.host, .connectivity, .ping, .scanner, .device, .viewSource]
     static let allPages = featurePages + [.pages, .settings]
 
     var pageID: String {
@@ -19,6 +20,7 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
         case .host: return "host"
         case .connectivity: return "connectivity"
         case .ping: return "ping"
+        case .scanner: return "scanner"
         case .viewSource: return "viewSource"
         case .device: return "device"
         case .pages: return "pages"
@@ -47,6 +49,8 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
             name = connection == .wifi || connection == .cellular ? "Connected" : "Disconnected"
         case .ping:
             name = "Ping"
+        case .scanner:
+            return Image(systemName: isSelected ? "dot.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right")
         case .viewSource:
             name = "Source"
         case .device:
@@ -68,6 +72,8 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
             return "Connectivity"
         case .ping:
             return "Ping"
+        case .scanner:
+            return "Scanner"
         case .viewSource:
             return "View Source"
         case .device:
@@ -101,6 +107,7 @@ private struct ScreenContent: View {
         case .host: HostView(draft: session.host)
         case .connectivity: InterfaceListView(state: session.interfaces)
         case .ping: PingSwiftUIViewController(draft: session.ping)
+        case .scanner: ScannerView()
         case .viewSource: SourceCardView(draft: session.source)
         case .device: DeviceInfoView(state: session.device)
         case .pages: PagesView()

@@ -37,6 +37,69 @@ class EC3730UITests: XCTestCase {
         // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
     }
 
+    func testScannerTabAndBonjourControls() {
+        openVC("Scanner")
+        XCTAssertTrue(app.navigationBars["Scanner"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["scanner-host"].exists)
+        XCTAssertFalse(app.buttons["scanner-scan"].isEnabled)
+        attachScreenshot("Scanner ports")
+        app.segmentedControls["scanner-mode"].buttons["Bonjour"].tap()
+        let discover = app.buttons["bonjour-discover"]
+        XCTAssertTrue(discover.waitForExistence(timeout: 5))
+        discover.tap()
+        XCTAssertTrue(app.otherElements["bonjour-progress"].waitForExistence(timeout: 5)
+            || app.staticTexts["Browsing local services…"].exists)
+        attachScreenshot("Scanner Bonjour")
+        discover.tap()
+        XCTAssertTrue(discover.label.contains("Discover services"))
+        app.segmentedControls["scanner-mode"].buttons["Ports"].tap()
+        XCTAssertTrue(app.textFields["scanner-host"].exists)
+    }
+
+    func testScannerInputValidationAndTCPResults() {
+        openVC("Scanner")
+        let host = app.textFields["scanner-host"]
+        host.tap()
+        host.typeText("127.0.0.1")
+        app.buttons["scanner-preset"].tap()
+        app.buttons["Custom"].tap()
+        let ports = app.textFields["scanner-ports"]
+        ports.tap()
+        ports.press(forDuration: 1)
+        if app.menuItems["Select All"].exists { app.menuItems["Select All"].tap() }
+        ports.clearAndEnterText("0")
+        app.buttons["scanner-scan"].tap()
+        XCTAssertTrue(app.staticTexts["scanner-error"].waitForExistence(timeout: 5)
+            || app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Use port numbers'")).firstMatch.exists)
+        ports.tap()
+        ports.clearAndEnterText("1")
+        app.buttons["scanner-scan"].tap()
+        XCTAssertTrue(app.staticTexts["Scan complete"].waitForExistence(timeout: 10))
+        app.swipeUp()
+        app.segmentedControls["scanner-result-filter"].buttons["All"].tap()
+        XCTAssertTrue(app.buttons["scanner-result-tcp-1"].waitForExistence(timeout: 5)
+            || app.staticTexts["1/tcp"].exists)
+        XCTAssertTrue(app.buttons["scanner-export"].exists)
+        attachScreenshot("Scanner TCP results")
+    }
+
+    func testScannerCancelsAFullRangeWithoutLeavingTheScreenBusy() {
+        openVC("Scanner")
+        let host = app.textFields["scanner-host"]
+        host.tap()
+        host.typeText("127.0.0.1")
+        app.buttons["scanner-preset"].tap()
+        app.buttons["All ports"].tap()
+        app.buttons["scanner-protocol"].tap()
+        app.buttons["UDP"].tap()
+        let scan = app.buttons["scanner-scan"]
+        scan.tap()
+        XCTAssertTrue(app.staticTexts["Stop scan"].waitForExistence(timeout: 5) || scan.label.contains("Stop scan"))
+        scan.tap()
+        XCTAssertTrue(app.staticTexts["Scan stopped"].waitForExistence(timeout: 5))
+        XCTAssertTrue(host.isEnabled)
+    }
+
     func testSnapshots() {
         openVC("Host")
         app.buttons["Lookup"].tap()
@@ -80,7 +143,7 @@ class EC3730UITests: XCTestCase {
 
     func testDefaultPagesAndHiddenNavigation() {
         let tabs = tabButtons
-        for title in ["Host", "Connectivity", "Ping", "Device", "Pages"] {
+        for title in ["Host", "Connectivity", "Ping", "Scanner", "Pages"] {
             XCTAssertTrue(tabs[title].firstMatch.waitForExistence(timeout: 5))
         }
         XCTAssertFalse(tabs["More"].exists)
@@ -88,7 +151,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(tabs["Settings"].exists)
 
         tabs["Pages"].firstMatch.tap()
-        for page in ["host", "connectivity", "ping", "device", "viewSource"] {
+        for page in ["host", "connectivity", "ping", "scanner", "device", "viewSource"] {
             XCTAssertTrue(app.buttons["launch-page-\(page)"].waitForExistence(timeout: 5))
         }
         let screenshot = XCTAttachment(screenshot: app.screenshot())
@@ -254,15 +317,15 @@ class EC3730UITests: XCTestCase {
         app.buttons["pages-toolbar-settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         attachScreenshot("Settings")
-        openPageSettings("device")
-        togglePage("device")
-        XCTAssertEqual(app.switches["show-page-device"].value as? String, "0")
+        openPageSettings("scanner")
+        togglePage("scanner")
+        XCTAssertEqual(app.switches["show-page-scanner"].value as? String, "0")
         backToSettings()
         openPageSettings("viewSource")
         togglePage("viewSource")
         XCTAssertEqual(app.switches["show-page-viewSource"].value as? String, "1")
 
-        XCTAssertFalse(tabs["Device"].exists)
+        XCTAssertFalse(tabs["Scanner"].exists)
         XCTAssertTrue(tabs["View Source"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(tabs["More"].exists)
 
@@ -273,7 +336,7 @@ class EC3730UITests: XCTestCase {
         app.launch()
         XCTAssertTrue(tabs["Pages"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(tabs["View Source"].firstMatch.exists)
-        XCTAssertFalse(tabs["Device"].exists)
+        XCTAssertFalse(tabs["Scanner"].exists)
         XCTAssertFalse(tabs["More"].exists)
     }
 
@@ -352,7 +415,7 @@ class EC3730UITests: XCTestCase {
     func testSettingsPageLinksAndOrderPersist() {
         tabButtons["Pages"].firstMatch.tap()
         app.buttons["pages-toolbar-settings"].tap()
-        for page in ["host", "connectivity", "ping", "device", "viewSource", "pages", "settings"] {
+        for page in ["host", "connectivity", "ping", "scanner", "device", "viewSource", "pages", "settings"] {
             XCTAssertTrue(app.buttons["\(page)-settings-link"].waitForExistence(timeout: 5))
         }
         app.buttons["edit-page-order"].tap()
@@ -456,7 +519,7 @@ class EC3730UITests: XCTestCase {
         attachScreenshot("iPad Settings without overflow")
         app.buttons["close-pages-settings"].tap()
         showSidebar()
-        let device = app.collectionViews.cells["Device"].firstMatch
+        let device = app.collectionViews.cells["Scanner"].firstMatch
         let source = app.collectionViews.cells["View Source"].firstMatch
         let pages = app.collectionViews.cells["Pages"].firstMatch
         XCTAssertTrue(device.waitForExistence(timeout: 5))
@@ -476,7 +539,7 @@ class EC3730UITests: XCTestCase {
     func testNativeTabNavigation() {
         for (tab, title) in [
             ("Host", "Host Information"), ("Connectivity", "Interfaces"),
-            ("Ping", "Ping"), ("Device", "Device"),
+            ("Ping", "Ping"), ("Scanner", "Scanner"), ("Device", "Device"),
             ("View Source", "View Source"), ("Settings", "Settings"),
         ] {
             openVC(tab)
@@ -607,7 +670,7 @@ extension EC3730UITests {
     }
 
     private func backToSettings() {
-        let titles = ["Host", "Connectivity", "Ping", "Device", "View Source", "Pages", "Settings Tab"]
+        let titles = ["Host", "Connectivity", "Ping", "Scanner", "Device", "View Source", "Pages", "Settings Tab"]
         let back = titles.map { app.navigationBars[$0].buttons.firstMatch }.first { $0.exists && $0.isHittable }
             ?? app.buttons.matching(identifier: "BackButton").allElementsBoundByIndex.first { $0.isHittable }
         XCTAssertNotNil(back)
@@ -703,7 +766,7 @@ extension EC3730UITests {
             app.buttons["pages-toolbar-settings"].tap()
         } else {
             let identifiers = ["Host": "host", "Connectivity": "connectivity", "Ping": "ping",
-                               "Device": "device", "View Source": "viewSource"]
+                               "Scanner": "scanner", "Device": "device", "View Source": "viewSource"]
             guard let page = identifiers[key] else {
                 XCTFail("No navigation destination for \(key)")
                 return
@@ -733,5 +796,16 @@ extension XCTestCase {
             let endCoord = startCoord.withOffset(CGVector(dx: 0.0, dy: -262))
             startCoord.press(forDuration: 0.01, thenDragTo: endCoord)
         }
+    }
+}
+
+private extension XCUIElement {
+    func clearAndEnterText(_ text: String) {
+        tap()
+        let current = value as? String ?? ""
+        if !current.isEmpty {
+            typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+        }
+        typeText(text)
     }
 }

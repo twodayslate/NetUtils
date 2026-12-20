@@ -249,10 +249,18 @@ final class BookLayoutRegionsTests: XCTestCase {
 }
 
 final class PageLayoutTests: XCTestCase {
+    func testExistingTabChoicesArePreservedWhenScannerIsAdded() {
+        let layout = PageLayout(rawValue: "host,connectivity,ping,device,-viewSource,pages,-settings|host,connectivity,ping,device,viewSource")
+        XCTAssertEqual(layout.tabs, [.host, .connectivity, .ping, .device, .pages])
+        XCTAssertFalse(layout.isVisible(.scanner))
+        XCTAssertTrue(layout.tiles.contains(.scanner))
+        XCTAssertEqual(PageLayout(rawValue: layout.rawValue), layout)
+    }
+
     func testDefaultTabsShowPagesWithoutOverflow() {
         let layout = PageLayout()
-        XCTAssertEqual(layout.tabs, [.host, .connectivity, .ping, .device, .pages])
-        XCTAssertEqual(layout.hiddenPages, [.viewSource, .settings])
+        XCTAssertEqual(layout.tabs, [.host, .connectivity, .ping, .scanner, .pages])
+        XCTAssertEqual(layout.hiddenPages, [.device, .viewSource, .settings])
         XCTAssertEqual(layout.tiles, ScreenId.featurePages)
     }
 
@@ -318,12 +326,13 @@ final class PageLayoutTests: XCTestCase {
 
     func testRegularCapacityPreservesSavedOrderWithoutOverflow() {
         var layout = PageLayout()
+        layout.setVisible(true, for: .device)
         layout.setVisible(true, for: .viewSource)
         layout.setVisible(true, for: .settings)
         let saved = layout.rawValue
         XCTAssertEqual(layout.tabs(limit: 8), ScreenId.allPages)
         XCTAssertEqual(layout.overflowPages(limit: 8), [])
-        XCTAssertEqual(layout.overflowPages(limit: 5), [.viewSource, .device, .settings])
+        XCTAssertEqual(layout.overflowPages(limit: 5), [.device, .viewSource, .scanner, .settings])
         XCTAssertTrue(layout.tabs(limit: 5).prefix(4).contains(.pages))
         XCTAssertEqual(layout.tabs(limit: 8), ScreenId.allPages)
         XCTAssertEqual(layout.rawValue, saved, "Capacity changes must not rewrite the saved order")
@@ -333,7 +342,7 @@ final class PageLayoutTests: XCTestCase {
         var layout = PageLayout()
         XCTAssertTrue(layout.overflowPages(limit: 5).isEmpty)
         layout.setVisible(true, for: .viewSource)
-        XCTAssertEqual(layout.overflowPages(limit: 5), [.viewSource, .device])
+        XCTAssertEqual(layout.overflowPages(limit: 5), [.viewSource, .scanner])
         XCTAssertTrue(layout.overflowPages(limit: 6).isEmpty)
         XCTAssertEqual(layout.tabs(limit: 6), layout.tabs)
     }
