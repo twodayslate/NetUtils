@@ -32,8 +32,10 @@ struct HostQueryThreadView: View {
                             NavigationLink {
                                 HostQueryTimeTravelView(url: address)
                             } label: {
-                                Label("Time Machine", systemImage: "clock.arrow.circlepath")
-                                    .labelStyle(.titleAndIcon)
+                                HStack {
+                                    Image(systemName: "clock.arrow.circlepath")
+                                    Text("Time Machine")
+                                }
                             }
                             .accessibilityIdentifier("queryTimeMachine")
                             .accessibilityHint("Browse the saved lookups for this URL")
