@@ -13,6 +13,7 @@ NetUtils is a Network Utility application that can do a whole lot, including:
 - Google Web Risk Information
 - Free NSFW host check using Cloudflare 1.1.1.1 for Families (adult content and malware filtering)
 - Ping utility
+- TCP/UDP port scanner and Bonjour service discovery ([capabilities](docs/Scanner.md))
 - View page source
 
 ## Query history and changes

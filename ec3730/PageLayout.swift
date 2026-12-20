@@ -5,12 +5,13 @@ struct PageLayout: Equatable, RawRepresentable {
     static let defaultsKey = "pageLayout"
 
     private(set) var order = ScreenId.allPages
-    private var visible: Set<ScreenId> = [.host, .connectivity, .ping, .device, .pages]
+    private var visible: Set<ScreenId> = [.host, .connectivity, .ping, .scanner, .pages]
     private(set) var tiles = ScreenId.featurePages
 
     init() {}
 
     init(rawValue: String) {
+        guard !rawValue.isEmpty else { return }
         let sections = rawValue.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
         guard let tabs = sections.first else { return }
         var restored: [ScreenId] = []
@@ -23,6 +24,8 @@ struct PageLayout: Equatable, RawRepresentable {
             if hidden { visible.remove(page) } else { visible.insert(page) }
         }
         order = restored + order.filter { !restored.contains($0) }
+        // Preserve explicit tab choices made before Scanner was introduced.
+        if !restored.contains(.scanner) { visible.remove(.scanner) }
         if !visible.contains(.settings) { visible.insert(.pages) }
 
         if sections.count == 2 {
