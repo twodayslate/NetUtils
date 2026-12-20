@@ -183,6 +183,90 @@ class EC3730UITests: XCTestCase {
         XCTAssertLessThan(app.buttons["ping-settings-link"].frame.minY, app.buttons["host-settings-link"].frame.minY)
     }
 
+    func testMoreReorderingPersistsWithoutLeavingEditor() throws {
+        try XCTSkipIf(app.windows.firstMatch.frame.width >= 600, "Exercises the compact More editor")
+        openMoreEditor()
+        let host = app.cells.containing(.staticText, identifier: "Remove, Host").firstMatch
+        let ping = app.cells.containing(.staticText, identifier: "Remove, Ping").firstMatch
+        XCTAssertTrue(host.waitForExistence(timeout: 5))
+        XCTAssertTrue(ping.exists)
+        host.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+            .press(forDuration: 0.5, thenDragTo: ping.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.95)))
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+        XCTAssertTrue(app.navigationBars["More"].buttons["Done"].waitForExistence(timeout: 5))
+        XCTAssertLessThan(ping.frame.minY, host.frame.minY)
+        attachScreenshot("More editor after reordering")
+        app.navigationBars["More"].buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["More"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        XCTAssertTrue(tabButtons["Host"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertLessThan(tabButtons["Ping"].firstMatch.frame.minX, tabButtons["Host"].firstMatch.frame.minX)
+    }
+
+    func testRemovingOverflowKeepsEditorUntilDone() throws {
+        try XCTSkipIf(app.windows.firstMatch.frame.width >= 600, "Exercises the compact More editor")
+        openMoreEditor()
+        let settings = app.cells.containing(.staticText, identifier: "Remove, Settings").firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.5)).tap()
+        let delete = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        XCTAssertTrue(app.navigationBars["More"].buttons["Done"].waitForExistence(timeout: 5))
+        XCTAssertFalse(tabButtons["More"].exists)
+        attachScreenshot("More editor after removing overflow")
+        app.navigationBars["More"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["launch-page-host"].waitForExistence(timeout: 5))
+        XCTAssertFalse(tabButtons["More"].exists)
+        XCTAssertTrue(tabButtons["Pages"].firstMatch.exists)
+    }
+
+    func testRegularNavigationPreservesOrderWithoutMore() throws {
+        try XCTSkipIf(app.windows.firstMatch.frame.width < 600, "Exercises regular-width navigation")
+        let sidebarPages = app.cells.containing(.button, identifier: "Pages").buttons.matching(identifier: "Pages")
+        let pages = try XCTUnwrap(sidebarPages.allElementsBoundByIndex.first { $0.isHittable })
+        pages.tap()
+        app.buttons["pages-toolbar-settings"].tap()
+        openPageSettings("viewSource")
+        togglePage("viewSource")
+        app.navigationBars["View Source"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["host-settings-link"].waitForExistence(timeout: 5))
+        app.buttons["edit-page-order"].tap()
+        XCTAssertFalse(app.staticTexts["More"].exists)
+        XCTAssertTrue(app.staticTexts["Show up to 8 tabs to keep More out of the tab bar."].exists)
+        attachScreenshot("iPad Settings without overflow")
+        app.buttons["close-pages-settings"].tap()
+
+        let device = app.cells.containing(.button, identifier: "Device").buttons["Device"].firstMatch
+        let source = app.cells.containing(.button, identifier: "View Source").buttons["View Source"].firstMatch
+        XCTAssertTrue(device.waitForExistence(timeout: 5))
+        XCTAssertLessThan(device.frame.minY, source.frame.minY)
+        XCTAssertLessThan(source.frame.minY, pages.frame.minY)
+        attachScreenshot("iPad sidebar follows saved order")
+
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        XCTAssertTrue(device.waitForExistence(timeout: 5))
+        XCTAssertLessThan(device.frame.minY, source.frame.minY)
+        XCTAssertLessThan(source.frame.minY, pages.frame.minY)
+    }
+
+    private func openMoreEditor() {
+        tabButtons["Pages"].firstMatch.tap()
+        app.buttons["pages-toolbar-settings"].tap()
+        openPageSettings("settings")
+        togglePage("settings")
+        backToSettings()
+        app.buttons["close-pages-settings"].tap()
+        tabButtons["More"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["More"].waitForExistence(timeout: 5))
+        app.navigationBars["More"].buttons["Edit"].tap()
+    }
+
     private func openPageSettings(_ page: String) {
         let link = app.buttons["\(page)-settings-link"]
         XCTAssertTrue(link.waitForExistence(timeout: 5))

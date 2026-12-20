@@ -4,11 +4,11 @@ import SwiftUI
 struct PageSettingsSection: View {
     @Environment(\.pageLayout) private var layout
     @Environment(\.editMode) private var editMode
+    @Environment(\.pageTabLimit) private var tabLimit
 
     var body: some View {
         let editing = editMode?.wrappedValue.isEditing == true
-        let tabs = layout.wrappedValue.tabs
-        let overflow = tabs.count > 5 ? Array(tabs.dropFirst(4)) : []
+        let overflow = layout.wrappedValue.overflowPages(limit: tabLimit)
         Section {
             ForEach(layout.wrappedValue.order, id: \.pageID) { page in
                 NavigationLink(value: page) {
@@ -39,7 +39,7 @@ struct PageSettingsSection: View {
             }
         } footer: {
             if editing {
-                Text("Show up to five tabs to keep More out of the tab bar.")
+                Text("Show up to \(tabLimit) tabs to keep More out of the tab bar.")
             }
         }
     }

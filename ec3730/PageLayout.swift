@@ -45,12 +45,22 @@ struct PageLayout: Equatable, RawRepresentable {
     }
 
     var tabs: [ScreenId] {
-        var tabs = order.filter(isVisible)
-        // The compact bar reserves its fifth slot for More when it overflows.
-        if tabs.count > 5, let index = tabs.firstIndex(of: navigationPage), index >= 4 {
-            tabs.swapAt(3, index)
+        order.filter(isVisible)
+    }
+
+    func tabs(limit: Int) -> [ScreenId] {
+        var tabs = tabs
+        // Overflow reserves the last slot for More. Keep the launcher accessible.
+        if tabs.count > limit, limit > 1,
+           let index = tabs.firstIndex(of: navigationPage), index >= limit - 1 {
+            tabs.swapAt(limit - 2, index)
         }
         return tabs
+    }
+
+    func overflowPages(limit: Int) -> [ScreenId] {
+        let tabs = tabs(limit: limit)
+        return tabs.count > limit ? Array(tabs.dropFirst(max(0, limit - 1))) : []
     }
 
     var hiddenPages: [ScreenId] {
@@ -104,6 +114,10 @@ private struct OpenSettingsKey: EnvironmentKey {
     static let defaultValue: () -> Void = {}
 }
 
+private struct PageTabLimitKey: EnvironmentKey {
+    static let defaultValue = 5
+}
+
 struct SettingsNavigation {
     var path: [ScreenId] = []
     var editMode: EditMode = .inactive
@@ -114,6 +128,11 @@ private struct SettingsNavigationKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    var pageTabLimit: Int {
+        get { self[PageTabLimitKey.self] }
+        set { self[PageTabLimitKey.self] = newValue }
+    }
+
     var pageLayout: Binding<PageLayout> {
         get { self[PageLayoutKey.self] }
         set { self[PageLayoutKey.self] = newValue }

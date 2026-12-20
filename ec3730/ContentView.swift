@@ -11,13 +11,14 @@ struct ContentView: View {
 
     @StateObject var reachability = ReachabilityModel()
     @Environment(\.simpleAppIconModel) var iconModel
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     init() {
         let data = UserDefaults.standard.data(forKey: "lastScreen")
         let screen = data.flatMap { try? JSONDecoder().decode(ScreenId.self, from: $0) }
         let layout = UserDefaults.standard.string(forKey: PageLayout.defaultsKey).map(PageLayout.init(rawValue:)) ?? PageLayout()
-        let root = screen.flatMap { layout.isVisible($0) ? $0 : nil } ?? layout.navigationPage
-        _selectedScreen = State(initialValue: screen == nil ? .host : root)
+        let restored = screen ?? .host
+        _selectedScreen = State(initialValue: layout.isVisible(restored) ? restored : layout.navigationPage)
     }
 
     var body: some View {
@@ -42,6 +43,7 @@ struct ContentView: View {
                     .environment(\.settingsNavigation, $settingsSheetNavigation)
             }
             .environment(\.pageLayout, $pageLayout)
+            .environment(\.pageTabLimit, tabLimit)
             .environment(\.openSettings) { showingSettings = true }
             .environment(\.settingsNavigation, $settingsTabNavigation)
             .environmentObject(HostViewModel.shared)
@@ -50,9 +52,13 @@ struct ContentView: View {
             .environment(\.managedObjectContext, PersistenceController.shared.container.viewContext)
     }
 
+    private var tabLimit: Int {
+        horizontalSizeClass == .compact ? 5 : ScreenId.allPages.count
+    }
+
     private var tabs: some View {
         TabView(selection: $selectedScreen) {
-            ForEach(pageLayout.tabs) { screen in
+            ForEach(pageLayout.tabs(limit: tabLimit)) { screen in
                 Tab(value: screen) {
                     navigation(for: screen)
                 } label: {

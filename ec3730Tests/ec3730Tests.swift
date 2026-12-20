@@ -281,11 +281,33 @@ final class PageLayoutTests: XCTestCase {
         var layout = PageLayout()
         layout.setVisible(true, for: .viewSource)
         XCTAssertEqual(layout.tabs.count, 6)
-        XCTAssertTrue(layout.tabs.prefix(4).contains(.pages))
+        XCTAssertTrue(layout.tabs(limit: 5).prefix(4).contains(.pages))
 
         layout.setVisible(true, for: .settings)
         layout.setVisible(false, for: .pages)
         XCTAssertEqual(layout.tabs.count, 6)
-        XCTAssertTrue(layout.tabs.prefix(4).contains(.settings))
+        XCTAssertTrue(layout.tabs(limit: 5).prefix(4).contains(.settings))
+    }
+
+    func testRegularCapacityPreservesSavedOrderWithoutOverflow() {
+        var layout = PageLayout()
+        layout.setVisible(true, for: .viewSource)
+        layout.setVisible(true, for: .settings)
+        let saved = layout.rawValue
+        XCTAssertEqual(layout.tabs(limit: 8), ScreenId.allPages)
+        XCTAssertEqual(layout.overflowPages(limit: 8), [])
+        XCTAssertEqual(layout.overflowPages(limit: 5), [.viewSource, .device, .settings])
+        XCTAssertTrue(layout.tabs(limit: 5).prefix(4).contains(.pages))
+        XCTAssertEqual(layout.tabs(limit: 8), ScreenId.allPages)
+        XCTAssertEqual(layout.rawValue, saved, "Capacity changes must not rewrite the saved order")
+    }
+
+    func testOverflowBeginsOnlyAfterCapacityIsExceeded() {
+        var layout = PageLayout()
+        XCTAssertTrue(layout.overflowPages(limit: 5).isEmpty)
+        layout.setVisible(true, for: .viewSource)
+        XCTAssertEqual(layout.overflowPages(limit: 5), [.viewSource, .device])
+        XCTAssertTrue(layout.overflowPages(limit: 6).isEmpty)
+        XCTAssertEqual(layout.tabs(limit: 6), layout.tabs)
     }
 }
