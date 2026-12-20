@@ -162,6 +162,35 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.buttons["Section Order"].exists)
     }
 
+    func testLaunchingTabFromSettingsSheetDismissesSheet() {
+        openVC("Pages")
+        app.buttons["pages-toolbar-settings"].tap()
+        openPageSettings("settings")
+        togglePage("settings")
+        backToSettings()
+        openPageSettings("pages")
+        togglePage("pages")
+        backToSettings()
+        openSettingsPagesLauncher()
+
+        app.buttons["launch-page-viewSource"].tap()
+        XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))
+        app.navigationBars["View Source"].buttons.firstMatch.tap()
+        app.buttons["launch-page-host"].tap()
+        let hostVisible = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hittable == true"),
+            object: app.navigationBars["Host Information"]
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [hostVisible], timeout: 5), .completed)
+        XCTAssertFalse(app.buttons["launch-page-host"].exists)
+        attachScreenshot("Host revealed after launching from Settings sheet")
+
+        openVC("Settings")
+        openSettingsPagesLauncher()
+        app.buttons["launch-page-host"].tap()
+        XCTAssertTrue(app.navigationBars["Host Information"].isHittable)
+    }
+
     func testSettingsPageLinksAndOrderPersist() {
         tabButtons["Pages"].firstMatch.tap()
         app.buttons["pages-toolbar-settings"].tap()
@@ -319,6 +348,13 @@ class EC3730UITests: XCTestCase {
 }
 
 extension EC3730UITests {
+    private func openSettingsPagesLauncher() {
+        let launcher = app.buttons.matching(identifier: "settings-pages-launcher")
+            .allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(launcher)
+        launcher?.tap()
+    }
+
     private func openPageSettings(_ page: String) {
         let link = app.buttons["\(page)-settings-link"]
         XCTAssertTrue(link.waitForExistence(timeout: 5))

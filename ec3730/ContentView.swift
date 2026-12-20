@@ -99,6 +99,7 @@ struct ContentView: View {
             if screen == .settings, !pageLayout.isVisible(.settings) {
                 showingSettings = true
             } else {
+                showingSettings = false
                 selectedScreen = screen
             }
         })
