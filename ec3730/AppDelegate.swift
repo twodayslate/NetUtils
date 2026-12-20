@@ -46,6 +46,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func handleUITests() {
         if ProcessInfo.processInfo.arguments.contains("UI-Testing") {
+            try? FileManager.default.removeItem(at: WakeOnLANStorage.directory)
             UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
             UserDefaults.standard.dictionaryRepresentation().keys.forEach(UserDefaults.standard.removeObject(forKey:))
             UserDefaults.standard.synchronize()
