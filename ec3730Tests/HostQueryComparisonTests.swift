@@ -1,0 +1,255 @@
+import CoreData
+import XCTest
+@testable import ec3730
+
+final class HostQueryComparisonTests: XCTestCase {
+    func testNestedFieldsShowBothValuesAndMissingFields() throws {
+        let comparison = compare(
+            #"{"owner":{"name":"Alice","email":null},"removed":true}"#,
+            #"{"owner":{"name":"Bob"},"added":42}"#
+        )
+        let fields = try XCTUnwrap(comparison.services.first).fields
+        XCTAssertEqual(fields.map(\.path), [["added"], ["owner", "email"], ["owner", "name"], ["removed"]])
+        XCTAssertNil(fields[0].earlier)
+        XCTAssertEqual(fields[0].later, "42")
+        XCTAssertEqual(fields[1].earlier, "null")
+        XCTAssertNil(fields[1].later)
+        XCTAssertEqual(fields[2].earlier, #""Alice""#)
+        XCTAssertEqual(fields[2].later, #""Bob""#)
+        XCTAssertNil(fields[3].later)
+    }
+
+    func testJSONFormattingAndObjectKeyOrderDoNotCountAsChanges() {
+        let comparison = compare(
+            #"{"items":[{"address":"192.0.2.1","type":"A"}],"owner":{"a":1,"b":2}}"#,
+            """
+            { "owner": { "b": 2, "a": 1 }, "items": [{ "type": "A", "address": "192.0.2.1" }] }
+            """
+        )
+        XCTAssertEqual(comparison.changedServiceCount, 0)
+        XCTAssertTrue(comparison.services[0].fields.isEmpty)
+    }
+
+    func testBooleanNumberNullAndEmptyValuesRemainDistinct() {
+        for (earlier, later) in [("true", "1"), ("false", "0"), ("null", #""""#), ("{}", "[]")] {
+            let comparison = compare(earlier, later)
+            XCTAssertEqual(comparison.changedServiceCount, 1, "\(earlier) should differ from \(later)")
+            XCTAssertEqual(comparison.services[0].fields[0].path, [])
+        }
+    }
+
+    func testArraysShowTheWholeBeforeAndAfterIncludingOrderChanges() throws {
+        let comparison = compare(#"["192.0.2.1","192.0.2.2"]"#, #"["192.0.2.2","192.0.2.1","192.0.2.3"]"#)
+        let fields = try XCTUnwrap(comparison.services.first).fields
+        XCTAssertEqual(fields.count, 1)
+        XCTAssertEqual(fields[0].path, [])
+        XCTAssertTrue(try XCTUnwrap(fields[0].earlier).contains("192.0.2.1"))
+        XCTAssertFalse(try XCTUnwrap(fields[0].earlier).contains("192.0.2.3"))
+        XCTAssertTrue(try XCTUnwrap(fields[0].later).contains("192.0.2.3"))
+    }
+
+    func testMissingServicesAreDistinguishedFromChangedResults() {
+        let comparison = HostQueryComparison(
+            earlier: ["DNS": Data("[]".utf8), "WHOIS": Data("{}".utf8)],
+            later: ["DNS": Data("[]".utf8), "Reputation": Data("{}".utf8)]
+        )
+        XCTAssertEqual(comparison.services.map(\.service), ["DNS", "Reputation", "WHOIS"])
+        XCTAssertEqual(comparison.services.map(\.availability), [.both, .laterOnly, .earlierOnly])
+        XCTAssertEqual(comparison.changedServiceCount, 2)
+        XCTAssertNil(comparison.services[1].fields[0].earlier)
+        XCTAssertNil(comparison.services[2].fields[0].later)
+        XCTAssertTrue(HostQueryComparison(earlier: [:], later: [:]).services.isEmpty)
+    }
+
+    func testUnexpectedStoredDataStillShowsChanges() throws {
+        XCTAssertEqual(compare("old text", "new text").services[0].fields[0].earlier, "old text")
+        let comparison = HostQueryComparison(earlier: ["DNS": Data([0xFF])], later: ["DNS": Data([0xFE])])
+        let field = try XCTUnwrap(comparison.services.first?.fields.first)
+        XCTAssertNotEqual(field.earlier, field.later)
+        XCTAssertEqual(compare("invalid JSON", "invalid JSON").changedServiceCount, 0)
+    }
+
+    func testFieldIdentitiesHandlePunctuationAndEmptyKeys() {
+        let comparison = compare(#"{"a/b":1,"a":{"b":1},"~":1,"":1}"#,
+                                 #"{"a/b":2,"a":{"b":2},"~":2,"":2}"#)
+        let fields = comparison.services[0].fields
+        XCTAssertEqual(Set(fields.map(\.id)).count, 4)
+        XCTAssertEqual(Set(fields.map(\.field)).count, 4)
+    }
+
+    private func compare(_ earlier: String, _ later: String) -> HostQueryComparison {
+        HostQueryComparison(earlier: ["DNS": Data(earlier.utf8)], later: ["DNS": Data(later.utf8)])
+    }
+}
+
+@MainActor
+final class HostQueryHistoryTests: XCTestCase {
+    func testBaselineUsesExactURLAndOnlyEarlierDatesAfterReload() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let current = try snapshot("https://example.com/a?view=1", date: 100, context: context)
+        let oldest = try snapshot("https://example.com/a?view=1", date: 10, context: context)
+        let previous = try snapshot("https://example.com/a?view=1", date: 90, context: context)
+        for address in ["https://example.com/b?view=1", "https://example.com/a?view=2",
+                        "http://example.com/a?view=1", "https://other.example.com/a?view=1",
+                        "https://example.com/a?view=1#fragment"] {
+            _ = try snapshot(address, date: 95, context: context)
+        }
+        _ = try snapshot("https://example.com/a?view=1", date: 110, context: context)
+        _ = try snapshot("https://example.com/a?view=1", date: 100, context: context)
+        try context.save()
+        let currentID = current.objectID
+        let expected = [previous.objectID, oldest.objectID]
+        context.reset()
+
+        let reloaded = try XCTUnwrap(context.existingObject(with: currentID) as? HostDataGroup)
+        let baselines = try context.fetch(HostDataGroup.earlierQueriesRequest(for: reloaded))
+        XCTAssertEqual(baselines.map(\.objectID), expected)
+    }
+
+    func testFirstLookupHasNoBaseline() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let current = try snapshot("https://example.com", date: 10, context: context)
+        try context.save()
+        XCTAssertTrue(try context.fetch(HostDataGroup.earlierQueriesRequest(for: current)).isEmpty)
+    }
+
+    func testDuplicateServiceResultsUseLatestSnapshotData() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let group = try snapshot("https://example.com", date: 100, context: context)
+        for (timestamp, payload) in [(20.0, "latest"), (10.0, "older")] {
+            let result = HostData(context: context, service: LocalDns.lookupService, data: Data(payload.utf8))
+            result.date = Date(timeIntervalSince1970: timestamp)
+            group.results.insert(result)
+        }
+        try context.save()
+        XCTAssertEqual(group.savedQueryResults, [LocalDns.lookupService.name: Data("latest".utf8)])
+    }
+
+    private func snapshot(
+        _ address: String, date: TimeInterval, context: NSManagedObjectContext
+    ) throws -> HostDataGroup {
+        let group = try HostDataGroup(context: context, url: XCTUnwrap(URL(string: address)))
+        group.date = Date(timeIntervalSince1970: date)
+        return group
+    }
+}
+
+@MainActor
+final class HostQueryThreadTests: XCTestCase {
+    func testFiveRepeatedLookupsBecomeOneThreadWithLatestFirst() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let lookups = try [3.0, 1, 5, 2, 4].map {
+            try snapshot("https://google.com", date: $0, context: context)
+        }
+        let threads = HostQueryThread.grouped(lookups)
+        XCTAssertEqual(threads.count, 1)
+        XCTAssertEqual(threads[0].id, "https://google.com")
+        XCTAssertEqual(threads[0].lookups.map(\.date), [5, 4, 3, 2, 1].map(Date.init(timeIntervalSince1970:)))
+        XCTAssertTrue(HostQueryThread.grouped([]).isEmpty)
+    }
+
+    func testThreadsKeepPathsQueriesSchemesAndFragmentsSeparateAndSortByLatest() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let addresses = ["https://example.com/a", "https://example.com/b", "https://example.com/a?view=1",
+                         "http://example.com/a", "https://example.com/a#fragment"]
+        let lookups = try addresses.enumerated().map { offset, address in
+            try snapshot(address, date: Double(offset), context: context)
+        }
+        let threads = HostQueryThread.grouped(lookups)
+        XCTAssertEqual(threads.map(\.id), Array(addresses.reversed()))
+        XCTAssertEqual(Set(threads.map(\.id)).count, addresses.count)
+    }
+
+    func testThreadIdentitySurvivesNewLookupAndDeletingLatest() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let older = try snapshot("https://example.com", date: 1, context: context)
+        try context.save()
+        let originalID = try XCTUnwrap(HostQueryThread.grouped([older]).first).id
+        let latest = try snapshot("https://example.com", date: 2, context: context)
+        try context.save()
+        XCTAssertEqual(HostQueryThread.grouped([older, latest])[0].id, originalID)
+        try HostDataGroup.deleteSavedLookups([latest], in: context)
+        let remaining = try context.fetch(HostDataGroup.fetchAllRequest())
+        XCTAssertEqual(HostQueryThread.grouped(remaining)[0].id, originalID)
+        XCTAssertEqual(HostQueryThread.grouped(remaining)[0].latest.objectID, older.objectID)
+    }
+
+    func testTimelineFetchIncludesAllDatesOnlyForExactURLAfterReload() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let address = "https://example.com/a?view=1"
+        let older = try snapshot(address, date: 1, context: context)
+        let latest = try snapshot(address, date: 2, context: context)
+        _ = try snapshot("https://example.com/a?view=2", date: 3, context: context)
+        try context.save()
+        let expected = [latest.objectID, older.objectID]
+        context.reset()
+        let request = try HostDataGroup.queriesRequest(for: XCTUnwrap(URL(string: address)))
+        let timeline = try context.fetch(request)
+        XCTAssertEqual(timeline.map(\.objectID), expected)
+    }
+
+    func testEqualDatesHaveStableOrderingIndependentOfFetchOrder() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let first = try snapshot("https://example.com", date: 1, context: context)
+        let second = try snapshot("https://example.com", date: 1, context: context)
+        try context.save()
+        XCTAssertEqual(HostQueryThread.ordered([first, second]).map(\.objectID),
+                       HostQueryThread.ordered([second, first]).map(\.objectID))
+    }
+
+    func testDeletedSnapshotsAreExcludedBeforeReadingTheirInvalidatedAttributes() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let removed = try snapshot("https://example.com", date: 2, context: context)
+        let remaining = try snapshot("https://example.com", date: 1, context: context)
+        try context.save()
+        let originalThread = HostQueryThread.grouped([removed, remaining])[0]
+        try HostDataGroup.deleteSavedLookups([removed], in: context)
+        XCTAssertEqual(originalThread.address.absoluteString, "https://example.com")
+        XCTAssertEqual(originalThread.id, "https://example.com")
+        XCTAssertFalse(removed.isAvailable)
+        let threads = HostQueryThread.grouped([removed, remaining])
+        XCTAssertEqual(threads.count, 1)
+        XCTAssertEqual(threads[0].latest.objectID, remaining.objectID)
+        XCTAssertEqual(HostQueryThread.ordered([removed, remaining]).map(\.objectID), [remaining.objectID])
+        XCTAssertTrue(removed.savedQueryResults.isEmpty)
+        XCTAssertTrue(try context.fetch(HostDataGroup.earlierQueriesRequest(for: removed)).isEmpty)
+        XCTAssertNoThrow(try HostDataGroup.deleteSavedLookups([removed], in: context))
+    }
+
+    func testDeletingThreadRemovesItsSnapshotsAndOwnedResultsOnly() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let first = try snapshot("https://example.com", date: 1, context: context)
+        let second = try snapshot("https://example.com", date: 2, context: context)
+        let other = try snapshot("https://example.com/other", date: 3, context: context)
+        for group in [first, second, other] {
+            let result = HostData(context: context, service: LocalDns.lookupService, data: Data("[]".utf8))
+            group.results = [result]
+        }
+        try context.save()
+        let otherID = other.objectID
+        let resultID = try XCTUnwrap(other.results.first).objectID
+        try HostDataGroup.deleteSavedLookups([first, second], in: context)
+        context.reset()
+        XCTAssertEqual(try context.fetch(HostDataGroup.fetchAllRequest()).map(\.objectID), [otherID])
+        let results = try context.fetch(NSFetchRequest<HostData>(entityName: "HostDataEntity"))
+        XCTAssertEqual(results.map(\.objectID), [resultID])
+    }
+
+    private func snapshot(
+        _ address: String, date: TimeInterval, context: NSManagedObjectContext
+    ) throws -> HostDataGroup {
+        let group = try HostDataGroup(context: context, url: XCTUnwrap(URL(string: address)))
+        group.date = Date(timeIntervalSince1970: date)
+        return group
+    }
+}

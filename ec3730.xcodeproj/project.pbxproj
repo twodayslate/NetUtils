@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AB8DD3771C154837B68B6499 /* HostQueryTimeMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFBD4E8E20C54FC88BE65E33 /* HostQueryTimeMachine.swift */; };
+		6D1B42FB0E3842BB84A611DE /* HostQueryThreadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 566EF98669CC4FC4906B7FED /* HostQueryThreadView.swift */; };
+		BA971D9C737C4040B4A1FC41 /* HostQueryThread.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C07008D1DC848F2B3F40828 /* HostQueryThread.swift */; };
+		610266050AD44411BC0F525D /* HostQueryComparisonTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DE6A29B6D364FC7AE810FF7 /* HostQueryComparisonTests.swift */; };
+		D08B747280F64095A072512A /* HostQueryChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABDE8BEAB49240F898B10A74 /* HostQueryChangesView.swift */; };
+		23C0166DD2964B07B9688BBA /* HostQueryComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCF951634A05417C94606A2B /* HostQueryComparison.swift */; };
 		C7DBF11CB4BF4F4C9F79B84C /* PingStatisticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */; };
 		4D3FB8507661481DB3741E30 /* PingStatistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E03A0E0D194A0E9B0722E0 /* PingStatistics.swift */; };
 		215DA5EC753B416DA83CDDE9 /* Store.storekit in Resources */ = {isa = PBXBuildFile; fileRef = F6A6B5FB2AC17DE2001795A8 /* Store.storekit */; };
@@ -220,6 +226,12 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		CFBD4E8E20C54FC88BE65E33 /* HostQueryTimeMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryTimeMachine.swift; sourceTree = "<group>"; };
+		566EF98669CC4FC4906B7FED /* HostQueryThreadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryThreadView.swift; sourceTree = "<group>"; };
+		2C07008D1DC848F2B3F40828 /* HostQueryThread.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryThread.swift; sourceTree = "<group>"; };
+		9DE6A29B6D364FC7AE810FF7 /* HostQueryComparisonTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryComparisonTests.swift; sourceTree = "<group>"; };
+		ABDE8BEAB49240F898B10A74 /* HostQueryChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryChangesView.swift; sourceTree = "<group>"; };
+		BCF951634A05417C94606A2B /* HostQueryComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryComparison.swift; sourceTree = "<group>"; };
 		D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingStatisticsTests.swift; sourceTree = "<group>"; };
 		A9E03A0E0D194A0E9B0722E0 /* PingStatistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingStatistics.swift; sourceTree = "<group>"; };
 		2E07167228FEA629009C3844 /* WhoIsXmlContactsSectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhoIsXmlContactsSectionModel.swift; sourceTree = "<group>"; };
@@ -593,6 +605,9 @@
 				F6397FE425E8937900914B3F /* HostView.swift */,
 				F63B9227279BC31B007E845F /* HostHistoryList.swift */,
 				F63B922B279C9079007E845F /* HostResult.swift */,
+				ABDE8BEAB49240F898B10A74 /* HostQueryChangesView.swift */,
+				566EF98669CC4FC4906B7FED /* HostQueryThreadView.swift */,
+				CFBD4E8E20C54FC88BE65E33 /* HostQueryTimeMachine.swift */,
 				F6A6410B2844235D00E00F7F /* HostBarView.swift */,
 				F63B9229279C8EE5007E845F /* HostResultSection.swift */,
 				F644A0F727925CF60061C98B /* HostModelWrapperView.swift */,
@@ -640,6 +655,8 @@
 			isa = PBXGroup;
 			children = (
 				F66643B226F02A5B000F17BC /* HostViewModel.swift */,
+				BCF951634A05417C94606A2B /* HostQueryComparison.swift */,
+				2C07008D1DC848F2B3F40828 /* HostQueryThread.swift */,
 				A9E03A0E0D194A0E9B0722E0 /* PingStatistics.swift */,
 				F6E53FC1287015530041A3DA /* ReachabilityModel.swift */,
 				F660FDEB28692EB10027C759 /* FingerprintModel.swift */,
@@ -807,6 +824,7 @@
 			isa = PBXGroup;
 			children = (
 				F6C8D8BB212E5AEB00309373 /* ec3730Tests.swift */,
+				9DE6A29B6D364FC7AE810FF7 /* HostQueryComparisonTests.swift */,
 				D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */,
 				F6C8D8BD212E5AEB00309373 /* Info.plist */,
 			);
@@ -1154,6 +1172,8 @@
 				F661A28023020FCF0023FA50 /* UIAlertController.swift in Sources */,
 				F63B9224279BBA03007E845F /* HostData.swift in Sources */,
 				F66643B326F02A5B000F17BC /* HostViewModel.swift in Sources */,
+				23C0166DD2964B07B9688BBA /* HostQueryComparison.swift in Sources */,
+				BA971D9C737C4040B4A1FC41 /* HostQueryThread.swift in Sources */,
 				4D3FB8507661481DB3741E30 /* PingStatistics.swift in Sources */,
 				F63102752130C99D00F34E42 /* PingViewController.swift in Sources */,
 				F6C38E8826FABEFB00BD9A71 /* StoreKitModel.swift in Sources */,
@@ -1256,6 +1276,9 @@
 				F6659F26287A74BA00038ECA /* RunestoneDefaultTheme.swift in Sources */,
 				F671EF4C277553D6007AF79F /* HostSectionOrganizerView.swift in Sources */,
 				F63B922C279C9079007E845F /* HostResult.swift in Sources */,
+				D08B747280F64095A072512A /* HostQueryChangesView.swift in Sources */,
+				6D1B42FB0E3842BB84A611DE /* HostQueryThreadView.swift in Sources */,
+				AB8DD3771C154837B68B6499 /* HostQueryTimeMachine.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1264,6 +1287,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F6C8D8BC212E5AEB00309373 /* ec3730Tests.swift in Sources */,
+				610266050AD44411BC0F525D /* HostQueryComparisonTests.swift in Sources */,
 				C7DBF11CB4BF4F4C9F79B84C /* PingStatisticsTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

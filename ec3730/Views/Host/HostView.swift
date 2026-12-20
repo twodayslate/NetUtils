@@ -19,6 +19,7 @@ struct HostView: View {
 
     @State var showErrors = false
     @State var errors: [Error]?
+    @State private var showHistory = false
 
     @StateObject var demoSheetModel = DemoSheet()
 
@@ -73,20 +74,27 @@ struct HostView: View {
         .navigationBarTitle("Host Information", displayMode: .inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing, content: {
-                NavigationLink(
-                    destination: {
-                        HostHistoryList()
-                            .environmentObject(model)
-                    },
-                    label: {
-                        Image(systemName: "clock")
-                    }
-                )
+                Button {
+                    showHistory = true
+                } label: {
+                    Image(systemName: "clock")
+                }
+                .accessibilityLabel("History")
                 .disabled(entries.isEmpty)
             })
         }
         .sheet(item: $demoSheetModel.model) { model in
             HostViewSectionFocusView(model: model.demoModel, url: model.demoUrl, date: model.demoDate)
+        }
+        .fullScreenCover(isPresented: $showHistory) {
+            NavigationStack {
+                HostHistoryList()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showHistory = false }
+                        }
+                    }
+            }
         }
         .alert("Error", isPresented: $showErrors, presenting: errors, actions: { _ in
             // Button("Okay", role: .cancel) {}

@@ -3,85 +3,135 @@ import CoreData
 import SwiftUI
 
 struct HostHistoryList: View {
-    @Environment(\.managedObjectContext) private var viewContext
-    @State var mode: EditMode = .inactive
-    @FetchRequest(fetchRequest: HostDataGroup.fetchAllRequest()) var entries: FetchedResults<HostDataGroup>
-    @State var isPresentigDeleteConfirm = false
-
-    func heading(_ url: URL) -> String {
-        if url.isEmail {
-            return "\(url.emailAddress ?? "Unknown address")"
-        }
-
-        return "\(url.host ?? "Unknown host")"
-    }
+    @State private var mode: EditMode = .inactive
+    @State private var pendingDeletion: [HostDataGroup] = []
+    @FetchRequest(fetchRequest: HostDataGroup.fetchAllRequest())
+    private var entries: FetchedResults<HostDataGroup>
 
     var body: some View {
-        VStack {
-            List {
-                ForEach(entries) { entry in
-                    NavigationLink(
-                        destination: HostResult(entry),
-                        label: {
-                            HStack {
-                                VStack {
-                                    HStack {
-                                        Text(heading(entry.url)).bold()
-                                        Spacer()
-                                    }
-                                    HStack {
-                                        Text("\(entry.date.formatted())")
-                                        Spacer()
-                                    }
-                                }
+        let threads = HostQueryThread.grouped(Array(entries))
 
-                                Spacer()
-                                Text("\(entry.results.count) Results")
-                            }
-                        }
-                    )
-                }.onDelete(perform: deleteItems)
-            }.listStyle(PlainListStyle()).navigationTitle("History").toolbar {
-                #if os(iOS)
-                    EditButton()
-                #endif
-            }.toolbar { ToolbarItem(placement: .bottomBar, content: {
-                if mode == .active, entries.count > 1 {
-                    Button {
-                        isPresentigDeleteConfirm.toggle()
-                    } label: {
-                        Text("Delete All")
+        List {
+            ForEach(threads) { thread in
+                NavigationLink(value: thread.address) {
+                    HostHistoryThreadRow(latest: thread.latest, count: thread.lookups.count)
+                }
+                .accessibilityIdentifier("queryThread-\(thread.id)")
+                .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+            }
+            .onDelete { offsets in
+                pendingDeletion = offsets.flatMap { threads[$0].lookups }
+            }
+        }
+        .listStyle(.plain)
+        .navigationTitle("History")
+        .overlay {
+            if threads.isEmpty {
+                ContentUnavailableView("No Saved Lookups", systemImage: "clock")
+            }
+        }
+        .toolbar {
+            EditButton().disabled(threads.isEmpty)
+        }
+        .toolbar {
+            ToolbarItem(placement: .bottomBar) {
+                if mode == .active, !entries.isEmpty {
+                    Button("Delete All", role: .destructive) {
+                        pendingDeletion = Array(entries)
                     }
                 }
-            }) }.confirmationDialog("Are you sure?",
-                                    isPresented: $isPresentigDeleteConfirm, titleVisibility: .visible) {
-                Button("Delete all \(entries.count) items?", role: .destructive) {
-                    deleteAllItems()
+            }
+        }
+        .environment(\.editMode, $mode)
+        .modifier(HostLookupDeletion(pending: $pendingDeletion))
+        .navigationDestination(for: URL.self) { address in
+            HostQueryThreadView(url: address)
+        }
+    }
+}
+
+private struct HostHistoryThreadRow: View {
+    @ObservedObject var latest: HostDataGroup
+    let count: Int
+    private let dateFormat = Date.FormatStyle(date: .abbreviated, time: .shortened)
+
+    var body: some View {
+        if latest.isAvailable {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    if latest.url.isEmail {
+                        Text(latest.url.emailAddress ?? latest.url.absoluteString).font(.headline)
+                    } else {
+                        Text(latest.url.host ?? latest.url.absoluteString).font(.headline)
+                    }
+                    Spacer()
+                    Label("\(count)", systemImage: "square.stack")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(
+                            count == 1 ? Text("1 saved lookup") : Text("\(count) saved lookups")
+                        )
                 }
+                Text(latest.url.absoluteString)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                Text("Latest: \(latest.date, format: dateFormat)")
+                    .font(.subheadline)
+                Group {
+                    if latest.results.count == 1 {
+                        Text("1 result")
+                    } else {
+                        Text("\(latest.results.count) results")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 6)
+        }
+    }
+}
+
+/// Both thread deletion and individual snapshot deletion show the affected lookup count.
+struct HostLookupDeletion: ViewModifier {
+    @Environment(\.managedObjectContext) private var viewContext
+    @Binding var pending: [HostDataGroup]
+    @State private var deletionError: String?
+
+    func body(content: Content) -> some View {
+        content
+            .alert("Delete Saved Lookups?", isPresented: Binding(
+                get: { !pending.isEmpty },
+                set: { if !$0 { pending = [] } }
+            ), presenting: pending) { lookups in
+                Button(role: .destructive) {
+                    do {
+                        try HostDataGroup.deleteSavedLookups(lookups, in: viewContext)
+                    } catch {
+                        deletionError = error.localizedDescription
+                    }
+                    pending = []
+                } label: {
+                    if lookups.count == 1 {
+                        Text("Delete Saved Lookup")
+                    } else {
+                        Text("Delete \(lookups.count) Saved Lookups")
+                    }
+                }
+                Button("Cancel", role: .cancel) { pending = [] }
+            } message: { _ in
+                Text("""
+                This permanently deletes these saved lookups and their results. \
+                You cannot undo this action.
+                """)
+            }
+            .alert("Couldn’t Delete Lookups", isPresented: Binding(
+                get: { deletionError != nil }, set: { if !$0 { deletionError = nil } }
+            )) {
+                Button("OK", role: .cancel) { deletionError = nil }
             } message: {
-                Text("You cannot undo this action")
+                Text(deletionError ?? "")
             }
-        }.environment(\.editMode, $mode)
-    }
-
-    private func deleteItems(offsets: IndexSet) {
-        viewContext.perform {
-            withAnimation {
-                offsets.map { entries[$0] }.forEach(viewContext.delete)
-                _ = try? viewContext.save()
-            }
-        }
-    }
-
-    private func deleteAllItems() {
-        viewContext.perform {
-            withAnimation {
-                for object in entries {
-                    viewContext.delete(object)
-                    try? viewContext.save()
-                    mode = .inactive
-                }
-            }
-        }
     }
 }
