@@ -55,6 +55,7 @@ class HostViewModel: ObservableObject {
             WhoIsXmlGeoLocationSectionModel(),
             WhoIsXmlCategorizationSectionModel(),
             GoogleWebRiskSectionModel(),
+            CloudflareFamilyDNSSectionModel(),
             UrlParsedModel(),
         ]
         all_sections.removeAll(where: { self.hidden.contains($0.service.name) })
