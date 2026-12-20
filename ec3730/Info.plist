@@ -34,7 +34,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Location is needed to fetch network information.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Discover devices and Bonjour services, check local network ports, and send wake-on-LAN packets to wake your devices.</string>
+	<string>Discover devices and Bonjour services, and check TCP and UDP ports on your local network.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp</string>
