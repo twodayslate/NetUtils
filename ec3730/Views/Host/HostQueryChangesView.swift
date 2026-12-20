@@ -8,8 +8,9 @@ struct HostQueryChangesView: View {
     @AppStorage("hostQueryDiffLayout") private var layout: HostQueryDiffLayout = .inline
     private let dateFormat = Date.FormatStyle(date: .numeric, time: .standard)
 
-    init(group: HostDataGroup) {
+    init(group: HostDataGroup, earlierID: NSManagedObjectID? = nil) {
         self.group = group
+        _selectedID = State(initialValue: earlierID)
         _earlierQueries = FetchRequest(fetchRequest: HostDataGroup.earlierQueriesRequest(for: group))
     }
 
@@ -19,7 +20,9 @@ struct HostQueryChangesView: View {
 
     var body: some View {
         Group {
-            if let earlierQuery {
+            if !group.isAvailable {
+                ContentUnavailableView("Lookup Deleted", systemImage: "clock")
+            } else if let earlierQuery {
                 List {
                     Section {
                         Text(group.url.absoluteString)

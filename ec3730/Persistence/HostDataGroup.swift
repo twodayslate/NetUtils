@@ -19,18 +19,46 @@ public class HostDataGroup: NSManagedObject, Identifiable {
 }
 
 extension HostDataGroup {
+    var isAvailable: Bool { !isDeleted && managedObjectContext != nil }
+
+    static func queriesRequest(for address: URL) -> NSFetchRequest<HostDataGroup> {
+        let request = fetchAllRequest()
+        request.predicate = NSPredicate(format: "url == %@", address as NSURL)
+        request.fetchBatchSize = 25
+        return request
+    }
+
+    /// Remove the owned payloads too: the legacy relationship uses a nullify deletion rule.
+    static func deleteSavedLookups(_ groups: [HostDataGroup], in context: NSManagedObjectContext) throws {
+        do {
+            for group in groups where group.isAvailable {
+                group.results.forEach(context.delete)
+                context.delete(group)
+            }
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
     /// Only earlier snapshots of the exact URL are valid baselines.
     static func earlierQueriesRequest(for group: HostDataGroup) -> NSFetchRequest<HostDataGroup> {
         let request = NSFetchRequest<HostDataGroup>(entityName: "HostDataGroup")
-        request.predicate = NSPredicate(
-            format: "url == %@ AND date < %@", group.url as NSURL, group.date as NSDate
-        )
+        if group.isAvailable {
+            request.predicate = NSPredicate(
+                format: "url == %@ AND date < %@", group.url as NSURL, group.date as NSDate
+            )
+        } else {
+            request.predicate = NSPredicate(value: false)
+        }
         request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
         request.fetchBatchSize = 25
         return request
     }
 
     var savedQueryResults: [String: Data] {
+        guard isAvailable else { return [:] }
         // Keep the latest result if an imported snapshot contains a service more than once.
         let ordered = results.sorted {
             if $0.date == $1.date {
@@ -45,7 +73,7 @@ extension HostDataGroup {
 
     /// ❇️ The @FetchRequest property wrapper in the ContentView will call this function
     static func fetchAllRequest(limit: Int? = nil) -> NSFetchRequest<HostDataGroup> {
-        let request: NSFetchRequest<HostDataGroup> = HostDataGroup.fetchRequest() as! NSFetchRequest<HostDataGroup>
+        let request = NSFetchRequest<HostDataGroup>(entityName: "HostDataGroup")
         if let limit {
             request.fetchLimit = limit
         }

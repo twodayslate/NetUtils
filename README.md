@@ -16,7 +16,11 @@ NetUtils is a Network Utility application that can do a whole lot, including:
 
 ## Query history and changes
 
-Open **Host → History**, select a saved lookup, and tap **Changes** to compare it with the previous lookup for the exact same URL. Choose **Earlier lookup** to compare against another saved date. Changed fields show their earlier and later values, grouped by service; unchanged services can also be shown.
+Open **Host → History** to see one thread per exact URL, sorted by the latest lookup. Each thread shows its latest date, result count, and number of saved lookups. Open a thread to view its latest result, step through snapshots with **Older** and **Newer**, or tap the date to choose a lookup from the timeline. **Latest** returns to the newest snapshot.
+
+Tap **Compare** to compare a historical snapshot with the latest result. From the latest snapshot, Compare defaults to the previous lookup. Choose **Earlier lookup** to change the baseline. Changed fields show their earlier and later values, grouped by service; unchanged services can also be shown. Comparison is unavailable when there is only one saved date.
+
+Delete a thread from History to remove all its lookups, or delete individual snapshots from the timeline. Both actions confirm how many lookups will be deleted.
 
 Choose **Inline** for stacked earlier/later values or **Side by Side** for aligned columns. The layout control stays visible while scrolling, and the app remembers your choice. Both layouts show the same complete values, with −/+ markers and tinted backgrounds.
 
