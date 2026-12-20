@@ -15,6 +15,7 @@ NetUtils is a Network Utility application that can do a whole lot, including:
 - Ping utility
 - TCP/UDP port scanner and Bonjour service discovery ([capabilities](docs/Scanner.md))
 - View page source
+- Wake-on-LAN with saved devices, configurable IPv4 destination and UDP port, and optional SecureOn
 
 ## Query history and changes
 
@@ -41,6 +42,21 @@ WhoisXML supports monthly and yearly subscriptions and a one-time purchase. Goog
 Open `ec3730.xcworkspace` and run the `ec3730` scheme to test purchases locally with `ec3730/Store.storekit`. The `ec3730Tests` target uses the same catalog for its StoreKit tests.
 
 ### Releasing
+
+Wake-on-LAN uses UDP broadcast. For physical devices, request Apple's
+[multicast networking entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.multicast)
+for the app identifier and regenerate provisioning profiles with that capability.
+The entitlement and Local Network usage description are included in the app.
+Allow Local Network access when prompted. Simulator tests verify packet bytes and
+UDP delivery; waking hardware still requires a physical-device check on a LAN
+with Wake-on-LAN enabled on the target computer.
+
+Open Pages → Wake-on-LAN to add a device. Use its Ethernet MAC address and the
+default broadcast destination, or specify a subnet broadcast address and UDP
+port. Saved devices can be edited or deleted, and the page can be pinned and
+reordered through Settings. A successful send reports transmission, since
+Wake-on-LAN has no acknowledgement. Optional SecureOn passwords are stored in
+the device-only Keychain and transmitted unencrypted by the protocol.
 
 [fastlane](https://fastlane.tools/) is used for screenshots. 
 

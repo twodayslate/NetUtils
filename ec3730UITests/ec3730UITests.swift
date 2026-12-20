@@ -23,6 +23,7 @@ class EC3730UITests: XCTestCase {
 
         // In UI tests it is usually best to stop immediately when a failure occurs.
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
         // UI tests must launch the application that they test. Doing this in setup will make sure it happens for each test method.
         app = XCUIApplication()
         app.launchArguments += ["UI-Testing"]
@@ -216,7 +217,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(tabs["Settings"].exists)
 
         tabs["Pages"].firstMatch.tap()
-        for page in ["host", "connectivity", "ping", "scanner", "device", "viewSource"] {
+        for page in ["host", "connectivity", "ping", "scanner", "device", "viewSource", "wakeOnLAN"] {
             XCTAssertTrue(app.buttons["launch-page-\(page)"].waitForExistence(timeout: 5))
         }
         let screenshot = XCTAttachment(screenshot: app.screenshot())
@@ -376,6 +377,77 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
     }
 
+    func testWakeOnLANDeviceLifecycleAndSend() {
+        openVC("Pages")
+        app.buttons["launch-page-wakeOnLAN"].tap()
+        XCTAssertTrue(app.navigationBars["Wake-on-LAN"].waitForExistence(timeout: 5))
+        app.buttons["wol-add-first-device"].tap()
+        app.textFields["wol-name"].tap()
+        app.textFields["wol-name"].typeText("Office PC")
+        app.textFields["wol-mac"].tap()
+        app.textFields["wol-mac"].typeText("invalid")
+        saveWakeDevice()
+        XCTAssertTrue(app.staticTexts["wol-validation-error"].waitForExistence(timeout: 3))
+        replaceWakeField("wol-mac", with: "00:11:22:33:44:55")
+        replaceWakeField("wol-address", with: "127.0.0.1")
+        saveWakeDevice()
+        let edit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'wol-edit-'")).firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 3))
+        attachScreenshot("Wake-on-LAN saved device")
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'wol-wake-'")).firstMatch.tap()
+        XCTAssertTrue(app.alerts["Magic Packet Sent"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.staticTexts.containing(NSPredicate(format: "label CONTAINS 'does not confirm receipt'")).firstMatch.exists)
+        attachScreenshot("Wake-on-LAN magic packet sent")
+        app.alerts.buttons["OK"].tap()
+        edit.tap()
+        replaceWakeField("wol-name", with: "Bedroom PC")
+        replaceWakeField("wol-port", with: "7")
+        saveWakeDevice()
+        XCTAssertTrue(app.staticTexts["Bedroom PC"].waitForExistence(timeout: 3))
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        openVC("Pages")
+        app.buttons["launch-page-wakeOnLAN"].tap()
+        XCTAssertTrue(app.staticTexts["Bedroom PC"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["127.0.0.1:7"].exists)
+        let saved = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'wol-edit-'")).firstMatch
+        saved.swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        let confirmation = app.buttons.matching(identifier: "Delete").allElementsBoundByIndex.last
+        XCTAssertNotNil(confirmation)
+        confirmation?.tap()
+        XCTAssertTrue(app.buttons["wol-add-first-device"].waitForExistence(timeout: 3))
+        attachScreenshot("Wake-on-LAN empty state")
+    }
+
+    func testWakeOnLANCanBePinnedAndRestored() {
+        openVC("Settings")
+        openPageSettings("wakeOnLAN")
+        togglePage("wakeOnLAN")
+        backToSettings()
+        app.buttons["close-pages-settings"].tap()
+        openVC("Wake-on-LAN")
+        XCTAssertTrue(app.navigationBars["Wake-on-LAN"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Wake-on-LAN"].waitForExistence(timeout: 5))
+    }
+
+    private func replaceWakeField(_ identifier: String, with text: String) {
+        let field = app.textFields[identifier]
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        let value = field.value as? String ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count) + text + "\n")
+    }
+
+    private func saveWakeDevice() {
+        let save = app.buttons["wol-save"]
+        XCTAssertTrue(save.exists)
+        save.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
     func testPageVisibilityPersists() {
         let tabs = tabButtons
         tabs["Pages"].firstMatch.tap()
@@ -480,7 +552,7 @@ class EC3730UITests: XCTestCase {
     func testSettingsPageLinksAndOrderPersist() {
         tabButtons["Pages"].firstMatch.tap()
         app.buttons["pages-toolbar-settings"].tap()
-        for page in ["host", "connectivity", "ping", "scanner", "device", "viewSource", "pages", "settings"] {
+        for page in ["host", "connectivity", "ping", "scanner", "device", "viewSource", "wakeOnLAN", "pages", "settings"] {
             XCTAssertTrue(app.buttons["\(page)-settings-link"].waitForExistence(timeout: 5))
         }
         app.buttons["edit-page-order"].tap()
@@ -733,13 +805,23 @@ extension EC3730UITests {
 
     private func openPageSettings(_ page: String) {
         let link = app.buttons["\(page)-settings-link"]
+        revealSettingsElement(link)
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         link.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
         XCTAssertTrue(app.switches["show-page-\(page)"].waitForExistence(timeout: 5))
     }
 
+    private func revealSettingsElement(_ element: XCUIElement) {
+        for _ in 0 ..< 4 where !element.exists || !element.isHittable {
+            let window = app.windows.firstMatch
+            let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+            let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+    }
+
     private func backToSettings() {
-        let titles = ["Host", "Connectivity", "Ping", "Scanner", "Device", "View Source", "Pages", "Settings Tab"]
+        let titles = ["Host", "Connectivity", "Ping", "Scanner", "Device", "View Source", "Wake-on-LAN", "Pages", "Settings Tab"]
         let back = titles.map { app.navigationBars[$0].buttons.firstMatch }.first { $0.exists && $0.isHittable }
             ?? app.buttons.matching(identifier: "BackButton").allElementsBoundByIndex.first { $0.isHittable }
         XCTAssertNotNil(back)
@@ -835,7 +917,7 @@ extension EC3730UITests {
             app.buttons["pages-toolbar-settings"].tap()
         } else {
             let identifiers = ["Host": "host", "Connectivity": "connectivity", "Ping": "ping",
-                               "Scanner": "scanner", "Device": "device", "View Source": "viewSource"]
+                               "Scanner": "scanner", "Device": "device", "View Source": "viewSource", "Wake-on-LAN": "wakeOnLAN"]
             guard let page = identifiers[key] else {
                 XCTFail("No navigation destination for \(key)")
                 return

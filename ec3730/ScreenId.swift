@@ -9,10 +9,11 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
     case scanner
     case device
     case viewSource
+    case wakeOnLAN
     case pages
     case settings
 
-    static let featurePages: [ScreenId] = [.host, .connectivity, .ping, .scanner, .device, .viewSource]
+    static let featurePages: [ScreenId] = [.host, .connectivity, .ping, .scanner, .device, .viewSource, .wakeOnLAN]
     static let allPages = featurePages + [.pages, .settings]
 
     var pageID: String {
@@ -22,6 +23,7 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
         case .ping: return "ping"
         case .scanner: return "scanner"
         case .viewSource: return "viewSource"
+        case .wakeOnLAN: return "wakeOnLAN"
         case .device: return "device"
         case .pages: return "pages"
         case .settings: return "settings"
@@ -57,6 +59,8 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
             name = "Device"
         case .pages:
             return Image(systemName: isSelected ? "square.grid.2x2.fill" : "square.grid.2x2")
+        case .wakeOnLAN:
+            return Image(systemName: "power")
         case .settings:
             name = "Settings"
         }
@@ -76,6 +80,8 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
             return "Scanner"
         case .viewSource:
             return "View Source"
+        case .wakeOnLAN:
+            return "Wake-on-LAN"
         case .device:
             return "Device"
         case .pages:
@@ -109,6 +115,7 @@ private struct ScreenContent: View {
         case .ping: PingSwiftUIViewController(draft: session.ping)
         case .scanner: ScannerView()
         case .viewSource: SourceCardView(draft: session.source)
+        case .wakeOnLAN: WakeOnLANView()
         case .device: DeviceInfoView(state: session.device)
         case .pages: PagesView()
         case .settings: Settings()
