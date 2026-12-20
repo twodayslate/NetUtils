@@ -20,16 +20,17 @@ struct LANHostResult: Identifiable, Sendable, Equatable {
     let state: LANHostState
     let milliseconds: Double?
     let detail: String
+    var interfaceIndex: UInt32 = 0
     var id: String {
         address
     }
 }
 
 struct LANDiscovery: Sendable {
-    typealias Probe = @Sendable (String, TimeInterval) async -> LANHostResult?
-    var probe: Probe = { await LANPing(address: $0, timeout: $1).run() }
+    typealias Probe = @Sendable (String, UInt32, TimeInterval) async -> LANHostResult?
+    var probe: Probe = { await LANPing(address: $0, interfaceIndex: $1, timeout: $2).run() }
 
-    func scan(addresses: [String], timeout: TimeInterval = 1, concurrency: Int = 16,
+    func scan(addresses: [String], interfaceIndex: UInt32, timeout: TimeInterval = 1, concurrency: Int = 16,
               onResult: @Sendable (LANHostResult) async -> Void) async {
         await withTaskGroup(of: LANHostResult?.self) { group in
             var nextIndex = 0
@@ -37,7 +38,11 @@ struct LANDiscovery: Sendable {
                 guard nextIndex < addresses.count, !Task.isCancelled else { return }
                 let address = addresses[nextIndex]
                 nextIndex += 1
-                group.addTask { await probe(address, timeout) }
+                group.addTask {
+                    guard var result = await probe(address, interfaceIndex, timeout) else { return nil }
+                    result.interfaceIndex = interfaceIndex
+                    return result
+                }
             }
             for _ in 0 ..< min(max(1, min(concurrency, 16)), addresses.count) {
                 enqueue()
@@ -128,6 +133,7 @@ final class LANDiscoveryModel {
         // Re-read interfaces before starting; never retain targets from a disconnected network.
         refreshNetworks()
         let addresses = addresses
+        let interfaceIndex = selectedNetwork?.interfaceIndex ?? 0
         guard !addresses.isEmpty else {
             error = "Connect to a local IPv4 network, then refresh the network list."
             return
@@ -141,7 +147,7 @@ final class LANDiscoveryModel {
         status = "Discovering devices…"
         isRunning = true
         scanTask = Task { [weak self, discovery] in
-            await discovery.scan(addresses: addresses) { [weak self] result in
+            await discovery.scan(addresses: addresses, interfaceIndex: interfaceIndex) { [weak self] result in
                 await self?.append(result, generation: token)
             }
             guard let self, generation == token, !Task.isCancelled else { return }

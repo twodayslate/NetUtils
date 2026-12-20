@@ -4,7 +4,11 @@ import Observation
 @MainActor
 @Observable
 final class ScannerModel {
-    var host = ""
+    var host = "" {
+        didSet { if host != oldValue { interfaceIndex = 0 } }
+    }
+
+    private(set) var interfaceIndex: UInt32 = 0
     var protocolSelection = ScanProtocolSelection.tcp
     var preset = ScanPreset.common
     var customPorts = "80,443,8000-8010"
@@ -20,9 +24,10 @@ final class ScannerModel {
     private(set) var error: String?
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var resultBuffer: ScanResultBuffer?
     @ObservationIgnored var scanner = PortScanner()
-    @ObservationIgnored var resolver: @Sendable (String, ScanAddressFamily) async throws -> ScanTarget = {
-        try await ScanTarget.resolve(host: $0, family: $1)
+    @ObservationIgnored var resolver: @Sendable (String, ScanAddressFamily, UInt32) async throws -> ScanTarget = {
+        try await ScanTarget.resolve(host: $0, family: $1, interfaceIndex: $2)
     }
 
     var openCount: Int {
@@ -43,6 +48,9 @@ final class ScannerModel {
             let configuration = ScanConfiguration(host: host, ports: ports, timing: timing, retries: retries,
                                                   readServiceDetails: readServiceDetails, addressFamily: addressFamily)
             let token = UUID()
+            let interfaceIndex = interfaceIndex
+            let buffer = ScanResultBuffer()
+            resultBuffer = buffer
             generation = token
             results = []
             report = nil
@@ -52,15 +60,17 @@ final class ScannerModel {
             status = "Resolving host…"
             scanTask = Task { [weak self, scanner, resolver] in
                 do {
-                    let target = try await resolver(configuration.host, configuration.addressFamily)
+                    let target = try await resolver(configuration.host, configuration.addressFamily, interfaceIndex)
                     guard let self, generation == token, !Task.isCancelled else { return }
                     report = ScanReport(target: target, started: Date(), timing: configuration.timing,
                                         requestedCount: configuration.count)
                     status = "Scanning \(target.address)…"
-                    await scanner.scan(target: target, configuration: configuration) { [weak self] batch in
+                    await scanner.scan(target: target, configuration: configuration, results: buffer) { [weak self] batch in
                         await self?.append(batch, generation: token)
                     }
                     guard generation == token, !Task.isCancelled else { return }
+                    results = buffer.finish()
+                    resultBuffer = nil
                     report?.finished = Date()
                     report?.results = results
                     report?.completed = results.count == total
@@ -73,6 +83,7 @@ final class ScannerModel {
                 } catch {
                     guard let self, generation == token else { return }
                     self.error = error.localizedDescription
+                    resultBuffer = nil
                     status = "Unable to scan"
                     isRunning = false
                     scanTask = nil
@@ -85,6 +96,8 @@ final class ScannerModel {
 
     func cancel() {
         guard isRunning else { return }
+        results = resultBuffer?.finish() ?? results
+        resultBuffer = nil
         generation = UUID()
         scanTask?.cancel()
         scanTask = nil
@@ -96,22 +109,23 @@ final class ScannerModel {
     }
 
     func useBonjourService(_ service: ResolvedBonjourService, transport: ScanTransport) {
-        prepareHost(service.hostname)
+        prepareHost(service.hostname, interfaceIndex: service.interfaceIndex)
         preset = .custom
         customPorts = String(service.port)
         protocolSelection = transport == .tcp ? .tcp : .udp
     }
 
-    func useLANHost(_ host: String) {
-        prepareHost(host)
+    func useLANHost(_ host: String, interfaceIndex: UInt32) {
+        prepareHost(host, interfaceIndex: interfaceIndex)
         preset = .common
         protocolSelection = .tcp
         addressFamily = .ipv4
     }
 
-    private func prepareHost(_ host: String) {
+    private func prepareHost(_ host: String, interfaceIndex: UInt32) {
         cancel()
         self.host = host
+        self.interfaceIndex = interfaceIndex
         results = []
         report = nil
         total = 0

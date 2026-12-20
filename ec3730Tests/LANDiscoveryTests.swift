@@ -1,3 +1,4 @@
+import Darwin
 import XCTest
 @testable import ec3730
 
@@ -32,14 +33,14 @@ final class LANDiscoveryTests: XCTestCase {
     }
 
     func testActualLoopbackICMPEchoReply() async throws {
-        let response = await LANPing(address: "127.0.0.1", timeout: 1).run()
+        let response = await LANPing(address: "127.0.0.1", interfaceIndex: if_nametoindex("lo0"), timeout: 1).run()
         let result = try XCTUnwrap(response)
         XCTAssertEqual(result.state, .replied, result.detail)
         XCTAssertNotNil(result.milliseconds)
     }
 
     func testPingCancellationBeforeStartingIsPrompt() async {
-        let task = Task { await LANPing(address: "127.0.0.1", timeout: 30).run() }
+        let task = Task { await LANPing(address: "127.0.0.1", interfaceIndex: if_nametoindex("lo0"), timeout: 30).run() }
         task.cancel()
         let started = Date()
         let result = await task.value
@@ -47,15 +48,46 @@ final class LANDiscoveryTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 1)
     }
 
+    func testPingCannotFallBackWhenTheSelectedInterfaceIsMissing() async throws {
+        let response = await LANPing(address: "127.0.0.1", interfaceIndex: UInt32.max, timeout: 1).run()
+        let result = try XCTUnwrap(response)
+        XCTAssertEqual(result.state, .failed)
+        XCTAssertNil(result.milliseconds)
+    }
+
+    func testEchoReplyValidationRequiresMatchingPayloadAndValidPacket() {
+        let payload = Array(UInt8(0) ... UInt8(15))
+        let request = LANPing.echoRequest(payload: payload)
+        XCTAssertEqual(LANPing.checksum(request), 0)
+        XCTAssertFalse(LANPing.isEchoReply(request, payload: payload))
+        var reply = request
+        reply[0] = 0
+        reply[2] = 0
+        reply[3] = 0
+        let checksum = LANPing.checksum(reply)
+        reply[2] = UInt8(checksum >> 8)
+        reply[3] = UInt8(checksum & 255)
+        XCTAssertTrue(LANPing.isEchoReply(reply, payload: payload))
+        var header = [UInt8](repeating: 0, count: 20)
+        header[0] = 0x45
+        header[9] = UInt8(IPPROTO_ICMP)
+        XCTAssertTrue(LANPing.isEchoReply(header + reply, payload: payload))
+        XCTAssertFalse(LANPing.isEchoReply(reply, payload: Array(payload.reversed())))
+        reply[2] ^= 1
+        XCTAssertFalse(LANPing.isEchoReply(reply, payload: payload))
+        XCTAssertFalse(LANPing.isEchoReply([], payload: payload))
+        XCTAssertFalse(LANPing.isEchoReply([0x45], payload: payload))
+    }
+
     func testDiscoveryBoundsParallelismAndReportsEachAddress() async {
         let recorder = LANProbeRecorder()
-        let discovery = LANDiscovery(probe: { address, _ in
+        let discovery = LANDiscovery(probe: { address, _, _ in
             await recorder.begin()
             try? await Task.sleep(nanoseconds: 5_000_000)
             await recorder.end()
             return LANHostResult(address: address, state: .replied, milliseconds: 1, detail: "fixture")
         })
-        await discovery.scan(addresses: (1 ... 60).map { "127.0.0.\($0)" }, concurrency: 100) {
+        await discovery.scan(addresses: (1 ... 60).map { "127.0.0.\($0)" }, interfaceIndex: 1, concurrency: 100) {
             await recorder.collect($0)
         }
         let maximum = await recorder.maximum
@@ -66,14 +98,14 @@ final class LANDiscoveryTests: XCTestCase {
 
     func testDiscoveryCancellationStopsScheduling() async throws {
         let recorder = LANProbeRecorder()
-        let discovery = LANDiscovery(probe: { _, _ in
+        let discovery = LANDiscovery(probe: { _, _, _ in
             await recorder.begin()
             try? await Task.sleep(nanoseconds: 10_000_000_000)
             await recorder.end()
             return nil
         })
         let task = Task {
-            await discovery.scan(addresses: (1 ... 100).map { "127.0.0.\($0)" }) {
+            await discovery.scan(addresses: (1 ... 100).map { "127.0.0.\($0)" }, interfaceIndex: 1) {
                 await recorder.collect($0)
             }
         }
@@ -90,7 +122,7 @@ final class LANDiscoveryTests: XCTestCase {
     func testDiscoveryFiltersAndSortsByNumericIPOrReachability() async throws {
         let network = try fixture()
         let model = LANDiscoveryModel(networksProvider: { [network] })
-        model.discovery = LANDiscovery(probe: { address, _ in
+        model.discovery = LANDiscovery(probe: { address, _, _ in
             LANHostResult(address: address, state: address.hasSuffix(".2") ? .replied : .noReply,
                           milliseconds: nil, detail: "fixture")
         })
@@ -123,10 +155,54 @@ final class LANDiscoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testSelectedInterfaceSurvivesDiscoveryAndBothHandoffs() async throws {
+        let first = try fixture()
+        let second = try XCTUnwrap(LANNetwork(address: "127.0.0.1", mask: "255.255.255.252",
+                                              interfaceIndex: 5, interfaceName: "second fixture"))
+        let model = LANDiscoveryModel(networksProvider: { [first, second] })
+        model.selectedNetworkID = second.id
+        model.discovery = LANDiscovery(probe: { address, interfaceIndex, _ in
+            XCTAssertEqual(interfaceIndex, second.interfaceIndex)
+            return LANHostResult(address: address, state: .replied, milliseconds: 1, detail: "fixture")
+        })
+        model.start()
+        for _ in 0 ..< 100 where model.isRunning {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let result = try XCTUnwrap(model.results.first)
+        XCTAssertEqual(result.interfaceIndex, second.interfaceIndex)
+        // Changing the picker must not change which network an existing result represents.
+        model.selectedNetworkID = first.id
+        let scanner = ScannerModel()
+        scanner.useLANHost(result.address, interfaceIndex: result.interfaceIndex)
+        XCTAssertEqual(scanner.interfaceIndex, second.interfaceIndex)
+        scanner.preset = .custom
+        scanner.customPorts = "80"
+        scanner.resolver = { host, _, interfaceIndex in
+            XCTAssertEqual(interfaceIndex, second.interfaceIndex)
+            return ScanTarget(hostname: host, address: host, family: "IPv4", interfaceIndex: interfaceIndex)
+        }
+        scanner.scanner = PortScanner(probe: { target, port, transport, _, _ in
+            XCTAssertEqual(target.interfaceIndex, second.interfaceIndex)
+            return ScanPortResult(port: port, transport: transport, state: .open, milliseconds: 1, detail: "fixture")
+        })
+        scanner.start()
+        for _ in 0 ..< 100 where scanner.isRunning {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(scanner.report?.target.interfaceIndex, second.interfaceIndex)
+        scanner.useBonjourService(ResolvedBonjourService(hostname: "fixture.local", port: 80, records: [:],
+                                                         interfaceIndex: 6), transport: .tcp)
+        XCTAssertEqual(scanner.interfaceIndex, 6)
+        scanner.host = "localhost"
+        XCTAssertEqual(scanner.interfaceIndex, 0)
+    }
+
+    @MainActor
     func testRestartRejectsStaleDiscoveryResults() async throws {
         let network = try fixture()
         let model = LANDiscoveryModel(networksProvider: { [network] })
-        model.discovery = LANDiscovery(probe: { address, _ in
+        model.discovery = LANDiscovery(probe: { address, _, _ in
             try? await Task.sleep(nanoseconds: 200_000_000)
             return LANHostResult(address: address, state: .noReply, milliseconds: nil, detail: "stale")
         })
@@ -134,7 +210,7 @@ final class LANDiscoveryTests: XCTestCase {
         try await Task.sleep(nanoseconds: 20_000_000)
         model.cancel()
         XCTAssertEqual(model.status, "Discovery stopped")
-        model.discovery = LANDiscovery(probe: { address, _ in
+        model.discovery = LANDiscovery(probe: { address, _, _ in
             LANHostResult(address: address, state: .replied, milliseconds: 1, detail: "current")
         })
         model.start()
@@ -151,7 +227,7 @@ final class LANDiscoveryTests: XCTestCase {
         model.host = "localhost"
         model.preset = .custom
         model.customPorts = "80"
-        model.resolver = { host, _ in ScanTarget(hostname: host, address: "127.0.0.1", family: "IPv4") }
+        model.resolver = { host, _, _ in ScanTarget(hostname: host, address: "127.0.0.1", family: "IPv4") }
         model.scanner = PortScanner(probe: { _, port, transport, _, _ in
             ScanPortResult(port: port, transport: transport, state: .open, milliseconds: 1, detail: "fixture")
         })
@@ -160,7 +236,7 @@ final class LANDiscoveryTests: XCTestCase {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         XCTAssertNotNil(model.report)
-        model.useLANHost("127.0.0.2")
+        model.useLANHost("127.0.0.2", interfaceIndex: 1)
         XCTAssertEqual(model.host, "127.0.0.2")
         XCTAssertEqual(model.preset, .common)
         XCTAssertFalse(model.isRunning)

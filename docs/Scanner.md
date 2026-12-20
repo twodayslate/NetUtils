@@ -1,7 +1,7 @@
 # Scanner
 
 Scanner runs on the iPhone or iPad, with no server or companion computer. It uses
-Apple's Network framework, DNS-SD APIs, and the app's existing SwiftyPing library.
+Apple's Network framework, DNS-SD APIs, and interface-bound ICMP datagram sockets.
 No Nmap code, scripts, or databases are
 bundled or linked.
 
@@ -19,6 +19,12 @@ bundled or linked.
 | Bonjour discovery | Browse 15 declared service types, retain live additions/removals, and resolve SRV/TXT records to a host and port. Selecting a service fills in a scan without starting it. |
 | Output | Text, JSON, CSV, and NetUtils XML exports include completed checks from both complete and stopped scans. JSON preserves timing, timestamps, target, attempts, and completion status. XML is a NetUtils format, not the Nmap XML schema. |
 | Cancellation | Stop connections, deadlines, retries, and scheduling when cancelled. Stop work when leaving Scanner or when the app enters the background. |
+
+Discovery checks stay on the selected interface. LAN and Bonjour handoffs retain
+that interface for hostname resolution and TCP/UDP connections; editing the host
+clears the discovery selection. If the interface disappears, checks fail rather
+than falling back to another route. Stopping a port scan snapshots every completed
+check immediately, including results in a pending UI batch.
 
 Port Scanner accepts one device on a connected, directly attached local network,
 or loopback. It rejects multicast, IPv4 broadcast/network addresses, subnet input,

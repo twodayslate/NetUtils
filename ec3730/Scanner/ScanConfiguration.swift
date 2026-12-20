@@ -88,6 +88,7 @@ enum ScanInputError: LocalizedError {
     case invalidHost
     case invalidPorts
     case noLocalAddress
+    case interfaceUnavailable
     case resolutionFailed(String)
 
     var errorDescription: String? {
@@ -96,6 +97,7 @@ enum ScanInputError: LocalizedError {
         case .invalidHost: return "Enter a single hostname or IP address without a URL, port, or subnet range."
         case .invalidPorts: return "Use port numbers from 1 to 65535, separated by commas, or ranges such as 8000-8010."
         case .noLocalAddress: return "Choose a device on your connected local network, or this device’s loopback address."
+        case .interfaceUnavailable: return "The selected network interface is no longer available. Refresh discovery and select the device again."
         case let .resolutionFailed(message): return "Couldn’t resolve this host: \(message)"
         }
     }

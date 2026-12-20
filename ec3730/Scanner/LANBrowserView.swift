@@ -2,7 +2,7 @@ import SwiftUI
 
 struct LANBrowserView: View {
     @Bindable var model: LANDiscoveryModel
-    let useHost: (String) -> Void
+    let useHost: (String, UInt32) -> Void
 
     var body: some View {
         Form {
@@ -66,7 +66,7 @@ struct LANBrowserView: View {
                     ForEach(model.visibleResults) { result in
                         Button {
                             model.cancel()
-                            useHost(result.address)
+                            useHost(result.address, result.interfaceIndex)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {

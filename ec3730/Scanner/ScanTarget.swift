@@ -1,5 +1,7 @@
 import Darwin
+import dnssd
 import Foundation
+import Network
 
 struct ScanIPAddress: Equatable, Sendable {
     let bytes: [UInt8]
@@ -95,18 +97,37 @@ struct ScanTarget: Codable, Sendable, Equatable {
     let family: String
     var interfaceIndex: UInt32 = 0
 
-    static func resolve(host: String, family: ScanAddressFamily) async throws -> ScanTarget {
+    /// A scoped numeric endpoint also provides the public NWInterface value needed by NWParameters.
+    func connectionHost() throws -> NWEndpoint.Host {
+        guard interfaceIndex != 0 else { return NWEndpoint.Host(address) }
+        var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
+        guard if_indextoname(interfaceIndex, &name) != nil else { throw ScanInputError.interfaceUnavailable }
+        let literal = address.split(separator: "%").first.map(String.init) ?? address
+        let host = NWEndpoint.Host("\(literal)%\(String(cString: name))")
+        guard host.interface?.index == Int(interfaceIndex) else { throw ScanInputError.interfaceUnavailable }
+        return host
+    }
+
+    static func resolve(host: String, family: ScanAddressFamily, interfaceIndex: UInt32 = 0) async throws -> ScanTarget {
         try Task.checkCancellation()
+        let lookupHost: String
+        // Localhost is provided by the system resolver, not interface-scoped DNS-SD.
+        let isLocalhost = ["localhost", "localhost."].contains(host.lowercased())
+        if interfaceIndex != 0, ScanIPAddress(literal: host) == nil, !isLocalhost {
+            lookupHost = try await ScopedScanAddressLookup(host: host, family: family, interfaceIndex: interfaceIndex).resolve()
+        } else {
+            lookupHost = host
+        }
         let target: ScanTarget = try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                do { try continuation.resume(returning: resolveBlocking(host: host, family: family)) } catch { continuation.resume(throwing: error) }
+                do { try continuation.resume(returning: resolveBlocking(host: lookupHost, family: family, interfaceIndex: interfaceIndex)) } catch { continuation.resume(throwing: error) }
             }
         }
         try Task.checkCancellation()
-        return target
+        return ScanTarget(hostname: host, address: target.address, family: target.family, interfaceIndex: target.interfaceIndex)
     }
 
-    private static func resolveBlocking(host: String, family: ScanAddressFamily) throws -> ScanTarget {
+    private static func resolveBlocking(host: String, family: ScanAddressFamily, interfaceIndex: UInt32) throws -> ScanTarget {
         var hints = addrinfo()
         hints.ai_family = family == .ipv4 ? AF_INET : family == .ipv6 ? AF_INET6 : AF_UNSPEC
         hints.ai_socktype = SOCK_STREAM
@@ -123,10 +144,12 @@ struct ScanTarget: Codable, Sendable, Equatable {
             guard let rawAddress = entry.pointee.ai_addr, let ipAddress = ScanIPAddress(address: rawAddress) else { continue }
             let scope = ipAddress.family == AF_INET6
                 ? rawAddress.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { $0.pointee.sin6_scope_id } : 0
-            let network = networks.first {
+            let matchingNetworks = networks.filter {
                 (scope == 0 || scope == $0.interfaceIndex) && ipAddress.isOnSubnet(address: $0.address, mask: $0.mask)
             }
-            guard ipAddress.isUnicast, ipAddress.isLoopback || network != nil else { throw ScanInputError.noLocalAddress }
+            guard ipAddress.isUnicast, ipAddress.isLoopback || !matchingNetworks.isEmpty else { throw ScanInputError.noLocalAddress }
+            let network = matchingNetworks.first { interfaceIndex == 0 || $0.interfaceIndex == interfaceIndex }
+            if interfaceIndex != 0, network == nil { continue }
             var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             guard getnameinfo(rawAddress, entry.pointee.ai_addrlen, &buffer, socklen_t(buffer.count),
                               nil, 0, NI_NUMERICHOST) == 0 else { continue }
@@ -139,5 +162,84 @@ struct ScanTarget: Codable, Sendable, Equatable {
         }
         // Pin the numeric address so that subsequent connections cannot resolve elsewhere.
         return target
+    }
+}
+
+/// Resolve a discovered hostname on the same interface that advertised it.
+private final class ScopedScanAddressLookup: @unchecked Sendable {
+    private static let queue = DispatchQueue(label: "NetUtils.scanner.addresses")
+    private let host: String
+    private let family: ScanAddressFamily
+    private let interfaceIndex: UInt32
+    private var reference: DNSServiceRef?
+    private var continuation: CheckedContinuation<String, Error>?
+    private var deadline: DispatchWorkItem?
+    private var cancelled = false
+    private var completed = false
+
+    init(host: String, family: ScanAddressFamily, interfaceIndex: UInt32) {
+        self.host = host
+        self.family = family
+        self.interfaceIndex = interfaceIndex
+    }
+
+    func resolve() async throws -> String {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                Self.queue.async {
+                    self.continuation = continuation
+                    if self.cancelled { self.finish(.failure(CancellationError())) } else { self.start() }
+                }
+            }
+        } onCancel: {
+            Self.queue.async {
+                self.cancelled = true
+                if self.continuation != nil { self.finish(.failure(CancellationError())) }
+            }
+        }
+    }
+
+    private func start() {
+        let protocols = DNSServiceProtocol(family == .ipv4 ? kDNSServiceProtocol_IPv4
+            : family == .ipv6 ? kDNSServiceProtocol_IPv6 : kDNSServiceProtocol_IPv4 | kDNSServiceProtocol_IPv6)
+        let status = DNSServiceGetAddrInfo(&reference, 0, interfaceIndex, protocols, host,
+                                           { _, flags, interfaceIndex, error, _, address, _, context in
+                                               guard let context else { return }
+                                               let lookup = Unmanaged<ScopedScanAddressLookup>.fromOpaque(context).takeUnretainedValue()
+                                               if error == kDNSServiceErr_NoSuchRecord, lookup.family == .automatic { return }
+                                               guard error == kDNSServiceErr_NoError else { lookup.fail(error); return }
+                                               // Unicast DNS can return interface 0 for an interface-scoped query.
+                                               guard flags & kDNSServiceFlagsAdd != 0,
+                                                     interfaceIndex == 0 || interfaceIndex == lookup.interfaceIndex,
+                                                     let address else { return }
+                                               var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                                               guard getnameinfo(address, socklen_t(address.pointee.sa_len), &buffer,
+                                                                 socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else { return }
+                                               lookup.finish(.success(String(cString: buffer)))
+                                           }, Unmanaged.passUnretained(self).toOpaque())
+        guard status == kDNSServiceErr_NoError, let reference else { fail(status); return }
+        let queueStatus = DNSServiceSetDispatchQueue(reference, Self.queue)
+        guard queueStatus == kDNSServiceErr_NoError else { fail(queueStatus); return }
+        let deadline = DispatchWorkItem { [weak self] in self?.finish(.failure(URLError(.timedOut))) }
+        self.deadline = deadline
+        Self.queue.asyncAfter(deadline: .now() + 8, execute: deadline)
+    }
+
+    private func fail(_ code: DNSServiceErrorType) {
+        finish(.failure(ScanInputError.resolutionFailed(code == kDNSServiceErr_PolicyDenied
+                ? "Allow Local Network access in Settings."
+                : "The hostname is unavailable on the selected network (\(code)).")))
+    }
+
+    private func finish(_ result: Result<String, Error>) {
+        guard !completed else { return }
+        completed = true
+        deadline?.cancel()
+        deadline = nil
+        if let reference { DNSServiceRefDeallocate(reference) }
+        reference = nil
+        let completion = continuation
+        continuation = nil
+        completion?.resume(with: result)
     }
 }

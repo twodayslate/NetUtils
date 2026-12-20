@@ -50,7 +50,15 @@ final class ScanConnection: @unchecked Sendable {
         started = .now()
         let parameters: NWParameters = transport == .tcp ? .tcp : .udp
         parameters.prohibitedInterfaceTypes = [.cellular]
-        let connection = NWConnection(host: NWEndpoint.Host(target.address),
+        let host: NWEndpoint.Host
+        do {
+            host = try target.connectionHost()
+        } catch {
+            finish(result(.unreachable, detail: error.localizedDescription))
+            return
+        }
+        parameters.requiredInterface = host.interface
+        let connection = NWConnection(host: host,
                                       port: NWEndpoint.Port(rawValue: port)!, using: parameters)
         self.connection = connection
         connection.stateUpdateHandler = { [weak self] state in

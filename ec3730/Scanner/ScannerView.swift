@@ -27,8 +27,8 @@ struct ScannerView: View {
 
             switch mode {
             case .lan:
-                LANBrowserView(model: lan) { host in
-                    scanner.useLANHost(host)
+                LANBrowserView(model: lan) { host, interfaceIndex in
+                    scanner.useLANHost(host, interfaceIndex: interfaceIndex)
                     mode = .ports
                 }
             case .ports:

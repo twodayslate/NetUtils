@@ -6,6 +6,7 @@ struct ResolvedBonjourService: Sendable, Equatable {
     let hostname: String
     let port: UInt16
     let records: [String: String]
+    var interfaceIndex: UInt32 = 0
 }
 
 /// Resolves SRV/TXT records without opening a connection to the advertised service.
@@ -40,7 +41,7 @@ final class BonjourResolver: @unchecked Sendable {
 
     private func start() {
         let status = DNSServiceResolve(&reference, 0, service.interfaceIndex, service.name, service.type,
-                                       service.domain, { _, _, _, error, _, hostname, port, length, record, context in
+                                       service.domain, { _, _, interfaceIndex, error, _, hostname, port, length, record, context in
                                            guard let context else { return }
                                            let resolver = Unmanaged<BonjourResolver>.fromOpaque(context).takeUnretainedValue()
                                            guard error == kDNSServiceErr_NoError, let hostname else {
@@ -49,7 +50,8 @@ final class BonjourResolver: @unchecked Sendable {
                                            }
                                            let data = record.map { Data(bytes: $0, count: Int(length)) } ?? Data()
                                            resolver.finish(.success(ResolvedBonjourService(hostname: String(cString: hostname),
-                                                                                           port: UInt16(bigEndian: port), records: BonjourService.txtRecords(NWTXTRecord(data)))))
+                                                                                           port: UInt16(bigEndian: port), records: BonjourService.txtRecords(NWTXTRecord(data)),
+                                                                                           interfaceIndex: interfaceIndex == 0 ? resolver.service.interfaceIndex : interfaceIndex)))
                                        }, Unmanaged.passUnretained(self).toOpaque())
         guard status == kDNSServiceErr_NoError, let reference else {
             finish(.failure(error(code: status)))
