@@ -21,19 +21,11 @@ struct HostQueryThreadView: View {
             if let selectedIndex {
                 let selected = snapshots[selectedIndex]
                 let latest = snapshots[0]
-                VStack(spacing: 0) {
-                    HostSnapshotNavigator(
-                        date: selected.date, position: snapshots.count - selectedIndex,
-                        count: snapshots.count, isLatest: selectedIndex == 0,
-                        older: selectedIndex + 1 < snapshots.count
-                            ? { selectedID = snapshots[selectedIndex + 1].objectID } : nil,
-                        newer: selectedIndex > 0
-                            ? { selectedID = snapshots[selectedIndex - 1].objectID } : nil,
-                        timeline: { showTimeline = true }
-                    )
-                    HostResult(selected)
-                        .id(selected.objectID)
-                }
+                HostQueryTimeMachine(
+                    snapshots: snapshots, selectedIndex: selectedIndex,
+                    select: { selectedID = snapshots[$0].objectID },
+                    timeline: { showTimeline = true }
+                )
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         if selectedIndex > 0 {
@@ -65,76 +57,6 @@ struct HostQueryThreadView: View {
         }
         .navigationTitle(address.host ?? address.absoluteString)
         .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-private struct HostSnapshotNavigator: View {
-    let date: Date
-    let position: Int
-    let count: Int
-    let isLatest: Bool
-    let older: (() -> Void)?
-    let newer: (() -> Void)?
-    let timeline: () -> Void
-
-    var body: some View {
-        VStack(spacing: 4) {
-            HStack {
-                if isLatest {
-                    Label("Latest lookup", systemImage: "clock")
-                } else {
-                    Label("Saved lookup", systemImage: "clock.arrow.circlepath")
-                }
-                Spacer()
-                Text("\(position) of \(count)")
-                    .monospacedDigit()
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-            HStack(spacing: 12) {
-                Button {
-                    older?()
-                } label: {
-                    Image(systemName: "chevron.left").frame(width: 44, height: 44)
-                }
-                .disabled(older == nil)
-                .accessibilityLabel("Older lookup")
-                .accessibilityIdentifier("olderLookup")
-
-                Button(action: timeline) {
-                    VStack(spacing: 4) {
-                        Text(date, format: .dateTime.month(.abbreviated).day().year())
-                            .font(.headline)
-                        HStack(spacing: 4) {
-                            Text(date, format: .dateTime.hour().minute().second())
-                            Image(systemName: "chevron.down").imageScale(.small)
-                        }
-                        .font(.caption)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Choose saved lookup")
-                .accessibilityValue(Text(
-                    date, format: .dateTime.month().day().year().hour().minute().second()
-                ))
-                .accessibilityIdentifier("lookupTimeline")
-
-                Button {
-                    newer?()
-                } label: {
-                    Image(systemName: "chevron.right").frame(width: 44, height: 44)
-                }
-                .disabled(newer == nil)
-                .accessibilityLabel("Newer lookup")
-                .accessibilityIdentifier("newerLookup")
-            }
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 10)
-        .background(.bar)
     }
 }
 
