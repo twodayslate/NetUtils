@@ -16,9 +16,11 @@ NetUtils is a Network Utility application that can do a whole lot, including:
 
 ## Query history and changes
 
-Open **Host → History** to see one thread per exact URL, sorted by the latest lookup. Each thread shows its latest date, result count, and number of saved lookups. Open a thread to browse a stack of saved results, with older snapshots receding behind the selected result. Drag the timeline to travel through lookups, swipe up/down on the date header, or use **Older** and **Newer**. Tap the date to choose a lookup from the timeline list. **Latest** returns to the newest snapshot. Reduce Motion removes the travel animation, and accessibility text sizes use a flat result window.
+Open **Host → History** to see one thread per exact URL, sorted by the latest lookup. Each thread shows its latest date, result count, and number of saved lookups. Open a thread to view its latest saved result in the regular result view.
 
-Tap **Compare** to compare a historical snapshot with the latest result. From the latest snapshot, Compare defaults to the previous lookup. Choose **Earlier lookup** to change the baseline. Changed fields show their earlier and later values, grouped by service; unchanged services can also be shown. Comparison is unavailable when there is only one saved date.
+Tap **Time Machine** to browse a stack of saved results, with older snapshots receding behind the selected result. Drag the timeline to travel through lookups, swipe up/down on the date header, or use **Older** and **Newer**. Tap the date to choose a lookup from the timeline list. **Latest** returns to the newest snapshot within Time Machine. Tap **Back** to leave Time Machine and return to the regular latest result. Reduce Motion removes the travel animation, and accessibility text sizes use a flat result window.
+
+Tap **Compare** to compare a historical snapshot with the latest result. From the latest result, Compare defaults to the previous lookup. Choose **Earlier lookup** to change the baseline. Changed fields show their earlier and later values, grouped by service; unchanged services can also be shown. Comparison is unavailable when there is only one saved date.
 
 Delete a thread from History to remove all its lookups, or delete individual snapshots from the timeline. Both actions confirm how many lookups will be deleted.
 
