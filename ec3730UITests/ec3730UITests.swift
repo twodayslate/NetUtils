@@ -525,8 +525,8 @@ class EC3730UITests: XCTestCase {
 
     func testVisibilityChangesPreserveOtherTabNavigation() {
         openVC("Settings")
-        openPageSettings("device")
-        togglePage("device")
+        openPageSettings("scanner")
+        togglePage("scanner")
         backToSettings()
         openPageSettings("settings")
         togglePage("settings")
@@ -547,9 +547,9 @@ class EC3730UITests: XCTestCase {
         // tab has a pushed destination. Rebuilding the TabView would lose it.
         for visible in [true, false] {
             openVC("Settings")
-            openPageSettings("device")
-            togglePage("device")
-            XCTAssertEqual(app.switches["show-page-device"].value as? String, visible ? "1" : "0")
+            openPageSettings("scanner")
+            togglePage("scanner")
+            XCTAssertEqual(app.switches["show-page-scanner"].value as? String, visible ? "1" : "0")
             XCTAssertEqual(app.buttons["More"].exists, visible)
             let stateAfterToggle = XCTAttachment(string: app.debugDescription)
             stateAfterToggle.name = "Navigation after overflow changes"
