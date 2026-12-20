@@ -205,6 +205,12 @@
 		F6FDDFCA23048DEF00FBF75E /* UIView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6FDDFC923048DEF00FBF75E /* UIView.swift */; };
 		F6FDDFDC230B2BB900FBF75E /* WhoisDnsResults.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6FDDFDB230B2BB900FBF75E /* WhoisDnsResults.swift */; };
 		F6FDDFDE230C36DC00FBF75E /* SnapshotHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6FDDFDD230C36DC00FBF75E /* SnapshotHelper.swift */; };
+		E16400000000000000000002 /* CloudflareFamilyDNS.swift in Sources */ = {isa = PBXBuildFile; fileRef = E16400000000000000000001 /* CloudflareFamilyDNS.swift */; };
+		E16400000000000000000004 /* CloudflareFamilyDNSRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = E16400000000000000000003 /* CloudflareFamilyDNSRecord.swift */; };
+		E16400000000000000000006 /* CloudflareFamilyDNSSectionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E16400000000000000000005 /* CloudflareFamilyDNSSectionModel.swift */; };
+		E16400000000000000000008 /* CloudflareFamilyDNSSectionModel.json in Resources */ = {isa = PBXBuildFile; fileRef = E16400000000000000000007 /* CloudflareFamilyDNSSectionModel.json */; };
+		E1640000000000000000000A /* CloudflareFamilyDNSTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E16400000000000000000009 /* CloudflareFamilyDNSTests.swift */; };
+		E1640000000000000000000D /* CloudflareFamilyDNSUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1640000000000000000000C /* CloudflareFamilyDNSUITests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -389,6 +395,12 @@
 		F6FDDFC923048DEF00FBF75E /* UIView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIView.swift; sourceTree = "<group>"; };
 		F6FDDFDB230B2BB900FBF75E /* WhoisDnsResults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhoisDnsResults.swift; sourceTree = "<group>"; };
 		F6FDDFDD230C36DC00FBF75E /* SnapshotHelper.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = SnapshotHelper.swift; path = fastlane/SnapshotHelper.swift; sourceTree = SOURCE_ROOT; };
+		E16400000000000000000001 /* CloudflareFamilyDNS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudflareFamilyDNS.swift; sourceTree = "<group>"; };
+		E16400000000000000000003 /* CloudflareFamilyDNSRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudflareFamilyDNSRecord.swift; sourceTree = "<group>"; };
+		E16400000000000000000005 /* CloudflareFamilyDNSSectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudflareFamilyDNSSectionModel.swift; sourceTree = "<group>"; };
+		E16400000000000000000007 /* CloudflareFamilyDNSSectionModel.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = CloudflareFamilyDNSSectionModel.json; sourceTree = "<group>"; };
+		E16400000000000000000009 /* CloudflareFamilyDNSTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudflareFamilyDNSTests.swift; sourceTree = "<group>"; };
+		E1640000000000000000000C /* CloudflareFamilyDNSUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudflareFamilyDNSUITests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -480,6 +492,7 @@
 		AAC727B92843AD2A00482D73 /* DemoData */ = {
 			isa = PBXGroup;
 			children = (
+				E16400000000000000000007 /* CloudflareFamilyDNSSectionModel.json */,
 				AAC727BB2843AD2A00482D73 /* WhoisXmlWhoisSectionModel.json */,
 				AAC727BC2843AD2A00482D73 /* WhoisXmlDnsSectionModel.json */,
 				AAC727BD2843AD2A00482D73 /* GoogleWebRiskSectionModel.json */,
@@ -543,6 +556,7 @@
 		F644A0FB279283220061C98B /* Sections */ = {
 			isa = PBXGroup;
 			children = (
+				E16400000000000000000005 /* CloudflareFamilyDNSSectionModel.swift */,
 				F644A0FC2792832F0061C98B /* LocalDnsModel.swift */,
 				F644A0FE279283640061C98B /* WhoisXmlWhoisSectionModel.swift */,
 				F644A102279284EE0061C98B /* GoogleWebRiskSectionModel.swift */,
@@ -670,6 +684,7 @@
 		F668EB3D23501FAC00EEB379 /* Data Feeds */ = {
 			isa = PBXGroup;
 			children = (
+				E1640000000000000000000B /* Cloudflare */,
 				F66573932AA515300043B0C6 /* URL Parse */,
 				F650F748233CF15800BAA609 /* DataFeed.swift */,
 				F6D0B77F235A6C32009E493B /* CoreData */,
@@ -824,6 +839,7 @@
 				F6C8D8BB212E5AEB00309373 /* ec3730Tests.swift */,
 				9DE6A29B6D364FC7AE810FF7 /* HostQueryComparisonTests.swift */,
 				D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */,
+				E16400000000000000000009 /* CloudflareFamilyDNSTests.swift */,
 				F6C8D8BD212E5AEB00309373 /* Info.plist */,
 			);
 			path = ec3730Tests;
@@ -833,6 +849,7 @@
 			isa = PBXGroup;
 			children = (
 				F6C8D8C6212E5AEB00309373 /* ec3730UITests.swift */,
+				E1640000000000000000000C /* CloudflareFamilyDNSUITests.swift */,
 				F6FDDFDD230C36DC00FBF75E /* SnapshotHelper.swift */,
 				F6C8D8C8212E5AEB00309373 /* Info.plist */,
 			);
@@ -864,6 +881,15 @@
 				F6E53FCA287024A50041A3DA /* InterfaceConnectionBarView.swift */,
 			);
 			path = Interface;
+			sourceTree = "<group>";
+		};
+		E1640000000000000000000B /* Cloudflare */ = {
+			isa = PBXGroup;
+			children = (
+				E16400000000000000000001 /* CloudflareFamilyDNS.swift */,
+				E16400000000000000000003 /* CloudflareFamilyDNSRecord.swift */,
+			);
+			path = Cloudflare;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1046,6 +1072,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E16400000000000000000008 /* CloudflareFamilyDNSSectionModel.json in Resources */,
 				F6C8D8B1212E5AEA00309373 /* LaunchScreen.storyboard in Resources */,
 				AAC727C12843AD2A00482D73 /* WhoisXmlWhoisSectionModel.json in Resources */,
 				AAC727C32843AD2A00482D73 /* GoogleWebRiskSectionModel.json in Resources */,
@@ -1140,6 +1167,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E16400000000000000000002 /* CloudflareFamilyDNS.swift in Sources */,
+				E16400000000000000000004 /* CloudflareFamilyDNSRecord.swift in Sources */,
+				E16400000000000000000006 /* CloudflareFamilyDNSSectionModel.swift in Sources */,
 				F6FDDFC82304803100FBF75E /* UserDefaults.swift in Sources */,
 				2E07167328FEA629009C3844 /* WhoIsXmlContactsSectionModel.swift in Sources */,
 				F6397FED25EEFEAE00914B3F /* TappedText.swift in Sources */,
@@ -1282,6 +1312,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E1640000000000000000000A /* CloudflareFamilyDNSTests.swift in Sources */,
 				F6C8D8BC212E5AEB00309373 /* ec3730Tests.swift in Sources */,
 				610266050AD44411BC0F525D /* HostQueryComparisonTests.swift in Sources */,
 				C7DBF11CB4BF4F4C9F79B84C /* PingStatisticsTests.swift in Sources */,
@@ -1293,6 +1324,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F6C8D8C7212E5AEB00309373 /* ec3730UITests.swift in Sources */,
+				E1640000000000000000000D /* CloudflareFamilyDNSUITests.swift in Sources */,
 				F6FDDFDE230C36DC00FBF75E /* SnapshotHelper.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

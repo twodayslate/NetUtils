@@ -1,0 +1,10 @@
+{
+    "Status": 0,
+    "TC": false,
+    "Answer": [
+        {
+            "type": 1,
+            "data": "0.0.0.0"
+        }
+    ]
+}

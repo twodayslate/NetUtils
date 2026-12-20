@@ -11,6 +11,7 @@ NetUtils is a Network Utility application that can do a whole lot, including:
 - WHOIS information from WhoisXML API
 - DNS information from WhoisXML API
 - Google Web Risk Information
+- Free NSFW host check using Cloudflare 1.1.1.1 for Families (adult content and malware filtering)
 - Ping utility
 - View page source
 
