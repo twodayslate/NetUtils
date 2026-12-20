@@ -63,6 +63,32 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.textFields["scanner-host"].exists)
     }
 
+    func testLANDiscoveryFillsPortScanner() {
+        openVC("Scanner")
+        app.segmentedControls["scanner-mode"].buttons["LAN"].tap()
+        XCTAssertTrue(app.staticTexts["127.0.0.1–127.0.0.2"].waitForExistence(timeout: 5))
+        app.buttons["lan-discover"].tap()
+        XCTAssertTrue(app.staticTexts["Discovery complete"].waitForExistence(timeout: 10))
+        let sort = app.buttons["lan-sort"]
+        for _ in 0 ..< 3 where !sort.exists {
+            app.swipeUp()
+        }
+        sort.tap()
+        app.buttons["Reachability"].tap()
+        let host = app.buttons["lan-host-127.0.0.1"]
+        for _ in 0 ..< 3 where !host.exists {
+            app.swipeUp()
+        }
+        XCTAssertTrue(host.waitForExistence(timeout: 5))
+        attachScreenshot("LAN discovery using local fixtures")
+        host.tap()
+        let target = app.textFields["scanner-host"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertEqual(target.value as? String, "127.0.0.1")
+        XCTAssertFalse(app.staticTexts["Stop scan"].exists)
+        XCTAssertFalse(app.staticTexts["Scan complete"].exists)
+    }
+
     func testScannerInputValidationAndTCPResults() {
         openVC("Scanner")
         let host = app.textFields["scanner-host"]

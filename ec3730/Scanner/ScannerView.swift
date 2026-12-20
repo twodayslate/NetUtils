@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ScannerView: View {
     private enum Mode: String, CaseIterable, Identifiable {
+        case lan = "LAN"
         case ports = "Ports"
         case bonjour = "Bonjour"
         var id: String {
@@ -12,6 +13,7 @@ struct ScannerView: View {
     @State private var mode = Mode.ports
     @State private var scanner = ScannerModel()
     @State private var bonjour = BonjourScanner()
+    @State private var lan = makeLANModel()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -24,6 +26,11 @@ struct ScannerView: View {
             .accessibilityIdentifier("scanner-mode")
 
             switch mode {
+            case .lan:
+                LANBrowserView(model: lan) { host in
+                    scanner.useLANHost(host)
+                    mode = .ports
+                }
             case .ports:
                 PortScannerView(model: scanner)
             case .bonjour:
@@ -37,7 +44,9 @@ struct ScannerView: View {
         .navigationTitle("Scanner")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: mode) { _, mode in
-            if mode == .ports { bonjour.stop() } else { scanner.cancel() }
+            if mode != .ports { scanner.cancel() }
+            if mode != .bonjour { bonjour.stop() }
+            if mode != .lan { lan.cancel() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { stop() }
@@ -48,6 +57,19 @@ struct ScannerView: View {
     private func stop() {
         scanner.cancel()
         bonjour.stop()
+        lan.cancel()
+    }
+
+    private static func makeLANModel() -> LANDiscoveryModel {
+        #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("UI-Testing") {
+                return LANDiscoveryModel(networksProvider: {
+                    [LANNetwork(address: "127.0.0.1", mask: "255.255.255.252", interfaceIndex: 1,
+                                interfaceName: "Local test fixture")].compactMap { $0 }
+                })
+            }
+        #endif
+        return LANDiscoveryModel()
     }
 }
 

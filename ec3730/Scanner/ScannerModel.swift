@@ -96,12 +96,28 @@ final class ScannerModel {
     }
 
     func useBonjourService(_ service: ResolvedBonjourService, transport: ScanTransport) {
-        cancel()
-        host = service.hostname
+        prepareHost(service.hostname)
         preset = .custom
         customPorts = String(service.port)
         protocolSelection = transport == .tcp ? .tcp : .udp
+    }
+
+    func useLANHost(_ host: String) {
+        prepareHost(host)
+        preset = .common
+        protocolSelection = .tcp
+        addressFamily = .ipv4
+    }
+
+    private func prepareHost(_ host: String) {
+        cancel()
+        self.host = host
+        results = []
+        report = nil
+        total = 0
+        status = "Ready to scan"
         error = nil
+        addressFamily = .automatic
     }
 
     private func append(_ batch: [ScanPortResult], generation token: UUID) {

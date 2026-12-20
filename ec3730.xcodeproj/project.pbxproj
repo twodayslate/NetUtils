@@ -13,6 +13,11 @@
 		610266050AD44411BC0F525D /* HostQueryComparisonTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DE6A29B6D364FC7AE810FF7 /* HostQueryComparisonTests.swift */; };
 		D08B747280F64095A072512A /* HostQueryChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABDE8BEAB49240F898B10A74 /* HostQueryChangesView.swift */; };
 		23C0166DD2964B07B9688BBA /* HostQueryComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCF951634A05417C94606A2B /* HostQueryComparison.swift */; };
+		1FAF56302E5F182AE780F075 /* LANDiscoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7D1B13044DA98BC6674B4F4 /* LANDiscoveryTests.swift */; };
+		96F435EC0D0CBF0454E04560 /* LANBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EDE7184FE8011B8C30693F5 /* LANBrowserView.swift */; };
+		4FB8077BFE16BA27D145471C /* LANDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EB54CFB391123FA8C6A41EC /* LANDiscovery.swift */; };
+		EDB555EE69FF097A9D4177B1 /* LANPing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80FA1E90E537EA323C8CD800 /* LANPing.swift */; };
+		17CCFAEA78EA54151B15C8E7 /* LANNetwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 605B9F18F29A058EC5BB98E3 /* LANNetwork.swift */; };
 		A2D6BA1EAB0501BB73D4653A /* ScannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1152C1A8C6F92EC222EC3684 /* ScannerTests.swift */; };
 		0FEF72CDD9F7851D6E65569C /* BonjourBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CBD4A12F8DE14C3765425A4 /* BonjourBrowserView.swift */; };
 		B09415F34ECB7C81F76E6662 /* BonjourResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB4E054A5AF4602535115676 /* BonjourResolver.swift */; };
@@ -252,6 +257,11 @@
 		9DE6A29B6D364FC7AE810FF7 /* HostQueryComparisonTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryComparisonTests.swift; sourceTree = "<group>"; };
 		ABDE8BEAB49240F898B10A74 /* HostQueryChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryChangesView.swift; sourceTree = "<group>"; };
 		BCF951634A05417C94606A2B /* HostQueryComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryComparison.swift; sourceTree = "<group>"; };
+		F7D1B13044DA98BC6674B4F4 /* LANDiscoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LANDiscoveryTests.swift; sourceTree = "<group>"; };
+		2EDE7184FE8011B8C30693F5 /* LANBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LANBrowserView.swift; sourceTree = "<group>"; };
+		6EB54CFB391123FA8C6A41EC /* LANDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LANDiscovery.swift; sourceTree = "<group>"; };
+		80FA1E90E537EA323C8CD800 /* LANPing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LANPing.swift; sourceTree = "<group>"; };
+		605B9F18F29A058EC5BB98E3 /* LANNetwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LANNetwork.swift; sourceTree = "<group>"; };
 		1152C1A8C6F92EC222EC3684 /* ScannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerTests.swift; sourceTree = "<group>"; };
 		4CBD4A12F8DE14C3765425A4 /* BonjourBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BonjourBrowserView.swift; sourceTree = "<group>"; };
 		AB4E054A5AF4602535115676 /* BonjourResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BonjourResolver.swift; sourceTree = "<group>"; };
@@ -509,6 +519,10 @@
 		0F98ADB6D5CDD6D4A887B003 /* Scanner */ = {
 			isa = PBXGroup;
 			children = (
+				605B9F18F29A058EC5BB98E3 /* LANNetwork.swift */,
+				80FA1E90E537EA323C8CD800 /* LANPing.swift */,
+				6EB54CFB391123FA8C6A41EC /* LANDiscovery.swift */,
+				2EDE7184FE8011B8C30693F5 /* LANBrowserView.swift */,
 				4CBD4A12F8DE14C3765425A4 /* BonjourBrowserView.swift */,
 				AB4E054A5AF4602535115676 /* BonjourResolver.swift */,
 				A725FF2DD624AB9CD26AF016 /* BonjourScanner.swift */,
@@ -888,6 +902,7 @@
 		F6C8D8BA212E5AEB00309373 /* ec3730Tests */ = {
 			isa = PBXGroup;
 			children = (
+				F7D1B13044DA98BC6674B4F4 /* LANDiscoveryTests.swift */,
 				1152C1A8C6F92EC222EC3684 /* ScannerTests.swift */,
 				F6C8D8BB212E5AEB00309373 /* ec3730Tests.swift */,
 				9DE6A29B6D364FC7AE810FF7 /* HostQueryComparisonTests.swift */,
@@ -1223,6 +1238,10 @@
 				E16400000000000000000002 /* CloudflareFamilyDNS.swift in Sources */,
 				E16400000000000000000004 /* CloudflareFamilyDNSRecord.swift in Sources */,
 				E16400000000000000000006 /* CloudflareFamilyDNSSectionModel.swift in Sources */,
+				17CCFAEA78EA54151B15C8E7 /* LANNetwork.swift in Sources */,
+				EDB555EE69FF097A9D4177B1 /* LANPing.swift in Sources */,
+				4FB8077BFE16BA27D145471C /* LANDiscovery.swift in Sources */,
+				96F435EC0D0CBF0454E04560 /* LANBrowserView.swift in Sources */,
 				0FEF72CDD9F7851D6E65569C /* BonjourBrowserView.swift in Sources */,
 				B09415F34ECB7C81F76E6662 /* BonjourResolver.swift in Sources */,
 				BC02CFD731DF55BAF4ED4EEF /* BonjourScanner.swift in Sources */,
@@ -1380,6 +1399,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E1640000000000000000000A /* CloudflareFamilyDNSTests.swift in Sources */,
+				1FAF56302E5F182AE780F075 /* LANDiscoveryTests.swift in Sources */,
 				A2D6BA1EAB0501BB73D4653A /* ScannerTests.swift in Sources */,
 				F6C8D8BC212E5AEB00309373 /* ec3730Tests.swift in Sources */,
 				610266050AD44411BC0F525D /* HostQueryComparisonTests.swift in Sources */,
