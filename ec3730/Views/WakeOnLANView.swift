@@ -175,11 +175,13 @@ private struct WakeDeviceEditor: View {
                 }
             }
             Section {
-                LabeledContent("Destination IPv4") {
+                LabeledContent("Destination") {
                     TextField("255.255.255.255", text: $device.address)
                         .focused($focusedField, equals: .address)
                         .accessibilityIdentifier("wol-address")
-                        .keyboardType(.decimalPad)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                 }
                 LabeledContent("UDP Port") {
                     TextField("9", text: $device.port)
@@ -192,8 +194,9 @@ private struct WakeDeviceEditor: View {
             } footer: {
                 Text("""
                 Use 255.255.255.255 for your local network, or enter a subnet broadcast address such as \
-                192.168.1.255. Ports 9 and 7 are common. Use a device’s IPv4 address only if it can receive \
-                unicast packets while asleep.
+                192.168.1.255. You can also enter a hostname or DDNS name that resolves to IPv4. \
+                Ports 9 and 7 are common. Unicast destinations require a device or router that can \
+                deliver packets to the sleeping computer.
                 """)
             }
             Section {
@@ -245,6 +248,10 @@ private struct WakeOnLANHelpSection: View {
             Text("""
             Enable Wake-on-LAN in the computer’s firmware and network adapter settings. Keep it connected \
             to power and your network; wired Ethernet is usually required.
+            """)
+            Text("""
+            On a Mac, enable “Wake for network access” in System Settings and keep it powered on and \
+            plugged in. A shut-down Mac cannot be woken by this packet.
             """)
             Text("""
             Connect this device to the same network using Wi-Fi or Ethernet and allow Local Network access. \

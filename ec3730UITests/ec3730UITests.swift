@@ -393,7 +393,7 @@ class EC3730UITests: XCTestCase {
         saveWakeDevice()
         XCTAssertTrue(app.staticTexts["wol-validation-error"].waitForExistence(timeout: 3))
         replaceWakeField("wol-mac", with: "00:11:22:33:44:55")
-        replaceWakeField("wol-address", with: "127.0.0.1")
+        replaceWakeField("wol-address", with: "localhost")
         saveWakeDevice()
         let edit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'wol-edit-'")).firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: 3))
@@ -433,7 +433,7 @@ class EC3730UITests: XCTestCase {
         openVC("Pages")
         app.buttons["launch-page-wakeOnLAN"].tap()
         XCTAssertTrue(app.staticTexts["Bedroom PC"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["127.0.0.1:7"].exists)
+        XCTAssertTrue(app.staticTexts["localhost:7"].exists)
         let saved = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'wol-edit-'")).firstMatch
         saved.swipeLeft()
         app.buttons["Delete"].firstMatch.tap()

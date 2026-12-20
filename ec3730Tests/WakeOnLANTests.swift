@@ -43,7 +43,7 @@ final class WakeOnLANTests: XCTestCase {
     }
 
     func testDestinationPortAndNameValidation() throws {
-        for address in ["", "hostname.local", "::1", "192.168.1.256", "0.0.0.0", "224.0.0.1"] {
+        for address in ["", "::1", "192.168.1.256", "0.0.0.0", "224.0.0.1"] {
             var device = device()
             device.address = address
             XCTAssertThrowsError(try device.validated(), address)
@@ -101,17 +101,20 @@ final class WakeOnLANTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = WakeOnLANStore(defaults: defaults)
-        try store.save(device)
-        var intent = WakeOnLANIntent()
+        let intent = WakeOnLANIntent()
         intent.device = WakeDeviceEntity(device: device)
         intent.store = store
-        _ = try await intent.perform()
+        for address in ["127.0.0.1", "localhost"] {
+            device.address = address
+            try store.save(device)
+            _ = try await intent.perform()
+            var bytes = [UInt8](repeating: 0, count: 256)
+            let received = recv(descriptor, &bytes, bytes.count, 0)
+            XCTAssertEqual(received, 102, address)
+            XCTAssertEqual(Array(bytes.prefix(6)), [UInt8](repeating: 255, count: 6))
+            XCTAssertEqual(Array(bytes[96 ..< 102]), [0, 17, 34, 51, 68, 85])
+        }
         XCTAssertFalse(store.showMessage, "Shortcuts must not leave a pending in-app alert")
-        var bytes = [UInt8](repeating: 0, count: 256)
-        let received = recv(descriptor, &bytes, bytes.count, 0)
-        XCTAssertEqual(received, 102)
-        XCTAssertEqual(Array(bytes.prefix(6)), [UInt8](repeating: 255, count: 6))
-        XCTAssertEqual(Array(bytes[96 ..< 102]), [0, 17, 34, 51, 68, 85])
     }
 
     @MainActor
@@ -159,7 +162,7 @@ final class WakeOnLANTests: XCTestCase {
         defer { writer.delete(saved) }
         var sent: WakeDevice?
         let reloaded = WakeOnLANStore(defaults: defaults) { sent = $0 }
-        var intent = WakeOnLANIntent()
+        let intent = WakeOnLANIntent()
         intent.device = staleEntity
         intent.store = reloaded
         _ = try await intent.perform()
@@ -175,7 +178,7 @@ final class WakeOnLANTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = WakeOnLANStore(defaults: defaults) { _ in throw WakeOnLANError.network(EACCES) }
         let saved = device()
-        var intent = WakeOnLANIntent()
+        let intent = WakeOnLANIntent()
         intent.device = WakeDeviceEntity(device: saved)
         intent.store = store
         do {
@@ -276,7 +279,7 @@ final class WakeOnLANTests: XCTestCase {
         await fulfillment(of: [started], timeout: 3)
         XCTAssertEqual(store.sendingID, device.id)
         await store.wake(device)
-        var intent = WakeOnLANIntent()
+        let intent = WakeOnLANIntent()
         intent.device = WakeDeviceEntity(device: device)
         intent.store = store
         do {
@@ -313,5 +316,33 @@ final class WakeOnLANTests: XCTestCase {
         var pinned = layout
         pinned.setVisible(true, for: .wakeOnLAN)
         XCTAssertTrue(PageLayout(rawValue: pinned.rawValue).isVisible(.wakeOnLAN))
+    }
+}
+
+final class WakeOnLANDestinationTests: XCTestCase {
+    func testHostnameAndDDNSDestinationValidation() throws {
+        for host in ["localhost", "office-mac.local", "hoge.ddns.org", "WAKE.Example.com."] {
+            var device = WakeDevice(name: "Office PC", macAddress: "00:11:22:33:44:55")
+            device.address = " \(host) "
+            XCTAssertEqual(try device.validated().address, host)
+            XCTAssertEqual(try WakeOnLAN.magicPacket(for: device).count, 102)
+        }
+        for host in ["https://wake.example.com", "wake.example.com:9", "wake..example.com", ".local",
+                     "-wake.example", "wake-.example", "wake pc.local", "wake/pc", "1234", ".",
+                     String(repeating: "a", count: 64) + ".example",
+                     Array(repeating: String(repeating: "a", count: 63), count: 4).joined(separator: ".")] {
+            var device = WakeDevice(name: "Office PC", macAddress: "00:11:22:33:44:55")
+            device.address = host
+            XCTAssertThrowsError(try device.validated(), host)
+        }
+    }
+
+    func testDestinationResolutionPreservesIPv4BroadcastAndResolvesLocalhost() throws {
+        for literal in ["255.255.255.255", "192.168.1.255", "127.0.0.1"] {
+            XCTAssertEqual(try WakeOnLAN.resolveDestination(literal).s_addr, inet_addr(literal))
+        }
+        XCTAssertEqual(try WakeOnLAN.resolveDestination("localhost").s_addr, inet_addr("127.0.0.1"))
+        XCTAssertThrowsError(try WakeOnLAN.resolveDestination("0.0.0.0"))
+        XCTAssertThrowsError(try WakeOnLAN.resolveDestination("224.0.0.1"))
     }
 }

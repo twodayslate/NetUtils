@@ -15,7 +15,7 @@ NetUtils is a Network Utility application that can do a whole lot, including:
 - Ping utility
 - TCP/UDP port scanner and Bonjour service discovery ([capabilities](docs/Scanner.md))
 - View page source
-- Wake-on-LAN with saved devices, configurable IPv4 destination and UDP port, and optional SecureOn
+- Wake-on-LAN with saved devices, IPv4 or hostname destinations, configurable UDP port, and optional SecureOn
 
 ## Query history and changes
 
@@ -52,11 +52,18 @@ UDP delivery; waking hardware still requires a physical-device check on a LAN
 with Wake-on-LAN enabled on the target computer.
 
 Open Pages → Wake-on-LAN to add a device. Use its Ethernet MAC address and the
-default broadcast destination, or specify a subnet broadcast address and UDP
-port. Saved devices can be edited or deleted, and the page can be pinned and
+default broadcast destination, or specify a subnet broadcast address, hostname,
+or DDNS name and UDP port. Hostnames are resolved to IPv4 on each send so DDNS
+changes take effect without editing the saved device. Unicast waking still
+depends on the target network delivering the packet to the sleeping computer.
+Saved devices can be edited or deleted, and the page can be pinned and
 reordered through Settings. A successful send reports transmission, since
 Wake-on-LAN has no acknowledgement. Optional SecureOn passwords are stored in
 the device-only Keychain and transmitted unencrypted by the protocol.
+
+For Macs, enable **Wake for network access** in System Settings and keep the Mac
+powered on and connected to power. A magic packet cannot power up a shut-down
+Mac. See [Edovia's Mac wake setup guide](https://help.edovia.com/en/screens-5/how-to/wake-for-connections-mac).
 
 In Shortcuts, add NetUtils → Wake on LAN and choose a saved device. You can also
 ask Siri to “Wake Office PC with NetUtils.” The action uses the device's latest
@@ -65,6 +72,7 @@ Set up the device and allow Local Network access in NetUtils first. Devices are
 saved locally; reselect a local device when using a synced shortcut on another
 iPhone or iPad.
 Unlock the device when a saved SecureOn password is needed from the Keychain.
+To wake several computers, add a Wake on LAN action for each saved device.
 
 The wake-on-LAN lifecycle UI test also exercises the installed app's Shortcuts
 query and action on iOS 27 when built with

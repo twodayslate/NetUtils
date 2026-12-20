@@ -19,10 +19,7 @@ struct WakeDevice: Codable, Equatable, Identifiable, Sendable {
         }
         device.macAddress = bytes.map { String(format: "%02X", $0) }.joined(separator: ":")
         device.address = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        var destination = in_addr()
-        guard inet_pton(AF_INET, device.address, &destination) == 1,
-              destination.s_addr != 0,
-              (UInt32(bigEndian: destination.s_addr) & 0xF000_0000) != 0xE000_0000 else {
+        guard WakeOnLAN.isValidDestination(device.address) else {
             throw WakeOnLANError.address
         }
         let portText = port.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -46,6 +43,7 @@ enum WakeOnLANError: LocalizedError, CustomLocalizedStringResourceConvertible {
     case incompleteSend
     case deviceNotFound, sendInProgress
     case storedDevices(String)
+    case resolution(String)
 
     var errorDescription: String? {
         String(localized: localizedStringResource)
@@ -58,7 +56,7 @@ enum WakeOnLANError: LocalizedError, CustomLocalizedStringResourceConvertible {
         case .macAddress:
             return "Enter a device MAC address, such as 00:11:22:33:44:55."
         case .address:
-            return "Enter a broadcast or device IPv4 address, such as 192.168.1.255."
+            return "Enter a broadcast IPv4 address, device IPv4 address, or hostname."
         case .port:
             return """
             Enter a UDP port from 1 to 65535. Wake-on-LAN usually uses port 9 or 7.
@@ -90,11 +88,59 @@ enum WakeOnLANError: LocalizedError, CustomLocalizedStringResourceConvertible {
             return """
             Saved wake-on-LAN devices could not be loaded. Open NetUtils to check your devices. \(details)
             """
+        case let .resolution(host):
+            return """
+            Could not resolve \(host) to an IPv4 address. Check the hostname, DNS, and Local Network access.
+            """
         }
     }
 }
 
 enum WakeOnLAN {
+    static func isValidDestination(_ text: String) -> Bool {
+        var address = in_addr()
+        if inet_pton(AF_INET, text, &address) == 1 { return isUsableIPv4(address) }
+        let host = text.hasSuffix(".") ? String(text.dropLast()) : text
+        guard !host.isEmpty, host.utf8.count <= 253,
+              !host.utf8.allSatisfy({ (48 ... 57).contains($0) || $0 == 46 }) else { return false }
+        return host.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { label in
+            !label.isEmpty && label.utf8.count <= 63 && label.first != "-" && label.last != "-" &&
+                label.utf8.allSatisfy {
+                    (48 ... 57).contains($0) || (65 ... 90).contains($0) ||
+                        (97 ... 122).contains($0) || $0 == 45
+                }
+        }
+    }
+
+    private static func isUsableIPv4(_ address: in_addr) -> Bool {
+        address.s_addr != 0 && (UInt32(bigEndian: address.s_addr) & 0xF000_0000) != 0xE000_0000
+    }
+
+    /// Resolve on every send so a saved DDNS name follows its current IPv4 address.
+    static func resolveDestination(_ text: String) throws -> in_addr {
+        guard isValidDestination(text) else { throw WakeOnLANError.address }
+        var address = in_addr()
+        if inet_pton(AF_INET, text, &address) == 1 { return address }
+        var hints = addrinfo()
+        hints.ai_family = AF_INET
+        hints.ai_socktype = SOCK_DGRAM
+        hints.ai_protocol = IPPROTO_UDP
+        var result: UnsafeMutablePointer<addrinfo>?
+        let status = getaddrinfo(text, nil, &hints, &result)
+        guard status == 0, let first = result else { throw WakeOnLANError.resolution(text) }
+        defer { freeaddrinfo(first) }
+        var entry: UnsafeMutablePointer<addrinfo>? = first
+        while let current = entry {
+            entry = current.pointee.ai_next
+            guard current.pointee.ai_family == AF_INET,
+                  current.pointee.ai_addrlen >= MemoryLayout<sockaddr_in>.size,
+                  let pointer = current.pointee.ai_addr else { continue }
+            address = UnsafeRawPointer(pointer).assumingMemoryBound(to: sockaddr_in.self).pointee.sin_addr
+            if isUsableIPv4(address) { return address }
+        }
+        throw WakeOnLANError.resolution(text)
+    }
+
     /// Accept the common colon, hyphen, dotted, and unseparated six-byte formats.
     static func hexBytes(_ text: String) throws -> [UInt8] {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -140,7 +186,7 @@ enum WakeOnLAN {
     }
 
     static func send(to device: WakeDevice) async throws {
-        // BSD socket operations stay off the main actor. UDP has no wake acknowledgement.
+        // DNS and BSD socket operations stay off the main actor. UDP has no wake acknowledgement.
         try await Task.detached(priority: .userInitiated) {
             let device = try device.validated()
             let packet = try magicPacket(for: device)
@@ -161,10 +207,8 @@ enum WakeOnLAN {
             var destination = sockaddr_in()
             destination.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
             destination.sin_family = sa_family_t(AF_INET)
-            guard let port = UInt16(device.port),
-                  inet_pton(AF_INET, device.address, &destination.sin_addr) == 1 else {
-                throw WakeOnLANError.address
-            }
+            destination.sin_addr = try resolveDestination(device.address)
+            guard let port = UInt16(device.port) else { throw WakeOnLANError.port }
             destination.sin_port = port.bigEndian
             let sent = packet.withUnsafeBytes { bytes in
                 withUnsafePointer(to: &destination) { pointer in
