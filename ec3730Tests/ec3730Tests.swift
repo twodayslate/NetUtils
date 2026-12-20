@@ -221,6 +221,33 @@ final class StoreKitModelTests: XCTestCase {
     }
 }
 
+final class BookLayoutRegionsTests: XCTestCase {
+    func testUsesLocalAsymmetricWidthsWithoutAddingMarginsAgain() throws {
+        let regions = try XCTUnwrap(BookLayoutRegions(
+            size: CGSize(width: 760, height: 600),
+            divisionFrames: [CGRect(x: 320, y: -50, width: 60, height: 800)]
+        ))
+        XCTAssertEqual(regions.leadingWidth, 320)
+        XCTAssertEqual(regions.trailingWidth, 380)
+        XCTAssertEqual(regions.gap, 60)
+    }
+
+    func testIgnoresMissingHorizontalAndNonintersectingDivisions() {
+        let size = CGSize(width: 760, height: 600)
+        for frames: [CGRect] in [
+            [],
+            [CGRect(x: 0, y: 280, width: 760, height: 40)],
+            [CGRect(x: -10, y: 0, width: 40, height: 600)],
+            [CGRect(x: 740, y: 0, width: 40, height: 600)],
+            [CGRect(x: 320, y: 700, width: 60, height: 800)],
+            [CGRect(x: 320, y: -800, width: 60, height: 700)],
+            [CGRect(x: 320, y: 0, width: 0, height: 600)],
+        ] {
+            XCTAssertNil(BookLayoutRegions(size: size, divisionFrames: frames))
+        }
+    }
+}
+
 final class PageLayoutTests: XCTestCase {
     func testDefaultTabsShowPagesWithoutOverflow() {
         let layout = PageLayout()

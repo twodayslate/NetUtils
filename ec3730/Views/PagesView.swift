@@ -11,17 +11,24 @@ struct PagesView: View {
     @State private var draggingPage: ScreenId?
 
     var body: some View {
-        let columns = Array(
-            repeating: GridItem(.flexible(), spacing: 12),
-            count: dynamicTypeSize.isAccessibilitySize ? 1 : 2
-        )
-        ScrollView {
-            LazyVGrid(columns: columns, spacing: 12) {
-                ForEach(layout.wrappedValue.tiles, id: \.pageID) { page in
-                    tile(page)
+        GeometryReader { geometry in
+            let regions = BookLayoutRegions(geometry: geometry)
+            let columns = regions.map {
+                // Keep one column on each side of the fold, including at accessibility text sizes.
+                [GridItem(.fixed(max(0, $0.leadingWidth - 32)), spacing: $0.gap + 32),
+                 GridItem(.fixed(max(0, $0.trailingWidth - 32)))]
+            } ?? Array(
+                repeating: GridItem(.flexible(), spacing: 12),
+                count: dynamicTypeSize.isAccessibilitySize ? 1 : 2
+            )
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 12) {
+                    ForEach(layout.wrappedValue.tiles, id: \.pageID) { page in
+                        tile(page)
+                    }
                 }
+                .padding(16)
             }
-            .padding(16)
         }
         .background(Color(UIColor.systemGroupedBackground))
         .navigationTitle("Pages")
@@ -123,6 +130,33 @@ struct PagesView: View {
         .frame(maxWidth: .infinity, minHeight: tileHeight, alignment: .leading)
         .background(Color(UIColor.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
         .contentShape(RoundedRectangle(cornerRadius: 20))
+    }
+}
+
+/// The usable widths on either side of an active vertical division, in local coordinates.
+struct BookLayoutRegions: Equatable {
+    let leadingWidth: CGFloat
+    let trailingWidth: CGFloat
+    let gap: CGFloat
+
+    init?(size: CGSize, divisionFrames: [CGRect]) {
+        guard let division = divisionFrames.first(where: {
+            $0.height > $0.width && $0.width > 0 &&
+                $0.minX > 0 && $0.maxX < size.width &&
+                $0.maxY > 0 && $0.minY < size.height
+        }) else { return nil }
+        leadingWidth = division.minX
+        trailingWidth = size.width - division.maxX
+        // Reserved-region frames already include the system's recommended margins.
+        gap = division.width
+    }
+
+    init?(geometry: GeometryProxy) {
+        if #available(iOS 27.1, *) {
+            self.init(size: geometry.size, divisionFrames: geometry.reservedRegions(kind: .division).map(\.frame))
+        } else {
+            return nil
+        }
     }
 }
 

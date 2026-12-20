@@ -90,6 +90,62 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
     }
 
+    @MainActor
+    func testBookModeKeepsPagesInTheirRegions() throws {
+        try checkBookModePages(accessibilityText: false)
+    }
+
+    @MainActor
+    func testBookModeKeepsAccessibilityPagesInTheirRegions() throws {
+        try checkBookModePages(accessibilityText: true)
+    }
+
+    @MainActor
+    private func checkBookModePages(accessibilityText: Bool) throws {
+        guard let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("Requires iPhone Duo") }
+        let originalAngle = hinge.angle
+        defer {
+            hinge.angle = originalAngle
+            XCUIDevice.shared.orientation = .portrait
+        }
+        hinge.angle = .pi
+        XCUIDevice.shared.orientation = .portrait
+        app.terminate()
+        if accessibilityText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launch()
+        openVC("Pages")
+        let host = app.buttons["launch-page-host"]
+        let connectivity = app.buttons["launch-page-connectivity"]
+        XCTAssertTrue(host.waitForExistence(timeout: 5))
+
+        hinge.angle = .pi * 2 / 3
+        let bookLayout = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let middle = self.app.windows.firstMatch.frame.midX
+            return host.frame.maxX < middle - 10 && connectivity.frame.minX > middle + 10
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [bookLayout], timeout: 5), .completed)
+        XCTAssertTrue(host.isHittable)
+        XCTAssertTrue(connectivity.isHittable)
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = accessibilityText ? "Book mode Pages accessibility text" : "Book mode Pages"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        hinge.angle = .pi
+        let unfoldedLayout = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            if accessibilityText {
+                return host.frame.maxX > self.app.windows.firstMatch.frame.midX &&
+                    connectivity.frame.minY >= host.frame.maxY
+            }
+            return connectivity.frame.minX - host.frame.maxX < 20
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [unfoldedLayout], timeout: 5), .completed)
+        app.buttons["launch-page-host"].tap()
+        XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
+    }
+
     func testPageVisibilityPersists() {
         let tabs = tabButtons
         tabs["Pages"].firstMatch.tap()
