@@ -613,14 +613,11 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(tabButtons["Pages"].exists)
         XCTAssertFalse(tabButtons["Scanner"].exists)
 
-        openVC("Settings")
-        app.buttons["edit-page-order"].tap()
-        let scanner = app.buttons["scanner-settings-link"]
-        for _ in 0 ..< 4 where !scanner.exists {
-            app.swipeUp()
-        }
+        tabButtons["More"].tap()
+        let scanner = app.tables.cells.containing(.staticText, identifier: "Scanner").firstMatch
         XCTAssertTrue(scanner.waitForExistence(timeout: 5))
-        XCTAssertTrue(scanner.label.contains("More"))
+        scanner.tap()
+        XCTAssertTrue(app.navigationBars["Scanner"].waitForExistence(timeout: 5))
         tabButtons["Pages"].tap()
         XCTAssertTrue(app.buttons["launch-page-host"].waitForExistence(timeout: 5))
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
