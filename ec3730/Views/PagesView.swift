@@ -126,26 +126,6 @@ struct PagesView: View {
     }
 }
 
-struct PagesSettingsSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.showingPageSettings) private var showingPageSettings
-
-    var body: some View {
-        NavigationStack {
-            Settings()
-                .navigationDestination(isPresented: showingPageSettings) {
-                    PageSettings()
-                }
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button("Done") { dismiss() }
-                            .accessibilityIdentifier("close-pages-settings")
-                    }
-                }
-        }
-    }
-}
-
 private struct PageTileDropDelegate: DropDelegate {
     let page: ScreenId
     @Binding var layout: PageLayout
@@ -175,7 +155,7 @@ private struct PageTileDropDelegate: DropDelegate {
 #if DEBUG
     struct PagesViewPreview: PreviewProvider {
         static var previews: some View {
-            NavigationView {
+            NavigationStack {
                 PagesView()
             }
             .environment(\.selectedScreen, .constant(.pages))

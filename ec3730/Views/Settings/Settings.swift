@@ -14,6 +14,7 @@ enum BrowserSettings: Int {
 }
 
 struct Settings: View {
+    var showsCloseButton = false
     @AppStorage("theme") var theme: AppTheme = .system
     @AppStorage("open_browser") var browser: BrowserSettings = .inApp
     @State var showEmailAlert = false
@@ -23,12 +24,30 @@ struct Settings: View {
 
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.pageLayout) private var pageLayout
-    @Environment(\.showingPageSettings) private var showingPageSettings
-    @Environment(\.openSettings) private var openSettings
+    @Environment(\.settingsNavigation) private var navigation
+    @Environment(\.dismiss) private var dismiss
 
     @Environment(\.simpleAppIcon) var appIcon
 
     var body: some View {
+        NavigationStack(path: navigation.path) {
+            settingsList
+                .navigationDestination(for: ScreenId.self) { page in
+                    PageSettings(page: page)
+                }
+                .toolbar {
+                    if showsCloseButton {
+                        ToolbarItem(placement: .navigationBarTrailing) {
+                            Button("Done") { dismiss() }
+                                .accessibilityIdentifier("close-pages-settings")
+                        }
+                    }
+                }
+        }
+        .environment(\.editMode, navigation.editMode)
+    }
+
+    private var settingsList: some View {
         List {
             if !pageLayout.wrappedValue.isVisible(.pages) {
                 Section {
@@ -46,22 +65,9 @@ struct Settings: View {
                 })
             }
 
-            Section("Host") {
-                NavigationLink(destination: {
-                    HostModelWrapperView(view: HostSectionOrganizerView())
-                }, label: {
-                    SimpleIconLabel(systemImage: "text.line.first.and.arrowtriangle.forward", text: "Section Order")
-                })
-            }
+            PageSettingsSection()
 
             Section("Appearance") {
-                Button {
-                    showingPageSettings.wrappedValue = true
-                    openSettings()
-                } label: {
-                    SimpleIconLabel(systemImage: "rectangle.bottomthird.inset.filled", text: "Tab Bar")
-                }
-                .accessibilityIdentifier("pages-settings-link")
                 NavigationLink(destination: AppIconChooser(), label: {
                     HStack {
                         SimpleIconLabel(image: appIcon?.image, text: "App Icon", iconScale: 1.0)

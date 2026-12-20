@@ -6,7 +6,8 @@ struct ContentView: View {
     @AppStorage("theme") var theme: Int = 0
     @AppStorage(PageLayout.defaultsKey) private var pageLayout = PageLayout()
     @State private var showingSettings = false
-    @State private var showingPageSettings = false
+    @State private var settingsTabNavigation = SettingsNavigation()
+    @State private var settingsSheetNavigation = SettingsNavigation()
 
     @StateObject var reachability = ReachabilityModel()
     @Environment(\.simpleAppIconModel) var iconModel
@@ -34,15 +35,15 @@ struct ContentView: View {
                 updateTheme(value)
             }
             .sheet(isPresented: $showingSettings, onDismiss: {
-                showingPageSettings = false
+                settingsSheetNavigation = SettingsNavigation()
             }) {
-                PagesSettingsSheet()
+                Settings(showsCloseButton: true)
                     .environment(\.pageLayout, $pageLayout)
-                    .environment(\.showingPageSettings, $showingPageSettings)
+                    .environment(\.settingsNavigation, $settingsSheetNavigation)
             }
             .environment(\.pageLayout, $pageLayout)
             .environment(\.openSettings) { showingSettings = true }
-            .environment(\.showingPageSettings, $showingPageSettings)
+            .environment(\.settingsNavigation, $settingsTabNavigation)
             .environmentObject(HostViewModel.shared)
             .environment(\.selectedScreen, screenSelection)
             .environment(\.simpleAppIconModel, iconModel)
@@ -63,8 +64,14 @@ struct ContentView: View {
     }
 
     private func navigation(for screen: ScreenId) -> some View {
-        NavigationStack {
-            screen
+        Group {
+            if screen == .settings {
+                Settings()
+            } else {
+                NavigationStack {
+                    screen
+                }
+            }
         }
         // Observe the outer More controller without hiding this stack's navigation bar.
         .background(MoreNavigationBarHider())

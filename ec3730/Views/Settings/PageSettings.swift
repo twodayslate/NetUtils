@@ -1,47 +1,82 @@
+import SimpleCommon
 import SwiftUI
 
+struct PageSettingsSection: View {
+    @Environment(\.pageLayout) private var layout
+    @Environment(\.editMode) private var editMode
+
+    var body: some View {
+        let editing = editMode?.wrappedValue.isEditing == true
+        let tabs = layout.wrappedValue.tabs
+        let overflow = tabs.count > 5 ? Array(tabs.dropFirst(4)) : []
+        Section {
+            ForEach(layout.wrappedValue.order, id: \.pageID) { page in
+                NavigationLink(value: page) {
+                    HStack {
+                        SimpleIconLabel(image: page.tabImage, text: page.title)
+                        if editing {
+                            Spacer()
+                            if !layout.wrappedValue.isVisible(page) {
+                                Text("Hidden").foregroundStyle(.secondary)
+                            } else if overflow.contains(page) {
+                                Text("More").foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .accessibilityIdentifier("\(page.pageID)-settings-link")
+            }
+            .onMove(perform: editing ? { offsets, destination in
+                layout.wrappedValue.moveTabs(from: offsets, to: destination)
+            } : nil)
+        } header: {
+            HStack {
+                Text(editing ? "Tab Order" : "Pages")
+                Spacer()
+                EditButton()
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("edit-page-order")
+            }
+        } footer: {
+            if editing {
+                Text("Show up to five tabs to keep More out of the tab bar.")
+            }
+        }
+    }
+}
+
 struct PageSettings: View {
+    let page: ScreenId
     @Environment(\.pageLayout) private var layout
 
     var body: some View {
         List {
             Section {
-                ForEach(layout.wrappedValue.order, id: \.pageID) { page in
-                    Toggle(isOn: Binding(
-                        get: { layout.wrappedValue.isVisible(page) },
-                        set: { layout.wrappedValue.setVisible($0, for: page) }
-                    )) {
-                        Label {
-                            Text(page.title)
-                        } icon: {
-                            page.tabImage
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 24, height: 24)
-                        }
-                    }
-                    .disabled(!layout.wrappedValue.canHide(page))
-                    .accessibilityIdentifier("show-page-\(page.pageID)")
-                }
-                .onMove { offsets, destination in
-                    layout.wrappedValue.moveTabs(from: offsets, to: destination)
-                }
-            } header: {
-                Text("Show in Tab Bar")
+                Toggle("Show in tab bar", isOn: Binding(
+                    get: { layout.wrappedValue.isVisible(page) },
+                    set: { layout.wrappedValue.setVisible($0, for: page) }
+                ))
+                .disabled(!layout.wrappedValue.canHide(page))
+                .accessibilityIdentifier("show-page-\(page.pageID)")
             } footer: {
-                Text("""
-                Show up to five tabs to keep More out of the tab bar. \
-                Pages or Settings must stay visible so you can reach every page. \
-                Use Edit to change the tab order.
-                """)
+                if !layout.wrappedValue.canHide(page) {
+                    Text(page == .pages
+                        ? "Show Settings in the tab bar to hide Pages."
+                        : "Show Pages in the tab bar to hide Settings.")
+                }
+            }
+
+            if page == .host {
+                Section {
+                    NavigationLink(destination: {
+                        HostModelWrapperView(view: HostSectionOrganizerView())
+                    }, label: {
+                        SimpleIconLabel(systemImage: "text.line.first.and.arrowtriangle.forward", text: "Section Order")
+                    })
+                }
             }
         }
-        .navigationTitle("Pages")
+        .navigationTitle(page == .settings ? "Settings Tab" : page.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                EditButton()
-            }
-        }
     }
 }

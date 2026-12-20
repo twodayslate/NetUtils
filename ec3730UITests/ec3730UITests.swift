@@ -89,9 +89,12 @@ class EC3730UITests: XCTestCase {
         tabs["Pages"].firstMatch.tap()
         app.buttons["pages-toolbar-settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
-        app.buttons["pages-settings-link"].tap()
+        attachScreenshot("Settings")
+        openPageSettings("device")
         togglePage("device")
         XCTAssertEqual(app.switches["show-page-device"].value as? String, "0")
+        backToSettings()
+        openPageSettings("viewSource")
         togglePage("viewSource")
         XCTAssertEqual(app.switches["show-page-viewSource"].value as? String, "1")
 
@@ -99,10 +102,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(tabs["View Source"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(tabs["More"].exists)
 
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "Tab visibility"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+        attachScreenshot("View Source settings")
 
         app.terminate()
         app.launchArguments.removeAll { $0 == "UI-Testing" }
@@ -117,11 +117,19 @@ class EC3730UITests: XCTestCase {
         let tabs = tabButtons
         tabs["Pages"].firstMatch.tap()
         app.buttons["pages-toolbar-settings"].tap()
-        app.buttons["pages-settings-link"].tap()
+        openPageSettings("pages")
+        XCTAssertFalse(app.switches["show-page-pages"].isEnabled)
+        backToSettings()
+        openPageSettings("settings")
         togglePage("settings")
         XCTAssertEqual(app.switches["show-page-settings"].value as? String, "1")
-        XCTAssertTrue(app.switches["show-page-pages"].waitForExistence(timeout: 5))
+        backToSettings()
+        openPageSettings("pages")
         togglePage("pages")
+        XCTAssertTrue(app.switches["show-page-pages"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.switches["show-page-pages"].value as? String, "0")
+        backToSettings()
+        app.buttons["close-pages-settings"].tap()
 
         XCTAssertTrue(tabs["Settings"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(tabs["Pages"].exists)
@@ -135,8 +143,63 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
 
         tabs["Settings"].firstMatch.tap()
-        app.buttons["pages-settings-link"].tap()
+        openPageSettings("pages")
         XCTAssertTrue(app.switches["show-page-pages"].waitForExistence(timeout: 5))
+        togglePage("pages")
+        XCTAssertEqual(app.switches["show-page-pages"].value as? String, "1")
+        backToSettings()
+        openPageSettings("host")
+        XCTAssertTrue(app.buttons["Section Order"].exists)
+    }
+
+    func testSettingsPageLinksAndOrderPersist() {
+        tabButtons["Pages"].firstMatch.tap()
+        app.buttons["pages-toolbar-settings"].tap()
+        for page in ["host", "connectivity", "ping", "device", "viewSource", "pages", "settings"] {
+            XCTAssertTrue(app.buttons["\(page)-settings-link"].waitForExistence(timeout: 5))
+        }
+        app.buttons["edit-page-order"].tap()
+        XCTAssertTrue(app.staticTexts["Tab Order"].exists)
+        attachScreenshot("Settings tab order")
+        let host = app.cells.containing(.button, identifier: "host-settings-link").firstMatch
+        let ping = app.cells.containing(.button, identifier: "ping-settings-link").firstMatch
+        XCTAssertTrue(host.exists)
+        XCTAssertTrue(ping.exists)
+        host.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+            .press(forDuration: 0.5, thenDragTo: ping.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.95)))
+        app.buttons["edit-page-order"].tap()
+        XCTAssertLessThan(app.buttons["ping-settings-link"].frame.minY, app.buttons["host-settings-link"].frame.minY)
+        app.buttons["close-pages-settings"].tap()
+        let tabs = tabButtons
+        XCTAssertLessThan(tabs["Ping"].firstMatch.frame.minX, tabs["Host"].firstMatch.frame.minX)
+
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        XCTAssertTrue(tabs["Host"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertLessThan(tabs["Ping"].firstMatch.frame.minX, tabs["Host"].firstMatch.frame.minX)
+        tabs["Pages"].firstMatch.tap()
+        app.buttons["pages-toolbar-settings"].tap()
+        XCTAssertLessThan(app.buttons["ping-settings-link"].frame.minY, app.buttons["host-settings-link"].frame.minY)
+    }
+
+    private func openPageSettings(_ page: String) {
+        let link = app.buttons["\(page)-settings-link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        XCTAssertTrue(app.switches["show-page-\(page)"].waitForExistence(timeout: 5))
+    }
+
+    private func backToSettings() {
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["host-settings-link"].waitForExistence(timeout: 5))
+    }
+
+    private func attachScreenshot(_ name: String) {
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = name
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
     }
 
     private func togglePage(_ page: String) {

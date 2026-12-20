@@ -104,8 +104,13 @@ private struct OpenSettingsKey: EnvironmentKey {
     static let defaultValue: () -> Void = {}
 }
 
-private struct ShowingPageSettingsKey: EnvironmentKey {
-    static let defaultValue = Binding.constant(false)
+struct SettingsNavigation {
+    var path: [ScreenId] = []
+    var editMode: EditMode = .inactive
+}
+
+private struct SettingsNavigationKey: EnvironmentKey {
+    static let defaultValue = Binding.constant(SettingsNavigation())
 }
 
 extension EnvironmentValues {
@@ -119,8 +124,8 @@ extension EnvironmentValues {
         set { self[OpenSettingsKey.self] = newValue }
     }
 
-    var showingPageSettings: Binding<Bool> {
-        get { self[ShowingPageSettingsKey.self] }
-        set { self[ShowingPageSettingsKey.self] = newValue }
+    var settingsNavigation: Binding<SettingsNavigation> {
+        get { self[SettingsNavigationKey.self] }
+        set { self[SettingsNavigationKey.self] = newValue }
     }
 }
