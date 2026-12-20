@@ -99,6 +99,11 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(tabs["View Source"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(tabs["More"].exists)
 
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Tab visibility"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
         app.terminate()
         app.launchArguments.removeAll { $0 == "UI-Testing" }
         app.launch()
@@ -128,6 +133,10 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))
         tabs["Host"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
+
+        tabs["Settings"].firstMatch.tap()
+        app.buttons["pages-settings-link"].tap()
+        XCTAssertTrue(app.switches["show-page-pages"].waitForExistence(timeout: 5))
     }
 
     private func togglePage(_ page: String) {

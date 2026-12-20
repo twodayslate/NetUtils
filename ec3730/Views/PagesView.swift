@@ -128,10 +128,14 @@ struct PagesView: View {
 
 struct PagesSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.showingPageSettings) private var showingPageSettings
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             Settings()
+                .navigationDestination(isPresented: showingPageSettings) {
+                    PageSettings()
+                }
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button("Done") { dismiss() }
@@ -139,7 +143,6 @@ struct PagesSettingsSheet: View {
                     }
                 }
         }
-        .navigationViewStyle(.stack)
     }
 }
 

@@ -24,6 +24,7 @@ struct Settings: View {
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.pageLayout) private var pageLayout
     @Environment(\.showingPageSettings) private var showingPageSettings
+    @Environment(\.openSettings) private var openSettings
 
     @Environment(\.simpleAppIcon) var appIcon
 
@@ -54,7 +55,10 @@ struct Settings: View {
             }
 
             Section("Appearance") {
-                NavigationLink(destination: PageSettings(), isActive: showingPageSettings) {
+                Button {
+                    showingPageSettings.wrappedValue = true
+                    openSettings()
+                } label: {
                     SimpleIconLabel(systemImage: "rectangle.bottomthird.inset.filled", text: "Tab Bar")
                 }
                 .accessibilityIdentifier("pages-settings-link")
