@@ -279,6 +279,41 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(app.navigationBars["Navigation"].exists)
     }
 
+    func testLandscapeOverflowKeepsPagesAccessible() throws {
+        try XCTSkipIf(app.windows.firstMatch.frame.width >= 600, "Exercises native iPhone overflow")
+        openVC("Settings")
+        for page in ["viewSource", "settings"] {
+            openPageSettings(page)
+            togglePage(page)
+            backToSettings()
+        }
+        app.buttons["close-pages-settings"].tap()
+        XCTAssertTrue(tabButtons["Pages"].exists)
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = self.app.windows.firstMatch.frame
+            return frame.width > frame.height
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
+        XCTAssertTrue(tabButtons["More"].waitForExistence(timeout: 5))
+        XCTAssertTrue(tabButtons["Pages"].exists)
+        XCTAssertFalse(tabButtons["Device"].exists)
+
+        openVC("Settings")
+        app.buttons["edit-page-order"].tap()
+        let device = app.buttons["device-settings-link"]
+        XCTAssertTrue(device.waitForExistence(timeout: 5))
+        XCTAssertTrue(device.label.contains("More"))
+        tabButtons["Pages"].tap()
+        XCTAssertTrue(app.buttons["launch-page-host"].waitForExistence(timeout: 5))
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "Landscape iPhone keeps Pages accessible"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testSettingsNavigation() {
         openVC("Settings")
         openPageSettings("host")

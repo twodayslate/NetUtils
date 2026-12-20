@@ -53,7 +53,11 @@ struct ContentView: View {
     }
 
     private var tabLimit: Int {
-        horizontalSizeClass == .compact ? 5 : ScreenId.allPages.count
+        // iPhone keeps its five-tab limit even with a regular size class in landscape.
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            return 5
+        }
+        return horizontalSizeClass == .compact ? 5 : ScreenId.allPages.count
     }
 
     private var tabs: some View {
