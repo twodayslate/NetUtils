@@ -2,17 +2,20 @@ import NetUtils
 import SwiftUI
 
 struct InterfaceListView: View {
-    @StateObject var model = ReachabilityModel()
+    @Bindable var state: InterfacePageState
+    @ObservedObject var model: ReachabilityModel
 
-    @State var upEnabled = true
-    @State var downEnabled = true
+    init(state: InterfacePageState = InterfacePageState()) {
+        self.state = state
+        model = state.model
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 0) {
                     let enabled = model.interfaces.filter(\.isUp)
-                    FSDisclosureGroup(isExpanded: $upEnabled, content: {
+                    FSDisclosureGroup(isExpanded: $state.upEnabled, content: {
                         VStack(spacing: 0) {
                             ForEach(enabled) { interface in
                                 row(for: interface)
@@ -28,7 +31,7 @@ struct InterfaceListView: View {
                     })
 
                     let disabled = model.interfaces.filter { !$0.isUp }
-                    FSDisclosureGroup(isExpanded: $downEnabled, content: {
+                    FSDisclosureGroup(isExpanded: $state.downEnabled, content: {
                         VStack(spacing: 0) {
                             ForEach(disabled) { interface in
                                 row(for: interface)
@@ -67,10 +70,15 @@ struct InterfaceListView: View {
     }
 
     func row(for interface: Interface) -> some View {
-        NavigationLink(destination: {
-            InterfaceView(model: model, interface: interface)
-        }, label: {
+        NavigationLink(value: PageRoute.interface(name: interface.name, address: interface.address, family: interface.family.rawValue), label: {
             CopyCellType.row(title: interface.name, content: interface.address ?? "-", style: .chevron)
         })
     }
+}
+
+@Observable
+final class InterfacePageState {
+    let model = ReachabilityModel()
+    var upEnabled = true
+    var downEnabled = true
 }

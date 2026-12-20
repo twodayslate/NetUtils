@@ -220,3 +220,121 @@ final class StoreKitModelTests: XCTestCase {
         XCTAssertFalse(store.isProcessing)
     }
 }
+
+final class BookLayoutRegionsTests: XCTestCase {
+    func testUsesLocalAsymmetricWidthsWithoutAddingMarginsAgain() throws {
+        let regions = try XCTUnwrap(BookLayoutRegions(
+            size: CGSize(width: 760, height: 600),
+            divisionFrames: [CGRect(x: 320, y: -50, width: 60, height: 800)]
+        ))
+        XCTAssertEqual(regions.leadingWidth, 320)
+        XCTAssertEqual(regions.trailingWidth, 380)
+        XCTAssertEqual(regions.gap, 60)
+    }
+
+    func testIgnoresMissingHorizontalAndNonintersectingDivisions() {
+        let size = CGSize(width: 760, height: 600)
+        for frames: [CGRect] in [
+            [],
+            [CGRect(x: 0, y: 280, width: 760, height: 40)],
+            [CGRect(x: -10, y: 0, width: 40, height: 600)],
+            [CGRect(x: 740, y: 0, width: 40, height: 600)],
+            [CGRect(x: 320, y: 700, width: 60, height: 800)],
+            [CGRect(x: 320, y: -800, width: 60, height: 700)],
+            [CGRect(x: 320, y: 0, width: 0, height: 600)],
+        ] {
+            XCTAssertNil(BookLayoutRegions(size: size, divisionFrames: frames))
+        }
+    }
+}
+
+final class PageLayoutTests: XCTestCase {
+    func testDefaultTabsShowPagesWithoutOverflow() {
+        let layout = PageLayout()
+        XCTAssertEqual(layout.tabs, [.host, .connectivity, .ping, .device, .pages])
+        XCTAssertEqual(layout.hiddenPages, [.viewSource, .settings])
+        XCTAssertEqual(layout.tiles, ScreenId.featurePages)
+    }
+
+    func testLayoutRestoresVisibilityAndIndependentTileOrder() {
+        var layout = PageLayout()
+        layout.setVisible(false, for: .device)
+        layout.setVisible(true, for: .viewSource)
+        layout.moveTabs(from: IndexSet(integer: 2), to: 0)
+        let tabs = layout.tabs
+        layout.moveTile(.viewSource, to: .host)
+
+        let restored = PageLayout(rawValue: layout.rawValue)
+        XCTAssertEqual(restored, layout)
+        XCTAssertEqual(restored.tabs, tabs)
+        XCTAssertEqual(restored.tiles.first, .viewSource)
+        XCTAssertFalse(restored.isVisible(.device))
+        XCTAssertTrue(restored.isVisible(.viewSource))
+    }
+
+    func testRestoringPartialLayoutIgnoresUnknownAndDuplicatePages() {
+        let layout = PageLayout(rawValue: "ping,ping,-pages,-settings,unknown|viewSource,viewSource,unknown")
+        XCTAssertEqual(Set(layout.order), Set(ScreenId.allPages))
+        XCTAssertEqual(layout.order.count, ScreenId.allPages.count)
+        XCTAssertEqual(layout.order.first, .ping)
+        XCTAssertEqual(Set(layout.tiles), Set(ScreenId.featurePages))
+        XCTAssertEqual(layout.tiles.count, ScreenId.featurePages.count)
+        XCTAssertEqual(layout.tiles.first, .viewSource)
+        XCTAssertTrue(layout.isVisible(.pages))
+    }
+
+    func testPagesAndSettingsCannotBothBeHidden() {
+        var layout = PageLayout()
+        layout.setVisible(false, for: .pages)
+        XCTAssertTrue(layout.isVisible(.pages))
+
+        layout.setVisible(true, for: .settings)
+        layout.setVisible(false, for: .pages)
+        layout.setVisible(false, for: .settings)
+        XCTAssertFalse(layout.isVisible(.pages))
+        XCTAssertTrue(layout.isVisible(.settings))
+        XCTAssertEqual(layout.navigationPage, .settings)
+    }
+
+    func testSidebarEditsKeepAReachableLauncher() {
+        var layout = PageLayout()
+        layout.setTabs([.ping, .viewSource])
+        XCTAssertEqual(layout.tabs, [.ping, .viewSource, .pages])
+        layout.setTabs([])
+        XCTAssertEqual(layout.tabs, [.pages])
+    }
+
+    func testOverflowKeepsLauncherInFirstFourTabs() {
+        var layout = PageLayout()
+        layout.setVisible(true, for: .viewSource)
+        XCTAssertEqual(layout.tabs.count, 6)
+        XCTAssertTrue(layout.tabs(limit: 5).prefix(4).contains(.pages))
+
+        layout.setVisible(true, for: .settings)
+        layout.setVisible(false, for: .pages)
+        XCTAssertEqual(layout.tabs.count, 6)
+        XCTAssertTrue(layout.tabs(limit: 5).prefix(4).contains(.settings))
+    }
+
+    func testRegularCapacityPreservesSavedOrderWithoutOverflow() {
+        var layout = PageLayout()
+        layout.setVisible(true, for: .viewSource)
+        layout.setVisible(true, for: .settings)
+        let saved = layout.rawValue
+        XCTAssertEqual(layout.tabs(limit: 8), ScreenId.allPages)
+        XCTAssertEqual(layout.overflowPages(limit: 8), [])
+        XCTAssertEqual(layout.overflowPages(limit: 5), [.viewSource, .device, .settings])
+        XCTAssertTrue(layout.tabs(limit: 5).prefix(4).contains(.pages))
+        XCTAssertEqual(layout.tabs(limit: 8), ScreenId.allPages)
+        XCTAssertEqual(layout.rawValue, saved, "Capacity changes must not rewrite the saved order")
+    }
+
+    func testOverflowBeginsOnlyAfterCapacityIsExceeded() {
+        var layout = PageLayout()
+        XCTAssertTrue(layout.overflowPages(limit: 5).isEmpty)
+        layout.setVisible(true, for: .viewSource)
+        XCTAssertEqual(layout.overflowPages(limit: 5), [.viewSource, .device])
+        XCTAssertTrue(layout.overflowPages(limit: 6).isEmpty)
+        XCTAssertEqual(layout.tabs(limit: 6), layout.tabs)
+    }
+}

@@ -4,14 +4,23 @@ import SwiftUI
 struct ContentView: View {
     @State private var selectedScreen: ScreenId
     @AppStorage("theme") var theme: Int = 0
+    @AppStorage(PageLayout.defaultsKey) private var pageLayout = PageLayout()
+    @State private var showingSettings = false
+    @State private var settingsTabNavigation = SettingsNavigation()
+    @State private var settingsSheetNavigation = SettingsNavigation()
+    @State private var pageSessions = Dictionary(uniqueKeysWithValues: ScreenId.allPages.map { ($0, PageSession()) })
+    @State private var settingsSheetSession = PageSession()
 
     @StateObject var reachability = ReachabilityModel()
     @Environment(\.simpleAppIconModel) var iconModel
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     init() {
         let data = UserDefaults.standard.data(forKey: "lastScreen")
         let screen = data.flatMap { try? JSONDecoder().decode(ScreenId.self, from: $0) }
-        _selectedScreen = State(initialValue: screen ?? .host)
+        let layout = UserDefaults.standard.string(forKey: PageLayout.defaultsKey).map(PageLayout.init(rawValue:)) ?? PageLayout()
+        let restored = screen ?? .host
+        _selectedScreen = State(initialValue: layout.isVisible(restored) ? restored : layout.navigationPage)
     }
 
     var body: some View {
@@ -22,18 +31,41 @@ struct ContentView: View {
             .onChange(of: selectedScreen) { _, value in
                 setScreen(value)
             }
+            .onChange(of: pageLayout) { _, layout in
+                updateNavigation(layout)
+            }
             .onChange(of: theme) { _, value in
                 updateTheme(value)
             }
+            .sheet(isPresented: $showingSettings, onDismiss: {
+                settingsSheetNavigation = SettingsNavigation()
+            }) {
+                Settings(showsCloseButton: true)
+                    .environment(\.pageSession, settingsSheetSession)
+                    .environment(\.pageLayout, $pageLayout)
+                    .environment(\.settingsNavigation, $settingsSheetNavigation)
+            }
+            .environment(\.pageLayout, $pageLayout)
+            .environment(\.pageTabLimit, tabLimit)
+            .environment(\.openSettings) { showingSettings = true }
+            .environment(\.settingsNavigation, $settingsTabNavigation)
             .environmentObject(HostViewModel.shared)
-            .environment(\.selectedScreen, $selectedScreen)
+            .environment(\.selectedScreen, screenSelection)
             .environment(\.simpleAppIconModel, iconModel)
             .environment(\.managedObjectContext, PersistenceController.shared.container.viewContext)
     }
 
+    private var tabLimit: Int {
+        // iPhone keeps its five-tab limit even with a regular size class in landscape.
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            return 5
+        }
+        return horizontalSizeClass == .compact ? 5 : ScreenId.allPages.count
+    }
+
     private var tabs: some View {
         TabView(selection: $selectedScreen) {
-            ForEach(ScreenId.allCases) { screen in
+            ForEach(pageLayout.tabs(limit: tabLimit)) { screen in
                 Tab(value: screen) {
                     navigation(for: screen)
                 } label: {
@@ -42,12 +74,33 @@ struct ContentView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        // iOS 27 can retain stale native item frames when overflow or order changes.
+        // Keep page state above this host so refreshing it preserves ongoing work.
+        .id(nativeTabIdentity)
+    }
+
+    private var nativeTabIdentity: [ScreenId] {
+        if #available(iOS 27, *), UIDevice.current.userInterfaceIdiom == .phone {
+            return pageLayout.tabs(limit: tabLimit)
+        }
+        return []
     }
 
     private func navigation(for screen: ScreenId) -> some View {
-        NavigationStack {
-            screen
+        let session = pageSessions[screen]!
+        return Group {
+            if screen == .settings {
+                Settings()
+            } else {
+                NavigationStack(path: Bindable(session).path) {
+                    screen
+                        .navigationDestination(for: PageRoute.self) { route in
+                            PageRouteDestination(route: route)
+                        }
+                }
+            }
         }
+        .environment(\.pageSession, session)
         // Observe the outer More controller without hiding this stack's navigation bar.
         .background(MoreNavigationBarHider())
         .onAppear {
@@ -60,6 +113,23 @@ struct ContentView: View {
             Text(screen.title)
         } icon: {
             screen.tabImage(isSelected: selectedScreen == screen, connection: reachability.connection)
+        }
+    }
+
+    private var screenSelection: Binding<ScreenId> {
+        Binding(get: { selectedScreen }, set: { screen in
+            if screen == .settings, !pageLayout.isVisible(.settings) {
+                showingSettings = true
+            } else {
+                showingSettings = false
+                selectedScreen = screen
+            }
+        })
+    }
+
+    private func updateNavigation(_ layout: PageLayout) {
+        if !layout.isVisible(selectedScreen) {
+            selectedScreen = layout.navigationPage
         }
     }
 

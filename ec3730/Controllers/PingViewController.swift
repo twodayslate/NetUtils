@@ -221,7 +221,7 @@ struct PingSetList: View {
             List {
                 ForEach(pings) { ping in
                     NavigationLink(
-                        destination: PingSetView(ping: ping),
+                        value: PageRoute.pingResult(ping.objectID),
                         label: {
                             VStack(alignment: .leading) {
                                 HStack(alignment: .center) {
@@ -295,11 +295,13 @@ struct DeferView<Content: View>: View {
 struct PingSwiftUIViewController: View {
     let persistenceController = PersistenceController.shared
 
-    @State var text: String = ""
+    @Bindable var draft: PingPageState
+
+    init(draft: PingPageState = PingPageState()) {
+        self.draft = draft
+    }
 
     @State var isPinging: Bool = false
-
-    @State var entries = [String]()
 
     @AppStorage("ping.indefinitly") var pingIndefinity: Bool = false
     @AppStorage("ping.count") var pingCount: Int = 5
@@ -325,11 +327,11 @@ struct PingSwiftUIViewController: View {
             ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0.0) {
-                        ForEach(0 ..< entries.count, id: \.self) { i in
-                            Text(entries[i]).multilineTextAlignment(.leading).foregroundColor(.green).tag(i).font(Font.system(.footnote, design: .monospaced))
-                        }.onChange(of: entries) {
+                        ForEach(0 ..< draft.entries.count, id: \.self) { i in
+                            Text(draft.entries[i]).multilineTextAlignment(.leading).foregroundColor(.green).tag(i).font(Font.system(.footnote, design: .monospaced))
+                        }.onChange(of: draft.entries) {
                             withAnimation {
-                                reader.scrollTo(entries.count - 1, anchor: .bottom)
+                                reader.scrollTo(draft.entries.count - 1, anchor: .bottom)
                             }
                         }
                     }.padding()
@@ -342,7 +344,7 @@ struct PingSwiftUIViewController: View {
                     dismissKeyboard = UUID()
                 }
             }
-            SourceUrlBarView(text: $text, refresh: nil, go: ping, defaultText: defaultPing, goText: "ping", isQuerying: $isPinging, cancel: cancel)
+            SourceUrlBarView(text: $draft.text, refresh: nil, go: ping, defaultText: defaultPing, goText: "ping", isQuerying: $isPinging, cancel: cancel)
         }
         .navigationBarTitle("Ping", displayMode: .inline)
         .toolbar(content: {
@@ -353,11 +355,12 @@ struct PingSwiftUIViewController: View {
             })
             ToolbarItem(placement: .navigationBarTrailing, content: {
                 NavigationLink(
-                    destination: PingSetList(),
+                    value: PageRoute.pingHistory,
                     label: {
                         Image(systemName: "clock")
                     }
                 )
+                .accessibilityLabel("History")
                 .disabled(pings.isEmpty)
             })
         }).sheet(isPresented: $showSettings, content: {
@@ -387,7 +390,7 @@ struct PingSwiftUIViewController: View {
         print("ping")
         dismissKeyboard = UUID()
         let saveThisSession = pingSave
-        let text = text.isEmpty ? defaultPing : text
+        let text = draft.text.isEmpty ? defaultPing : draft.text
         guard let host = URL(string: text)?.absoluteString else {
             alertMessage = "Unable to create URL. Please try again."
             showAlert.toggle()
@@ -430,57 +433,60 @@ struct PingSwiftUIViewController: View {
 
             var statistics = PingStatistics()
 
-            entries.append("PING " + host)
+            draft.entries.append("PING " + host)
 
             pinger?.observer = { response in
-                print(response)
-                if saveThisSession {
-                    let item = PingItem(context: persistenceController.container.viewContext, response: response)
-                    ps?.pings.insert(item)
-                    do {
-                        try ps?.managedObjectContext?.save()
-                    } catch {
-                        print("error\(error)")
+                // SwiftyPing dispatches synchronously; hop asynchronously before touching UI or Core Data.
+                DispatchQueue.main.async {
+                    print(response)
+                    if saveThisSession {
+                        let item = PingItem(context: persistenceController.container.viewContext, response: response)
+                        ps?.pings.insert(item)
+                        do {
+                            try ps?.managedObjectContext?.save()
+                        } catch {
+                            print("error\(error)")
+                        }
                     }
-                }
 
-                if let error = response.error {
-                    statistics.record(latencyMilliseconds: nil)
-                    entries.append(error.localizedDescription)
-                } else {
-                    let duration = response.duration
-                    let latency = duration * 1000
-                    statistics.record(latencyMilliseconds: latency)
-                    entries.append("\(response.byteCount ?? 0) bytes from \(response.ipAddress ?? "") icmp_seq=\(response.sequenceNumber) time=\(latency) ms")
-                }
-
-                if !pingIndefinity, statistics.transmitted >= pingCount {
-                    pinger?.stopPinging()
-                    isPinging = false
-
-                    entries.append("--- \(host) ping statistics ---")
-
-                    // 5 packets transmitted, 5 packets received, 0.0% packet loss
-                    entries.append("\(statistics.transmitted) packets transmitted, ")
-                    entries.append("\(statistics.received) received, ")
-                    if statistics.transmitted == statistics.received {
-                        entries.append("0.0% packet loss")
-                    } else if statistics.received == 0 {
-                        entries.append("100% packet loss")
+                    if let error = response.error {
+                        statistics.record(latencyMilliseconds: nil)
+                        draft.entries.append(error.localizedDescription)
                     } else {
-                        entries.append(String(format: "%0.1f%% packet loss", statistics.packetLossPercentage))
+                        let duration = response.duration
+                        let latency = duration * 1000
+                        statistics.record(latencyMilliseconds: latency)
+                        draft.entries.append("\(response.byteCount ?? 0) bytes from \(response.ipAddress ?? "") icmp_seq=\(response.sequenceNumber) time=\(latency) ms")
                     }
 
-                    // round-trip min/avg/max/stddev = 14.063/21.031/28.887/4.718 ms
-                    var stats = "round-trip min/avg/max = "
-                    if let minimum = statistics.minimumLatencyMilliseconds,
-                       let average = statistics.averageLatencyMilliseconds,
-                       let maximum = statistics.maximumLatencyMilliseconds {
-                        stats += String(format: "%0.3f/%0.3f/%0.4f ms", minimum, average, maximum)
-                    } else {
-                        stats += "n/a"
+                    if !pingIndefinity, statistics.transmitted >= pingCount {
+                        pinger?.stopPinging()
+                        isPinging = false
+
+                        draft.entries.append("--- \(host) ping statistics ---")
+
+                        // 5 packets transmitted, 5 packets received, 0.0% packet loss
+                        draft.entries.append("\(statistics.transmitted) packets transmitted, ")
+                        draft.entries.append("\(statistics.received) received, ")
+                        if statistics.transmitted == statistics.received {
+                            draft.entries.append("0.0% packet loss")
+                        } else if statistics.received == 0 {
+                            draft.entries.append("100% packet loss")
+                        } else {
+                            draft.entries.append(String(format: "%0.1f%% packet loss", statistics.packetLossPercentage))
+                        }
+
+                        // round-trip min/avg/max/stddev = 14.063/21.031/28.887/4.718 ms
+                        var stats = "round-trip min/avg/max = "
+                        if let minimum = statistics.minimumLatencyMilliseconds,
+                           let average = statistics.averageLatencyMilliseconds,
+                           let maximum = statistics.maximumLatencyMilliseconds {
+                            stats += String(format: "%0.3f/%0.3f/%0.4f ms", minimum, average, maximum)
+                        } else {
+                            stats += "n/a"
+                        }
+                        draft.entries.append("\(stats)\n")
                     }
-                    entries.append("\(stats)\n")
                 }
             }
 
@@ -488,4 +494,10 @@ struct PingSwiftUIViewController: View {
             try? pinger?.startPinging()
         }
     }
+}
+
+@Observable
+final class PingPageState {
+    var text = ""
+    var entries: [String] = []
 }

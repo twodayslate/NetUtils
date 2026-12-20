@@ -16,6 +16,9 @@
 		C7DBF11CB4BF4F4C9F79B84C /* PingStatisticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */; };
 		4D3FB8507661481DB3741E30 /* PingStatistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E03A0E0D194A0E9B0722E0 /* PingStatistics.swift */; };
 		215DA5EC753B416DA83CDDE9 /* Store.storekit in Resources */ = {isa = PBXBuildFile; fileRef = F6A6B5FB2AC17DE2001795A8 /* Store.storekit */; };
+		A6B7C8D90000000000000001 /* PageLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6B7C8D90000000000000002 /* PageLayout.swift */; };
+		A6B7C8D90000000000000003 /* PagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6B7C8D90000000000000004 /* PagesView.swift */; };
+		A6B7C8D90000000000000005 /* PageSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6B7C8D90000000000000006 /* PageSettings.swift */; };
 		2E07167328FEA629009C3844 /* WhoIsXmlContactsSectionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E07167228FEA629009C3844 /* WhoIsXmlContactsSectionModel.swift */; };
 		2E07167528FEB055009C3844 /* WhoIsXmlContactsResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E07167428FEB055009C3844 /* WhoIsXmlContactsResult.swift */; };
 		2E07167F28FEB837009C3844 /* WhoIsXmlContactsSectionModel.json in Resources */ = {isa = PBXBuildFile; fileRef = 2E07167E28FEB837009C3844 /* WhoIsXmlContactsSectionModel.json */; };
@@ -239,6 +242,9 @@
 		BCF951634A05417C94606A2B /* HostQueryComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryComparison.swift; sourceTree = "<group>"; };
 		D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingStatisticsTests.swift; sourceTree = "<group>"; };
 		A9E03A0E0D194A0E9B0722E0 /* PingStatistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingStatistics.swift; sourceTree = "<group>"; };
+		A6B7C8D90000000000000002 /* PageLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageLayout.swift; sourceTree = "<group>"; };
+		A6B7C8D90000000000000004 /* PagesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PagesView.swift; sourceTree = "<group>"; };
+		A6B7C8D90000000000000006 /* PageSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageSettings.swift; sourceTree = "<group>"; };
 		2E07167228FEA629009C3844 /* WhoIsXmlContactsSectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhoIsXmlContactsSectionModel.swift; sourceTree = "<group>"; };
 		2E07167428FEB055009C3844 /* WhoIsXmlContactsResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhoIsXmlContactsResult.swift; sourceTree = "<group>"; };
 		2E07167E28FEB837009C3844 /* WhoIsXmlContactsSectionModel.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = WhoIsXmlContactsSectionModel.json; sourceTree = "<group>"; };
@@ -521,6 +527,7 @@
 			isa = PBXGroup;
 			children = (
 				F6599CC22ABEBE4F000D2B84 /* Settings.swift */,
+				A6B7C8D90000000000000006 /* PageSettings.swift */,
 				F625EAC12ABECDA5006F94F3 /* AppIconSelection.swift */,
 			);
 			path = Settings;
@@ -529,6 +536,7 @@
 		F6397FE325E8936600914B3F /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				A6B7C8D90000000000000004 /* PagesView.swift */,
 				F6659ECA287A298300038ECA /* Source */,
 				F6659EC92870CA9C00038ECA /* Host */,
 				F6E53FC728701D490041A3DA /* Interface */,
@@ -808,6 +816,7 @@
 				F6C8D8A4212E5AE900309373 /* AppDelegate.swift */,
 				F6E53FB7286FB03F0041A3DA /* ContentView.swift */,
 				F6E53FB9286FB09F0041A3DA /* ScreenId.swift */,
+				A6B7C8D90000000000000002 /* PageLayout.swift */,
 				F6A4EB942301C5DD00439562 /* Controllers */,
 				F668EB3D23501FAC00EEB379 /* Data Feeds */,
 				F66643B126F02A4C000F17BC /* Models */,
@@ -1192,6 +1201,9 @@
 				F644A0FD279283300061C98B /* LocalDnsModel.swift in Sources */,
 				F6A6410C2844235D00E00F7F /* HostBarView.swift in Sources */,
 				F6E53FBA286FB09F0041A3DA /* ScreenId.swift in Sources */,
+				A6B7C8D90000000000000001 /* PageLayout.swift in Sources */,
+				A6B7C8D90000000000000003 /* PagesView.swift in Sources */,
+				A6B7C8D90000000000000005 /* PageSettings.swift in Sources */,
 				F6D0B77A235902E3009E493B /* DataFeedPurchaseProtocol.swift in Sources */,
 				F6659F22287A4D9D00038ECA /* SnapPoint.swift in Sources */,
 				F6AF9582295EA35F000F09D2 /* UIImage+Codable.swift in Sources */,

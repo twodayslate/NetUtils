@@ -1,35 +1,18 @@
 import SwiftUI
 
 struct DeviceInfoView: View {
-    @StateObject var model = DeviceInfoModel()
-    @StateObject var fingerprint = FingerPrintModel(
-        URL(staticString: "https://fingerprint.netutils.workers.dev/"),
-        onFinish: { model, webView in
-            Task(priority: .background) {
-                let htmlString = try? await webView.evaluateJavaScript("document.documentElement.innerText.toString()")
-                guard let htmlString = htmlString as? String else {
-                    return
-                }
-                await model.update(fingerprint: htmlString)
-            }
-        }
-    )
-    @StateObject var fingerprintTwo = FingerPrintModel(
-        URL(staticString: "https://fingerprint2.netutils.workers.dev/"),
-        onFinish: { model, webView in
-            Task(priority: .background) {
-                let json = try? await webView.evaluateJavaScript("document.documentElement.innerText.toString()")
-                guard let json = json as? String,
-                      let jsonData = json.data(using: .utf8),
-                      let d = try? JSONSerialization.jsonObject(with: jsonData, options: []) as? [String: Any],
-                      let htmlString = d["hash"] as? String else {
-                    return
-                }
-                await model.update(fingerprint: htmlString)
-            }
-        }
-    )
-    @State private var date = Date.now
+    @Bindable var state: DevicePageState
+    @ObservedObject var model: DeviceInfoModel
+    @ObservedObject var fingerprint: FingerPrintModel
+    @ObservedObject var fingerprintTwo: FingerPrintModel
+
+    init(state: DevicePageState? = nil) {
+        let state = state ?? DevicePageState()
+        self.state = state
+        model = state.model
+        fingerprint = state.fingerprint
+        fingerprintTwo = state.fingerprintTwo
+    }
 
     var body: some View {
         ScrollView {
@@ -38,13 +21,13 @@ struct DeviceInfoView: View {
                     DeviceInfoSectionView(section: section)
                 }
                 Divider()
-                Text("Last Updated \(date.ISO8601Format(.iso8601))")
+                Text("Last Updated \(state.date.ISO8601Format(.iso8601))")
                     .font(.footnote)
                     .foregroundColor(.gray)
                     .frame(alignment: .center)
                     .padding()
             }
-            .id(date)
+            .id(state.date)
         }
         .background(Color(UIColor.systemGroupedBackground))
         .background {
@@ -60,7 +43,7 @@ struct DeviceInfoView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     Task {
-                        date = .now
+                        state.date = .now
                         await model.reload()
                     }
                 } label: {
@@ -83,3 +66,36 @@ struct DeviceInfoView: View {
         }
     }
 #endif
+
+@MainActor @Observable
+final class DevicePageState {
+    let model = DeviceInfoModel()
+    let fingerprint = FingerPrintModel(
+        URL(staticString: "https://fingerprint.netutils.workers.dev/"),
+        onFinish: { model, webView in
+            Task(priority: .background) {
+                let htmlString = try? await webView.evaluateJavaScript("document.documentElement.innerText.toString()")
+                guard let htmlString = htmlString as? String else {
+                    return
+                }
+                await model.update(fingerprint: htmlString)
+            }
+        }
+    )
+    let fingerprintTwo = FingerPrintModel(
+        URL(staticString: "https://fingerprint2.netutils.workers.dev/"),
+        onFinish: { model, webView in
+            Task(priority: .background) {
+                let json = try? await webView.evaluateJavaScript("document.documentElement.innerText.toString()")
+                guard let json = json as? String,
+                      let jsonData = json.data(using: .utf8),
+                      let d = try? JSONSerialization.jsonObject(with: jsonData, options: []) as? [String: Any],
+                      let htmlString = d["hash"] as? String else {
+                    return
+                }
+                await model.update(fingerprint: htmlString)
+            }
+        }
+    )
+    var date = Date.now
+}

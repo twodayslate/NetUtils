@@ -14,6 +14,7 @@ enum BrowserSettings: Int {
 }
 
 struct Settings: View {
+    var showsCloseButton = false
     @AppStorage("theme") var theme: AppTheme = .system
     @AppStorage("open_browser") var browser: BrowserSettings = .inApp
     @State var showEmailAlert = false
@@ -22,29 +23,55 @@ struct Settings: View {
     @State var showFailRatingPrompt = false
 
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.pageLayout) private var pageLayout
+    @Environment(\.settingsNavigation) private var navigation
+    @Environment(\.dismiss) private var dismiss
 
     @Environment(\.simpleAppIcon) var appIcon
 
     var body: some View {
+        NavigationStack(path: navigation.path) {
+            settingsList
+                // Native list teardown must not clear the saved mode during a tab refresh.
+                .environment(\.editMode, .constant(navigation.wrappedValue.editMode))
+                .navigationDestination(for: ScreenId.self) { page in
+                    PageSettings(page: page)
+                }
+                .navigationDestination(for: PageRoute.self) { route in
+                    PageRouteDestination(route: route)
+                }
+                .toolbar {
+                    if showsCloseButton {
+                        ToolbarItem(placement: .navigationBarTrailing) {
+                            Button("Done") { dismiss() }
+                                .accessibilityIdentifier("close-pages-settings")
+                        }
+                    }
+                }
+        }
+        .environment(\.editMode, navigation.editMode)
+    }
+
+    private var settingsList: some View {
         List {
+            if !pageLayout.wrappedValue.isVisible(.pages) {
+                Section {
+                    NavigationLink(value: PageRoute.page(.pages)) {
+                        SimpleIconLabel(systemImage: "square.grid.2x2", text: "Pages")
+                    }
+                    .accessibilityIdentifier("settings-pages-launcher")
+                }
+            }
             Section {
-                NavigationLink(destination: {
-                    UIViewControllerView(DataFeedsTableViewController(style: .grouped))
-                }, label: {
+                NavigationLink(value: PageRoute.dataFeeds, label: {
                     SimpleIconLabel(systemImage: "network", text: "Data Feeds")
                 })
             }
 
-            Section("Host") {
-                NavigationLink(destination: {
-                    HostModelWrapperView(view: HostSectionOrganizerView())
-                }, label: {
-                    SimpleIconLabel(systemImage: "text.line.first.and.arrowtriangle.forward", text: "Section Order")
-                })
-            }
+            PageSettingsSection()
 
             Section("Appearance") {
-                NavigationLink(destination: AppIconChooser(), label: {
+                NavigationLink(value: PageRoute.appIcon, label: {
                     HStack {
                         SimpleIconLabel(image: appIcon?.image, text: "App Icon", iconScale: 1.0)
                     }

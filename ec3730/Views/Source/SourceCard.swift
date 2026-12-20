@@ -21,14 +21,11 @@ extension TreeSitterLanguage: @retroactive Hashable {
 }
 
 struct SourceCardView: View {
-    @State var source: String = ""
-    @State var url = URL(staticString: "https://google.com")
-    @State var isLoading = false
-    @State var urlText = ""
-    @State var textView = TextView()
-    @State var webView = WKWebView()
-    @State var language: TreeSitterLanguage = .javaScript
-    @State var errorParsingUrl = false
+    @Bindable var draft: SourcePageState
+
+    init(draft: SourcePageState? = nil) {
+        self.draft = draft ?? SourcePageState()
+    }
 
     @State var showShareSheet = false
 
@@ -50,7 +47,7 @@ struct SourceCardView: View {
         VStack {
             ZStack(alignment: .bottom) {
                 GeometryReader { reader in
-                    WebWrapperView(webView: $webView, source: $source, url: $url, isLoading: $isLoading)
+                    WebWrapperView(webView: $draft.webView, source: $draft.source, url: $draft.url, isLoading: $draft.isLoading)
                         .padding(.bottom, max(0, reader.size.height * Style.minimumSizeFration - 10)) // 10 is the shadow of the SnapDrawer
                 }
                 GeometryReader { reader in
@@ -63,7 +60,7 @@ struct SourceCardView: View {
                             SnapPointCalculator.Input(state: NetUtilsSnapState.tiny, point: SnapPoint.fraction(0.25)),
                         ],
                         height: reader.size.height,
-                        state: nil,
+                        state: $draft.drawerState,
                         background: { _ in VisualEffectView(effect: UIBlurEffect(style: .systemMaterial)) }) { state in
                             VStack(spacing: 0) {
                                 if state != .tiny {
@@ -71,7 +68,7 @@ struct SourceCardView: View {
                                         ZStack {
                                             HStack {
                                                 Spacer()
-                                                Picker(selection: $language, content: {
+                                                Picker(selection: $draft.language, content: {
                                                     ForEach(availableLanguages, id: \.self.0) { language in
                                                         Text(language.0)
                                                             .id(language.1)
@@ -99,22 +96,22 @@ struct SourceCardView: View {
                                         Divider()
                                     }
                                 }
-                                RunestoneView(text: $source, textView: $textView)
+                                RunestoneView(text: $draft.source, textView: $draft.textView)
                             }
                         }
                     }
                     .id(reader.size.height)
                 }
             }
-            SourceUrlBarView(text: $urlText, refresh: {
-                webView.reload()
+            SourceUrlBarView(text: $draft.urlText, refresh: {
+                draft.webView.reload()
             }, go: query, isQuerying: .constant(false))
         }
         .navigationBarTitle("View Source", displayMode: .inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
-                    webView.reload()
+                    draft.webView.reload()
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
@@ -122,39 +119,41 @@ struct SourceCardView: View {
         }
         .padding(.top, 0.5)
         .background(Color(UIColor.systemGroupedBackground))
-        .onChange(of: url) {
-            urlText = url.absoluteString
+        .onChange(of: draft.url) {
+            draft.urlText = draft.url.absoluteString
         }
         .onAppear {
-            webView.load(URLRequest(url: url))
+            if draft.webView.url == nil {
+                draft.webView.load(URLRequest(url: draft.url))
+            }
         }
-        .onChange(of: source) { _, text in
-            updateTextView(text: text, language: language)
+        .onChange(of: draft.source) { _, text in
+            updateTextView(text: text, language: draft.language)
         }
-        .onChange(of: language) { _, lang in
-            updateTextView(text: source, language: lang)
+        .onChange(of: draft.language) { _, lang in
+            updateTextView(text: draft.source, language: lang)
         }
         .sheet(isPresented: $showShareSheet, content: {
-            ShareSheetView(activityItems: [source])
+            ShareSheetView(activityItems: [draft.source])
         })
-        .alert("Unable to parse URL", isPresented: $errorParsingUrl) {
+        .alert("Unable to parse URL", isPresented: $draft.errorParsingUrl) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("\(urlText)")
+            Text("\(draft.urlText)")
         }
     }
 
     private func query() {
-        let text = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = draft.urlText.trimmingCharacters(in: .whitespacesAndNewlines)
         if var url = URL(string: text) {
             if url.scheme == nil {
                 url = url.with(scheme: "https") ?? url
             }
-            webView.evaluateJavaScript("document.body.remove()") { _, _ in
-                webView.load(URLRequest(url: url))
+            draft.webView.evaluateJavaScript("document.body.remove()") { _, _ in
+                draft.webView.load(URLRequest(url: url))
             }
         } else {
-            errorParsingUrl.toggle()
+            draft.errorParsingUrl.toggle()
         }
     }
 
@@ -162,8 +161,8 @@ struct SourceCardView: View {
         DispatchQueue.global(qos: .userInitiated).async {
             let state = TextViewState(text: text, theme: TomorrowTheme(), language: lang)
             DispatchQueue.main.async {
-                textView.selectedRange = .init(location: 0, length: 0)
-                textView.setState(state)
+                draft.textView.selectedRange = .init(location: 0, length: 0)
+                draft.textView.setState(state)
             }
         }
     }
@@ -185,3 +184,16 @@ struct SourceCardView: View {
         }
     }
 #endif
+
+@MainActor @Observable
+final class SourcePageState {
+    var source = ""
+    var url = URL(staticString: "https://google.com")
+    var isLoading = false
+    var urlText = ""
+    var textView = TextView()
+    var webView = WKWebView()
+    var language: TreeSitterLanguage = .javaScript
+    var errorParsingUrl = false
+    var drawerState: NetUtilsSnapState = .largeState
+}
