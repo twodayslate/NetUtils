@@ -1,4 +1,3 @@
-import NavigationSplitTab
 import StoreKit
 import SwiftUI
 
@@ -8,7 +7,7 @@ struct PurchaseCellView: View {
     @ObservedObject var sectionModel: HostSectionModel
 
     @EnvironmentObject var demoSheet: DemoSheet
-    @EnvironmentObject var navigation: NavigationSplitTabModel<ScreenId>
+    @Environment(\.selectedScreen) private var selectedScreen
 
     @State private var subscriptionPeriod = Product.SubscriptionPeriod.Unit.month
     @State private var isWorking = false
@@ -92,7 +91,7 @@ struct PurchaseCellView: View {
                                 Spacer()
 
                                 Button {
-                                    navigation.selectedScreen = .settings
+                                    selectedScreen.wrappedValue = .settings
                                 } label: {
                                     Label(isOneTimePurchase ? "Full Purchase Information in Settings" : "More Subscription Options in Settings", systemImage: "gear.circle")
                                 }
@@ -149,7 +148,7 @@ struct PurchaseCellView: View {
                 Label("Show example query", systemImage: "doc.text")
             }
             Button {
-                navigation.selectedScreen = .settings
+                selectedScreen.wrappedValue = .settings
             } label: {
                 Label("Go to Settings", systemImage: "gear")
             }
@@ -266,6 +265,6 @@ struct LockedCellView_Previews: PreviewProvider {
             Group {
                 PurchaseCellView(group: .whois, sectionModel: WhoisXmlDnsSectionModel())
             }.preferredColorScheme(.dark)
-        }.environmentObject(NavigationSplitTabModel(root: ScreenId.host, screens: [.host, .settings]))
+        }.environment(\.selectedScreen, .constant(.host))
     }
 }
