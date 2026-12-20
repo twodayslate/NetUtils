@@ -29,6 +29,11 @@ struct HostHistoryList: View {
                                         Text(heading(entry.url)).bold()
                                         Spacer()
                                     }
+                                    Text(entry.url.absoluteString)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .lineLimit(2)
                                     HStack {
                                         Text("\(entry.date.formatted())")
                                         Spacer()

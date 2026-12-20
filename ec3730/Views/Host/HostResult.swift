@@ -34,5 +34,15 @@ struct HostResult: View {
         .background(Color(UIColor.systemGroupedBackground))
         .padding(.top, 0.15)
         .navigationTitle(group.url.host ?? "Unknown Host")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink {
+                    HostQueryChangesView(group: group)
+                } label: {
+                    Label("Changes", systemImage: "arrow.left.arrow.right")
+                }
+                .accessibilityIdentifier("queryChanges")
+            }
+        }
     }
 }

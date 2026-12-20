@@ -82,6 +82,7 @@ struct HostView: View {
                         Image(systemName: "clock")
                     }
                 )
+                .accessibilityLabel("History")
                 .disabled(entries.isEmpty)
             })
         }

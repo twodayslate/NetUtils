@@ -14,6 +14,12 @@ NetUtils is a Network Utility application that can do a whole lot, including:
 - Ping utility
 - View page source
 
+## Query history and changes
+
+Open **Host → History**, select a saved lookup, and tap **Changes** to compare it with the previous lookup for the exact same URL. Choose **Earlier lookup** to compare against another saved date. Changed fields show their earlier and later values, grouped by service; unchanged services can also be shown.
+
+Comparisons use saved results, so they need no new requests. A service recorded in only one lookup may have been skipped or failed in the other lookup. Arrays are shown as complete before-and-after values, including changes in order.
+
 ## Requirements
 
 ### In-app purchases
