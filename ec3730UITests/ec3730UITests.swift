@@ -97,6 +97,37 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
     }
 
+    func testOverflowNavigationHasOneBar() throws {
+        guard app.tabBars.buttons["More"].exists else {
+            throw XCTSkip("This test requires the native More tab.")
+        }
+
+        openVC("Settings")
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.navigationBars.allElementsBoundByIndex.filter(\.isHittable).count, 1)
+
+        app.cells.containing(.staticText, identifier: "Section Order").firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Section Order"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.navigationBars.allElementsBoundByIndex.filter(\.isHittable).count, 1)
+        let backButtons = app.buttons.matching(identifier: "BackButton").allElementsBoundByIndex
+        XCTAssertEqual(backButtons.filter(\.isHittable).count, 1)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Single bar overflow navigation"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        app.navigationBars["Section Order"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+
+        app.tabBars.buttons["More"].tap()
+        let source = app.tables.cells.containing(.staticText, identifier: "View Source").firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        XCTAssertTrue(source.isHittable)
+        XCTAssertTrue(app.navigationBars["More"].staticTexts["More"].isHittable)
+        source.tap()
+        XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.navigationBars.allElementsBoundByIndex.filter(\.isHittable).count, 1)
+    }
+
     func testReopensOverflowTabAfterNestedNavigation() throws {
         guard app.tabBars.buttons["More"].exists else {
             throw XCTSkip("This test requires the native More tab.")

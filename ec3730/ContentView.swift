@@ -48,6 +48,8 @@ struct ContentView: View {
         NavigationStack {
             screen
         }
+        // Observe the outer More controller without hiding this stack's navigation bar.
+        .background(MoreNavigationBarHider())
         .onAppear {
             selectedScreen = screen
         }
@@ -86,6 +88,42 @@ struct ContentView: View {
                     }
                 }
             }
+    }
+}
+
+private struct MoreNavigationBarHider: UIViewControllerRepresentable {
+    func makeUIViewController(context _: Context) -> Controller {
+        Controller()
+    }
+
+    func updateUIViewController(_ controller: Controller, context _: Context) {
+        controller.hideMoreNavigationBar()
+    }
+
+    final class Controller: UIViewController {
+        private weak var moreNavigationController: UINavigationController?
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            hideMoreNavigationBar()
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            moreNavigationController?.setNavigationBarHidden(false, animated: false)
+            moreNavigationController = nil
+        }
+
+        func hideMoreNavigationBar() {
+            guard let tabBarController,
+                  let navigationController,
+                  navigationController === tabBarController.moreNavigationController
+            else {
+                return
+            }
+            moreNavigationController = navigationController
+            navigationController.setNavigationBarHidden(true, animated: false)
+        }
     }
 }
 
