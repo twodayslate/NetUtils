@@ -24,6 +24,12 @@ class EC3730UITests: XCTestCase {
         setupSnapshot(app)
         app.launch()
 
+        let locationPermission = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            .alerts.buttons["Allow While Using App"]
+        if locationPermission.waitForExistence(timeout: 5) {
+            locationPermission.tap()
+        }
+
         // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
     }
 
@@ -49,31 +55,90 @@ class EC3730UITests: XCTestCase {
         snapshot("ViewSource")
     }
 
-    private func openVC(_ key: String) {
-        // First we try the tab bar
-        let scrollViewsQuery = app.scrollViews
-        let elementsQuery = scrollViewsQuery.otherElements
-        let hostButton = elementsQuery.buttons[key]
+    func testNativeTabNavigation() {
+        XCTAssertTrue(app.buttons["Host"].firstMatch.waitForExistence(timeout: 5))
 
-        if hostButton.exists, hostButton.isHittable {
-            hostButton.tap()
+        let sidebarToggle = app.buttons["ToggleSideBar"]
+        if sidebarToggle.exists {
+            sidebarToggle.tap()
+        }
+
+        let screens = [
+            ("Host", "Host Information"),
+            ("Connectivity", "Interfaces"),
+            ("Ping", "Ping"),
+            ("Device", "Device"),
+            ("View Source", "View Source"),
+            ("Settings", "Settings"),
+        ]
+        for (tab, title) in screens {
+            openVC(tab)
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+        }
+        XCTAssertFalse(app.navigationBars["Navigation"].exists)
+    }
+
+    func testSettingsNavigation() {
+        openVC("Settings")
+        app.cells.containing(.staticText, identifier: "Section Order").firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Section Order"].waitForExistence(timeout: 5))
+        app.navigationBars["Section Order"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+    }
+
+    func testRestoresSelectedTab() {
+        openVC("Settings")
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+    }
+
+    private func openVC(_ key: String) {
+        let updateAlert = app.alerts["Update Available!"]
+        if updateAlert.exists {
+            updateAlert.buttons["Okay"].tap()
+        }
+
+        let tab = app.tabBars.buttons[key]
+        if tab.exists {
+            tab.tap()
             return
         }
 
-        // Then we try the more tab
-        app.scrollViews.otherElements.buttons["More"].tap()
+        if !app.tabBars.firstMatch.exists {
+            let sidebarToggle = app.buttons["ToggleSideBar"]
+            if sidebarToggle.exists {
+                sidebarToggle.tap()
+            }
+            let sidebarItem = app.collectionViews.cells[key].firstMatch
+            if sidebarItem.exists {
+                sidebarItem.tap()
+                return
+            }
 
-        let tablesQuery = app.tables
-        let button = tablesQuery.buttons[key]
-        if button.exists, button.isHittable {
+            let button = app.buttons[key].firstMatch
+            for direction in ["Next Page", "Previous Page"] where !button.isHittable {
+                let page = app.buttons[direction].firstMatch
+                if page.exists {
+                    page.tap()
+                }
+            }
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
             button.tap()
             return
         }
 
-        // lastly we try the sidebar
-        let sidebarButton = app.tables.buttons[key]
-        XCTAssert(sidebarButton.exists)
-        sidebarButton.tap()
+        let more = app.tabBars.buttons["More"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+
+        let option = app.staticTexts[key].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        option.tap()
     }
 }
 

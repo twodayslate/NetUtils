@@ -184,7 +184,6 @@
 		F6D0B77E235A6A43009E493B /* NetUtilsCoreData.xcdatamodeld in Sources */ = {isa = PBXBuildFile; fileRef = F6D0B77C235A6A43009E493B /* NetUtilsCoreData.xcdatamodeld */; };
 		F6D0B781235A6C61009E493B /* CloudKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F6D0B780235A6C61009E493B /* CloudKit.framework */; };
 		F6D4BB0A23583E6100FDAFF7 /* GoogleWebRiskRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D4BB0923583E6100FDAFF7 /* GoogleWebRiskRecord.swift */; };
-		F6E53FB6286FB0210041A3DA /* NavigationSplitTab in Frameworks */ = {isa = PBXBuildFile; productRef = F6E53FB5286FB0210041A3DA /* NavigationSplitTab */; };
 		F6E53FB8286FB03F0041A3DA /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6E53FB7286FB03F0041A3DA /* ContentView.swift */; };
 		F6E53FBA286FB09F0041A3DA /* ScreenId.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6E53FB9286FB09F0041A3DA /* ScreenId.swift */; };
 		F6E53FC0287009270041A3DA /* UIViewControllerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6E53FBF287009270041A3DA /* UIViewControllerView.swift */; };
@@ -396,7 +395,6 @@
 				F67ED9FB2411A0C200021F6C /* Reachability in Frameworks */,
 				F6659EFF287A33BA00038ECA /* TreeSitterPerlRunestone in Frameworks */,
 				F6659EF9287A33BA00038ECA /* TreeSitterMarkdownRunestone in Frameworks */,
-				F6E53FB6286FB0210041A3DA /* NavigationSplitTab in Frameworks */,
 				F6659EE1287A33BA00038ECA /* TreeSitterCommentRunestone in Frameworks */,
 				F6659F0F287A33BA00038ECA /* TreeSitterSwiftRunestone in Frameworks */,
 				F6659F0D287A33BA00038ECA /* TreeSitterSvelteRunestone in Frameworks */,
@@ -879,7 +877,6 @@
 				F6F2017225DB6C18008BA024 /* SwiftyPing */,
 				F643036725E6033D00109C92 /* DeviceKit */,
 				F63B922E279C985B007E845F /* Cache */,
-				F6E53FB5286FB0210041A3DA /* NavigationSplitTab */,
 				F6659ED6287A33BA00038ECA /* TreeSitterBashRunestone */,
 				F6659ED8287A33BA00038ECA /* TreeSitterCPPRunestone */,
 				F6659EDA287A33BA00038ECA /* TreeSitterCRunestone */,
@@ -1010,7 +1007,6 @@
 				F6F2017125DB6C18008BA024 /* XCRemoteSwiftPackageReference "SwiftyPing" */,
 				F643036625E6033D00109C92 /* XCRemoteSwiftPackageReference "DeviceKit" */,
 				F63B922D279C985B007E845F /* XCRemoteSwiftPackageReference "Cache" */,
-				F6E53FB4286FB0210041A3DA /* XCRemoteSwiftPackageReference "NavigationSplitTab" */,
 				F6659ED5287A33BA00038ECA /* XCRemoteSwiftPackageReference "treesitterlanguages" */,
 				84A16C1B290A9FC800A7EBF4 /* XCRemoteSwiftPackageReference "Runestone" */,
 				F6599CC42ABEBEA6000D2B84 /* XCRemoteSwiftPackageReference "SimpleCommon" */,
@@ -1698,14 +1694,6 @@
 				kind = branch;
 			};
 		};
-		F6E53FB4286FB0210041A3DA /* XCRemoteSwiftPackageReference "NavigationSplitTab" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/twodayslate/NavigationSplitTab";
-			requirement = {
-				branch = main;
-				kind = branch;
-			};
-		};
 		F6F2017125DB6C18008BA024 /* XCRemoteSwiftPackageReference "SwiftyPing" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/samiyr/SwiftyPing.git";
@@ -1940,11 +1928,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = F69269EF2B3BBCDC002FEC99 /* XCRemoteSwiftPackageReference "gateway-swift" */;
 			productName = SwiftGateway;
-		};
-		F6E53FB5286FB0210041A3DA /* NavigationSplitTab */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = F6E53FB4286FB0210041A3DA /* XCRemoteSwiftPackageReference "NavigationSplitTab" */;
-			productName = NavigationSplitTab;
 		};
 		F6F2017225DB6C18008BA024 /* SwiftyPing */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -1,15 +1,13 @@
-import NavigationSplitTab
 import Reachability
 import SwiftUI
 
-enum ScreenId: ScreenIdentifierProtocol, Codable {
+enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
     case host
     case connectivity
     case ping
-    case viewSource
     case device
+    case viewSource
     case settings
-    case showMore
 
     var body: some View {
         switch self {
@@ -25,65 +23,31 @@ enum ScreenId: ScreenIdentifierProtocol, Codable {
             DeviceInfoView()
         case .settings:
             Settings()
-        case .showMore:
-            ShowMoreView()
         }
     }
 
-    var id: Int {
-        hashValue
+    var id: Self {
+        self
     }
 
-    var tabImage: Image {
+    func tabImage(isSelected: Bool, connection: Reachability.Connection) -> Image {
+        let name: String
         switch self {
         case .host:
-            return Image("Network").renderingMode(.template)
+            name = "Network"
         case .connectivity:
-            let connection = Reachability.shared.connection
-            if connection == .wifi || connection == .cellular {
-                return Image("Connected").renderingMode(.template)
-            } else {
-                return Image("Disconnected").renderingMode(.template)
-            }
+            name = connection == .wifi || connection == .cellular ? "Connected" : "Disconnected"
         case .ping:
-            return Image("Ping").renderingMode(.template)
+            name = "Ping"
         case .viewSource:
-            return Image("Source").renderingMode(.template)
+            name = "Source"
         case .device:
-            return Image("Device").renderingMode(.template)
+            name = "Device"
         case .settings:
-            return Image("Settings").renderingMode(.template)
-        case .showMore:
-            return Image("More").renderingMode(.template)
+            name = "Settings"
         }
-    }
 
-    var selectedTabImage: Image {
-        switch self {
-        case .host:
-            return Image("Network_selected").renderingMode(.template)
-        case .connectivity:
-            let connection = Reachability.shared.connection
-            if connection == .wifi || connection == .cellular {
-                return Image("Connected_selected").renderingMode(.template)
-            } else {
-                return Image("Disconnected_selected").renderingMode(.template)
-            }
-        case .ping:
-            return Image("Ping_selected").renderingMode(.template)
-        case .viewSource:
-            return Image("Source_selected").renderingMode(.template)
-        case .device:
-            return Image("Device_selected").renderingMode(.template)
-        case .settings:
-            return Image("Settings_selected").renderingMode(.template)
-        case .showMore:
-            return Image("More_selected").renderingMode(.template)
-        }
-    }
-
-    var isDisabled: Bool {
-        false
+        return Image(isSelected ? "\(name)_selected" : name).renderingMode(.template)
     }
 
     var title: String {
@@ -100,8 +64,17 @@ enum ScreenId: ScreenIdentifierProtocol, Codable {
             return "Device"
         case .settings:
             return "Settings"
-        case .showMore:
-            return "More"
         }
+    }
+}
+
+private struct SelectedScreenKey: EnvironmentKey {
+    static let defaultValue = Binding.constant(ScreenId.host)
+}
+
+extension EnvironmentValues {
+    var selectedScreen: Binding<ScreenId> {
+        get { self[SelectedScreenKey.self] }
+        set { self[SelectedScreenKey.self] = newValue }
     }
 }

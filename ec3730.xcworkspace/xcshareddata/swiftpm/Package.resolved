@@ -65,15 +65,6 @@
         }
       },
       {
-        "package": "NavigationSplitTab",
-        "repositoryURL": "https://github.com/twodayslate/NavigationSplitTab",
-        "state": {
-          "branch": "main",
-          "revision": "d5803181d4a05015deb6b834706dd83e3046677b",
-          "version": null
-        }
-      },
-      {
         "package": "Reachability",
         "repositoryURL": "https://github.com/ashleymills/Reachability.swift",
         "state": {
