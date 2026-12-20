@@ -4,7 +4,7 @@ import XCTest
 
 final class CloudflareFamilyDNSTests: XCTestCase {
     private let blockedJSON = """
-    {"Status":0,"TC":false,"Answer":[{"type":5,"data":"alias.example."},{"type":1,"data":"0.0.0.0"}]}
+    {"Status":0,"TC":false,"Comment":["EDE(17): Filtered"],"Answer":[{"type":5,"data":"alias.example."},{"type":1,"data":"0.0.0.0"}]}
     """
 
     func testBlockedAddressIsDetectedAfterCNAME() throws {
@@ -17,6 +17,43 @@ final class CloudflareFamilyDNSTests: XCTestCase {
         {"Status":0,"Answer":[{"type":1,"data":"192.0.2.1"}]}
         """)
         XCTAssertEqual(record.filterStatus, .notBlocked)
+    }
+
+    func testZeroAddressWithoutFilteringEvidenceIsInconclusive() throws {
+        let comments = [
+            "", // Includes previously saved records that did not preserve Comment.
+            ",\"Comment\":[]",
+            ",\"Comment\":[\"EDE(3): Stale Answer\"]",
+            ",\"Comment\":[\"EDE(117): Unrecognized code\"]",
+            ",\"Comment\":[\"Not an EDE(17): Filtered message\"]",
+        ]
+        for comment in comments {
+            let response = "{\"Status\":0,\"Answer\":[{\"type\":1,\"data\":\"0.0.0.0\"}]\(comment)}"
+            XCTAssertEqual(try decode(response).filterStatus, .unknown, response)
+        }
+    }
+
+    func testFilteringEvidenceIsDetectedAndPreserved() throws {
+        for comment in ["EDE(15): Blocked", "EDE(16): Censored", "EDE(17): Filtered"] {
+            let response = """
+            {"Status":0,"Comment":["EDE(3): Stale Answer","\(comment)"],"Answer":[{"type":1,"data":"0.0.0.0"}]}
+            """
+            let record = try decode(response)
+            XCTAssertEqual(record.filterStatus, .blocked, comment)
+            let restored = try JSONDecoder().decode(CloudflareFamilyDNSRecord.self, from: JSONEncoder().encode(record))
+            XCTAssertEqual(restored.comments, ["EDE(3): Stale Answer", comment])
+            XCTAssertEqual(restored.filterStatus, .blocked, comment)
+        }
+    }
+
+    func testFailedOrIncompleteFilteredResponsesAreInconclusive() throws {
+        for response in [
+            "{\"Status\":2,\"Comment\":[\"EDE(17): Filtered\"],\"Answer\":[{\"type\":1,\"data\":\"0.0.0.0\"}]}",
+            "{\"Status\":0,\"TC\":true,\"Comment\":[\"EDE(17): Filtered\"],\"Answer\":[{\"type\":1,\"data\":\"0.0.0.0\"}]}",
+            "{\"Status\":0,\"Comment\":[\"EDE(17): Filtered\"]}",
+        ] {
+            XCTAssertEqual(try decode(response).filterStatus, .unknown, response)
+        }
     }
 
     func testUnresolvedAndFailedLookupsAreInconclusive() throws {
@@ -296,6 +333,23 @@ final class CloudflareFamilyDNSTests: XCTestCase {
         XCTAssertEqual(restored.latestQueryDate, group.date)
         let saved = try decode(try XCTUnwrap(restored.dataToCopy))
         XCTAssertEqual(saved.filterStatus, .blocked)
+        XCTAssertEqual(saved.comments, ["EDE(17): Filtered"])
+    }
+
+    @MainActor
+    func testLegacyZeroAddressDisplaysInconclusiveThroughHostHistory() throws {
+        let model = CloudflareFamilyDNSSectionModel()
+        let legacyData = Data("{\"Status\":0,\"Answer\":[{\"type\":1,\"data\":\"0.0.0.0\"}]}".utf8)
+        let container = PersistenceController(inMemory: true).container
+        let result = HostData(context: container.viewContext, service: model.service, data: legacyData)
+        let url = try XCTUnwrap(URL(string: "https://0.0.0.0.nip.io"))
+        let group = HostDataGroup(context: container.viewContext, url: url, data: [result])
+        let restored = try XCTUnwrap(HostSectionModel.configure(with: result, group: group))
+
+        XCTAssertTrue(restored is CloudflareFamilyDNSSectionModel)
+        XCTAssertEqual(restored.latestQueriedUrl, url)
+        XCTAssertEqual(restored.content.first?.json["Status"] as? String, "Unknown (DNS lookup inconclusive)")
+        XCTAssertEqual(try decode(XCTUnwrap(restored.dataToCopy)).filterStatus, .unknown)
     }
 
     @MainActor
@@ -316,7 +370,8 @@ final class CloudflareFamilyDNSTests: XCTestCase {
     }
 
     private func dnsResponse(address: String) -> Data {
-        Data("{\"Status\":0,\"Answer\":[{\"type\":1,\"data\":\"\(address)\"}]}".utf8)
+        let comment = address == "0.0.0.0" ? #","Comment":["EDE(17): Filtered"]"# : ""
+        return Data(#"{"Status":0,"Answer":[{"type":1,"data":"\#(address)"}]\#(comment)}"#.utf8)
     }
 
     @MainActor
@@ -386,7 +441,7 @@ private final class CloudflareDNSURLProtocol: URLProtocol {
         let status = host == "http-error.example" ? 503 : 200
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
         let body = host == "malformed.example" ? "{}" : """
-        {"Status":0,"Answer":[{"type":1,"data":"0.0.0.0"}]}
+        {"Status":0,"Comment":["EDE(17): Filtered"],"Answer":[{"type":1,"data":"0.0.0.0"}]}
         """
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
