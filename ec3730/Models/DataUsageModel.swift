@@ -71,16 +71,16 @@ class SystemDataUsage {
         var dataUsageInfo = DataUsageInfo()
 
         guard getifaddrs(&ifaddr) == 0 else { return dataUsageInfo }
-        while let addr = ifaddr {
+        defer { freeifaddrs(ifaddr) }
+
+        var cursor = ifaddr
+        while let addr = cursor {
+            cursor = addr.pointee.ifa_next
             guard let info = getDataUsageInfo(from: addr) else {
-                ifaddr = addr.pointee.ifa_next
                 continue
             }
             dataUsageInfo.updateInfoByAdding(info)
-            ifaddr = addr.pointee.ifa_next
         }
-
-        freeifaddrs(ifaddr)
 
         return dataUsageInfo
     }

@@ -428,12 +428,7 @@ struct PingSwiftUIViewController: View {
                 pinger?.targetCount = pingCount
             }
 
-            var count = 1
-
-            var latencySum = 0.0
-            var minLatency = Double.greatestFiniteMagnitude
-            var maxLatency = Double.leastNormalMagnitude
-            var errorCount = 0
+            var statistics = PingStatistics()
 
             entries.append("PING " + host)
 
@@ -450,50 +445,43 @@ struct PingSwiftUIViewController: View {
                 }
 
                 if let error = response.error {
-                    errorCount += 1
+                    statistics.record(latencyMilliseconds: nil)
                     entries.append(error.localizedDescription)
                 } else {
                     let duration = response.duration
                     let latency = duration * 1000
-                    latencySum += latency
-                    if latency > maxLatency {
-                        maxLatency = latency
-                    }
-                    if latency < minLatency {
-                        minLatency = latency
-                    }
+                    statistics.record(latencyMilliseconds: latency)
                     entries.append("\(response.byteCount ?? 0) bytes from \(response.ipAddress ?? "") icmp_seq=\(response.sequenceNumber) time=\(latency) ms")
                 }
 
-                if !pingIndefinity, count >= pingCount {
+                if !pingIndefinity, statistics.transmitted >= pingCount {
                     pinger?.stopPinging()
                     isPinging = false
 
                     entries.append("--- \(host) ping statistics ---")
 
                     // 5 packets transmitted, 5 packets received, 0.0% packet loss
-                    entries.append("\(count) packets transmitted, ")
-                    let received = count - errorCount
-                    entries.append("\(count - errorCount) received, ")
-                    if count == received {
+                    entries.append("\(statistics.transmitted) packets transmitted, ")
+                    entries.append("\(statistics.received) received, ")
+                    if statistics.transmitted == statistics.received {
                         entries.append("0.0% packet loss")
-                    } else if received == 0 {
+                    } else if statistics.received == 0 {
                         entries.append("100% packet loss")
                     } else {
-                        entries.append(String(format: "%0.1f%% packet loss", Double(received) / Double(count) * 100.0))
+                        entries.append(String(format: "%0.1f%% packet loss", statistics.packetLossPercentage))
                     }
 
                     // round-trip min/avg/max/stddev = 14.063/21.031/28.887/4.718 ms
-                    var stats = "ronnd-trip min/avg/max = "
-                    if errorCount == count {
-                        stats += "n/a"
+                    var stats = "round-trip min/avg/max = "
+                    if let minimum = statistics.minimumLatencyMilliseconds,
+                       let average = statistics.averageLatencyMilliseconds,
+                       let maximum = statistics.maximumLatencyMilliseconds {
+                        stats += String(format: "%0.3f/%0.3f/%0.4f ms", minimum, average, maximum)
                     } else {
-                        let avg = latencySum / Double(count)
-                        stats += String(format: "%0.3f/%0.3f/%0.4f ms", minLatency, avg, maxLatency)
+                        stats += "n/a"
                     }
                     entries.append("\(stats)\n")
                 }
-                count += 1
             }
 
             isPinging = true

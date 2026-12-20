@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C7DBF11CB4BF4F4C9F79B84C /* PingStatisticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */; };
+		4D3FB8507661481DB3741E30 /* PingStatistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E03A0E0D194A0E9B0722E0 /* PingStatistics.swift */; };
 		215DA5EC753B416DA83CDDE9 /* Store.storekit in Resources */ = {isa = PBXBuildFile; fileRef = F6A6B5FB2AC17DE2001795A8 /* Store.storekit */; };
 		2E07167328FEA629009C3844 /* WhoIsXmlContactsSectionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E07167228FEA629009C3844 /* WhoIsXmlContactsSectionModel.swift */; };
 		2E07167528FEB055009C3844 /* WhoIsXmlContactsResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E07167428FEB055009C3844 /* WhoIsXmlContactsResult.swift */; };
@@ -218,6 +220,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingStatisticsTests.swift; sourceTree = "<group>"; };
+		A9E03A0E0D194A0E9B0722E0 /* PingStatistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingStatistics.swift; sourceTree = "<group>"; };
 		2E07167228FEA629009C3844 /* WhoIsXmlContactsSectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhoIsXmlContactsSectionModel.swift; sourceTree = "<group>"; };
 		2E07167428FEB055009C3844 /* WhoIsXmlContactsResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhoIsXmlContactsResult.swift; sourceTree = "<group>"; };
 		2E07167E28FEB837009C3844 /* WhoIsXmlContactsSectionModel.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = WhoIsXmlContactsSectionModel.json; sourceTree = "<group>"; };
@@ -636,6 +640,7 @@
 			isa = PBXGroup;
 			children = (
 				F66643B226F02A5B000F17BC /* HostViewModel.swift */,
+				A9E03A0E0D194A0E9B0722E0 /* PingStatistics.swift */,
 				F6E53FC1287015530041A3DA /* ReachabilityModel.swift */,
 				F660FDEB28692EB10027C759 /* FingerprintModel.swift */,
 				F660FDD92868EA810027C759 /* Device */,
@@ -802,6 +807,7 @@
 			isa = PBXGroup;
 			children = (
 				F6C8D8BB212E5AEB00309373 /* ec3730Tests.swift */,
+				D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */,
 				F6C8D8BD212E5AEB00309373 /* Info.plist */,
 			);
 			path = ec3730Tests;
@@ -1148,6 +1154,7 @@
 				F661A28023020FCF0023FA50 /* UIAlertController.swift in Sources */,
 				F63B9224279BBA03007E845F /* HostData.swift in Sources */,
 				F66643B326F02A5B000F17BC /* HostViewModel.swift in Sources */,
+				4D3FB8507661481DB3741E30 /* PingStatistics.swift in Sources */,
 				F63102752130C99D00F34E42 /* PingViewController.swift in Sources */,
 				F6C38E8826FABEFB00BD9A71 /* StoreKitModel.swift in Sources */,
 				F6AF9586295F863B000F09D2 /* CopyCellContentView.swift in Sources */,
@@ -1257,6 +1264,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F6C8D8BC212E5AEB00309373 /* ec3730Tests.swift in Sources */,
+				C7DBF11CB4BF4F4C9F79B84C /* PingStatisticsTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
