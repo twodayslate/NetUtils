@@ -13,7 +13,12 @@ struct HostView: View {
 
     @State var dragging: HostViewSection?
 
-    @State var text = ""
+    @Bindable var draft: HostPageState
+
+    init(draft: HostPageState = HostPageState()) {
+        self.draft = draft
+    }
+
     @State var dismissKeyboard = UUID()
     var defaultUrl = "google.com"
 
@@ -51,7 +56,7 @@ struct HostView: View {
             .environmentObject(demoSheetModel)
 
             SourceUrlBarView(
-                text: $text,
+                text: $draft.text,
                 refresh: nil,
                 go: {
                     Task {
@@ -123,7 +128,7 @@ struct HostView: View {
     /// iOS 15 todo: https://www.hackingwithswift.com/quick-start/swiftui/how-to-take-action-when-the-user-submits-a-textfield
     @MainActor
     func query(completion block: (([Error]) -> Void)? = nil) async {
-        var urlString = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var urlString = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if urlString.isEmpty {
             urlString = defaultUrl
@@ -210,4 +215,9 @@ struct ContentView_Previews: PreviewProvider {
             HostView().environment(\.managedObjectContext, PersistenceController.preview.container.viewContext).environmentObject(HostViewModel.shared)
         }
     }
+}
+
+@Observable
+final class HostPageState {
+    var text = ""
 }

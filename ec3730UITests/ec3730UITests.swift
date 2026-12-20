@@ -91,6 +91,89 @@ class EC3730UITests: XCTestCase {
     }
 
     @MainActor
+    func testBookModeReturnsFromSettingsToPagesAfterEnablingOverflow() throws {
+        guard let hinge = XCUIDevice.shared.hinge else { throw XCTSkip("Requires iPhone Duo") }
+        let originalAngle = hinge.angle
+        defer { hinge.angle = originalAngle }
+        hinge.angle = .pi
+        XCUIDevice.shared.orientation = .portrait
+        app.terminate()
+        app.launch()
+        openVC("Pages")
+        app.buttons["pages-toolbar-settings"].tap()
+        for page in ["viewSource", "settings"] {
+            openPageSettings(page)
+            togglePage(page)
+            backToSettings()
+        }
+        app.buttons["close-pages-settings"].tap()
+        hinge.angle = .pi * 2 / 3
+        XCTAssertTrue(app.buttons["launch-page-host"].waitForExistence(timeout: 5))
+        app.buttons["pages-toolbar-settings"].tap()
+        XCTAssertTrue(app.buttons["host-settings-link"].waitForExistence(timeout: 5))
+        let verticalPages = app.buttons.matching(NSPredicate(
+            format: "label == %@ AND identifier BEGINSWITH %@", "Pages", "square.grid.2x2"
+        )).firstMatch
+        let pages = tabButtons["Pages"].exists ? tabButtons["Pages"].firstMatch : verticalPages
+        XCTAssertTrue(pages.exists)
+        let more = app.buttons["More"].firstMatch
+        XCTAssertTrue(more.exists)
+        if abs(pages.frame.midY - more.frame.midY) < 20 {
+            XCTAssertLessThan(pages.frame.midX, more.frame.midX - 30)
+        } else {
+            XCTAssertLessThan(pages.frame.midY, more.frame.midY - 30)
+        }
+        pages.tap()
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "Book mode Pages remains reachable after enabling overflow"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        XCTAssertTrue(app.buttons["launch-page-host"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["launch-page-host"].isHittable)
+
+        hinge.angle = .pi
+        let unfoldedLayout = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.app.buttons["launch-page-connectivity"].frame.minX - self.app.buttons["launch-page-host"].frame.maxX < 20
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [unfoldedLayout], timeout: 5), .completed)
+        app.buttons["pages-toolbar-settings"].tap()
+        XCTAssertTrue(app.buttons["edit-page-order"].waitForExistence(timeout: 5))
+        app.buttons["edit-page-order"].tap()
+        let host = app.cells.containing(.button, identifier: "host-settings-link").firstMatch
+        let ping = app.cells.containing(.button, identifier: "ping-settings-link").firstMatch
+        host.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -24, dy: 0))
+            .press(forDuration: 0.5, thenDragTo: ping.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.95)).withOffset(CGVector(dx: -24, dy: 0)))
+        let orderButton = app.buttons["edit-page-order"]
+        XCTAssertEqual(orderButton.label, "Done")
+        orderButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let finishedEditing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Edit"), object: orderButton)
+        XCTAssertEqual(XCTWaiter.wait(for: [finishedEditing], timeout: 5), .completed)
+        XCTAssertLessThan(app.buttons["connectivity-settings-link"].frame.minY, app.buttons["host-settings-link"].frame.minY)
+        pages.tap()
+        XCTAssertTrue(app.buttons["launch-page-host"].waitForExistence(timeout: 5))
+        hinge.angle = .pi * 2 / 3
+        let bookLayout = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let middle = self.app.windows.firstMatch.frame.midX
+            return self.app.buttons["launch-page-host"].frame.maxX < middle - 10 &&
+                self.app.buttons["launch-page-connectivity"].frame.minX > middle + 10
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [bookLayout], timeout: 5), .completed)
+
+        app.buttons["pages-toolbar-settings"].tap()
+        openPageSettings("settings")
+        togglePage("settings")
+        XCTAssertTrue(app.buttons["launch-page-host"].waitForExistence(timeout: 5))
+        app.buttons["pages-toolbar-settings"].tap()
+        openPageSettings("viewSource")
+        togglePage("viewSource")
+        backToSettings()
+        app.buttons["close-pages-settings"].tap()
+        XCTAssertFalse(more.exists)
+        pages.tap()
+        XCTAssertTrue(app.buttons["launch-page-host"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testBookModeKeepsPagesInTheirRegions() throws {
         try checkBookModePages(accessibilityText: false)
     }
@@ -293,6 +376,54 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.buttons["launch-page-host"].waitForExistence(timeout: 5))
     }
 
+    func testVisibilityChangesPreserveOtherTabNavigation() {
+        openVC("Settings")
+        openPageSettings("device")
+        togglePage("device")
+        backToSettings()
+        openPageSettings("settings")
+        togglePage("settings")
+        backToSettings()
+        app.buttons["close-pages-settings"].tap()
+
+        openVC("Host")
+        let draft = app.textFields["google.com"]
+        draft.tap()
+        // An invalid URL exercises local input without starting a network lookup.
+        draft.typeText("http://[\n")
+
+        openVC("Pages")
+        app.buttons["launch-page-viewSource"].tap()
+        XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))
+
+        // Cross the five-tab overflow boundary in both directions while another
+        // tab has a pushed destination. Rebuilding the TabView would lose it.
+        for visible in [true, false] {
+            openVC("Settings")
+            openPageSettings("device")
+            togglePage("device")
+            XCTAssertEqual(app.switches["show-page-device"].value as? String, visible ? "1" : "0")
+            XCTAssertEqual(app.buttons["More"].exists, visible)
+            let stateAfterToggle = XCTAttachment(string: app.debugDescription)
+            stateAfterToggle.name = "Navigation after overflow changes"
+            stateAfterToggle.lifetime = .keepAlways
+            add(stateAfterToggle)
+            let screenAfterToggle = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenAfterToggle.name = "Navigation after overflow changes"
+            screenAfterToggle.lifetime = .keepAlways
+            add(screenAfterToggle)
+            backToSettings()
+            openVC("Host")
+            XCTAssertEqual(draft.value as? String, "http://[")
+            openVC("Pages")
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = "Pages destination after changing overflow"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))
+        }
+    }
+
     func testRegularNavigationPreservesOrderWithoutMore() throws {
         try XCTSkipIf(app.windows.firstMatch.frame.width < 600, "Exercises regular-width navigation")
         openVC("Pages")
@@ -375,6 +506,9 @@ class EC3730UITests: XCTestCase {
         openPageSettings("host")
         app.buttons["Section Order"].tap()
         XCTAssertTrue(app.navigationBars["Section Order"].waitForExistence(timeout: 5))
+        app.navigationBars["Section Order"].buttons["Edit"].tap()
+        XCTAssertTrue(app.navigationBars["Section Order"].buttons["Done"].waitForExistence(timeout: 5))
+        app.navigationBars["Section Order"].buttons["Done"].tap()
         app.navigationBars["Section Order"].buttons.firstMatch.tap()
         XCTAssertTrue(app.switches["show-page-host"].waitForExistence(timeout: 5))
         backToSettings()
@@ -449,13 +583,14 @@ extension EC3730UITests {
     private func openPageSettings(_ page: String) {
         let link = app.buttons["\(page)-settings-link"]
         XCTAssertTrue(link.waitForExistence(timeout: 5))
-        link.tap()
+        link.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
         XCTAssertTrue(app.switches["show-page-\(page)"].waitForExistence(timeout: 5))
     }
 
     private func backToSettings() {
         let titles = ["Host", "Connectivity", "Ping", "Device", "View Source", "Pages", "Settings Tab"]
         let back = titles.map { app.navigationBars[$0].buttons.firstMatch }.first { $0.exists && $0.isHittable }
+            ?? app.buttons.matching(identifier: "BackButton").allElementsBoundByIndex.first { $0.isHittable }
         XCTAssertNotNil(back)
         back?.tap()
         XCTAssertTrue(app.buttons["host-settings-link"].waitForExistence(timeout: 5))
@@ -471,7 +606,24 @@ extension EC3730UITests {
     private func togglePage(_ page: String) {
         let toggle = app.switches["show-page-\(page)"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let expectedValue = toggle.value as? String == "1" ? "0" : "1"
+        let control = toggle.switches.firstMatch
+        if control.exists {
+            control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -30, dy: 0)).tap()
+        }
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expectedValue), object: toggle)
+        let result = XCTWaiter.wait(for: [changed], timeout: 5)
+        if result != .completed {
+            let state = XCTAttachment(string: app.debugDescription)
+            state.lifetime = .keepAlways
+            add(state)
+            let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screen.lifetime = .keepAlways
+            add(screen)
+        }
+        XCTAssertEqual(result, .completed)
     }
 
     private func showSidebar() {
@@ -507,7 +659,7 @@ extension EC3730UITests {
                 return
             }
         }
-        let more = tabButtons["More"]
+        let more = tabButtons["More"].exists ? tabButtons["More"] : app.buttons["More"].firstMatch
         if more.exists {
             more.tap()
             let option = app.tables.cells.containing(.staticText, identifier: key).firstMatch

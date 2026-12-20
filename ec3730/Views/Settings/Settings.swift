@@ -32,8 +32,13 @@ struct Settings: View {
     var body: some View {
         NavigationStack(path: navigation.path) {
             settingsList
+                // Native list teardown must not clear the saved mode during a tab refresh.
+                .environment(\.editMode, .constant(navigation.wrappedValue.editMode))
                 .navigationDestination(for: ScreenId.self) { page in
                     PageSettings(page: page)
+                }
+                .navigationDestination(for: PageRoute.self) { route in
+                    PageRouteDestination(route: route)
                 }
                 .toolbar {
                     if showsCloseButton {
@@ -51,16 +56,14 @@ struct Settings: View {
         List {
             if !pageLayout.wrappedValue.isVisible(.pages) {
                 Section {
-                    NavigationLink(destination: PagesView()) {
+                    NavigationLink(value: PageRoute.page(.pages)) {
                         SimpleIconLabel(systemImage: "square.grid.2x2", text: "Pages")
                     }
                     .accessibilityIdentifier("settings-pages-launcher")
                 }
             }
             Section {
-                NavigationLink(destination: {
-                    UIViewControllerView(DataFeedsTableViewController(style: .grouped))
-                }, label: {
+                NavigationLink(value: PageRoute.dataFeeds, label: {
                     SimpleIconLabel(systemImage: "network", text: "Data Feeds")
                 })
             }
@@ -68,7 +71,7 @@ struct Settings: View {
             PageSettingsSection()
 
             Section("Appearance") {
-                NavigationLink(destination: AppIconChooser(), label: {
+                NavigationLink(value: PageRoute.appIcon, label: {
                     HStack {
                         SimpleIconLabel(image: appIcon?.image, text: "App Icon", iconScale: 1.0)
                     }

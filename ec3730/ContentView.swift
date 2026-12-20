@@ -8,6 +8,8 @@ struct ContentView: View {
     @State private var showingSettings = false
     @State private var settingsTabNavigation = SettingsNavigation()
     @State private var settingsSheetNavigation = SettingsNavigation()
+    @State private var pageSessions = Dictionary(uniqueKeysWithValues: ScreenId.allPages.map { ($0, PageSession()) })
+    @State private var settingsSheetSession = PageSession()
 
     @StateObject var reachability = ReachabilityModel()
     @Environment(\.simpleAppIconModel) var iconModel
@@ -39,6 +41,7 @@ struct ContentView: View {
                 settingsSheetNavigation = SettingsNavigation()
             }) {
                 Settings(showsCloseButton: true)
+                    .environment(\.pageSession, settingsSheetSession)
                     .environment(\.pageLayout, $pageLayout)
                     .environment(\.settingsNavigation, $settingsSheetNavigation)
             }
@@ -71,18 +74,33 @@ struct ContentView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        // iOS 27 can retain stale native item frames when overflow or order changes.
+        // Keep page state above this host so refreshing it preserves ongoing work.
+        .id(nativeTabIdentity)
+    }
+
+    private var nativeTabIdentity: [ScreenId] {
+        if #available(iOS 27, *), UIDevice.current.userInterfaceIdiom == .phone {
+            return pageLayout.tabs(limit: tabLimit)
+        }
+        return []
     }
 
     private func navigation(for screen: ScreenId) -> some View {
-        Group {
+        let session = pageSessions[screen]!
+        return Group {
             if screen == .settings {
                 Settings()
             } else {
-                NavigationStack {
+                NavigationStack(path: Bindable(session).path) {
                     screen
+                        .navigationDestination(for: PageRoute.self) { route in
+                            PageRouteDestination(route: route)
+                        }
                 }
             }
         }
+        .environment(\.pageSession, session)
         // Observe the outer More controller without hiding this stack's navigation bar.
         .background(MoreNavigationBarHider())
         .onAppear {

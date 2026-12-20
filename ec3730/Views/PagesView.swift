@@ -65,7 +65,7 @@ struct PagesView: View {
                     tileLabel(page)
                 }
             } else {
-                NavigationLink(destination: page) {
+                NavigationLink(value: PageRoute.page(page)) {
                     tileLabel(page)
                 }
             }

@@ -3,11 +3,11 @@ import SwiftUI
 
 struct PageSettingsSection: View {
     @Environment(\.pageLayout) private var layout
-    @Environment(\.editMode) private var editMode
+    @Environment(\.settingsNavigation) private var navigation
     @Environment(\.pageTabLimit) private var tabLimit
 
     var body: some View {
-        let editing = editMode?.wrappedValue.isEditing == true
+        let editing = navigation.wrappedValue.editMode.isEditing
         let overflow = layout.wrappedValue.overflowPages(limit: tabLimit)
         Section {
             ForEach(layout.wrappedValue.order, id: \.pageID) { page in
@@ -33,9 +33,13 @@ struct PageSettingsSection: View {
             HStack {
                 Text(editing ? "Tab Order" : "Pages")
                 Spacer()
-                EditButton()
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier("edit-page-order")
+                Button(editing ? "Done" : "Edit") {
+                    withAnimation {
+                        navigation.wrappedValue.editMode = editing ? .inactive : .active
+                    }
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("edit-page-order")
             }
         } footer: {
             if editing {
@@ -72,9 +76,7 @@ struct PageSettings: View {
 
             if page == .host {
                 Section {
-                    NavigationLink(destination: {
-                        HostModelWrapperView(view: HostSectionOrganizerView())
-                    }, label: {
+                    NavigationLink(value: PageRoute.hostSectionOrder, label: {
                         SimpleIconLabel(systemImage: "text.line.first.and.arrowtriangle.forward", text: "Section Order")
                     })
                 }

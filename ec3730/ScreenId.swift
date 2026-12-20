@@ -1,3 +1,4 @@
+import CoreData
 import Reachability
 import SwiftUI
 
@@ -26,22 +27,7 @@ enum ScreenId: CaseIterable, Codable, Hashable, Identifiable, View {
     }
 
     var body: some View {
-        switch self {
-        case .host:
-            HostView()
-        case .connectivity:
-            InterfaceListView()
-        case .ping:
-            PingSwiftUIViewController()
-        case .viewSource:
-            SourceCardView()
-        case .device:
-            DeviceInfoView()
-        case .pages:
-            PagesView()
-        case .settings:
-            Settings()
-        }
+        ScreenContent(screen: self)
     }
 
     var id: Self {
@@ -100,4 +86,59 @@ private enum ScreenDefaults {
 
 extension EnvironmentValues {
     @Entry var selectedScreen: Binding<ScreenId> = ScreenDefaults.selection
+}
+
+private struct ScreenContent: View {
+    let screen: ScreenId
+    @Environment(\.pageSession) private var providedSession
+    @State private var fallbackSession = PageSession()
+    private var session: PageSession {
+        providedSession ?? fallbackSession
+    }
+
+    var body: some View {
+        switch screen {
+        case .host: HostView(draft: session.host)
+        case .connectivity: InterfaceListView(state: session.interfaces)
+        case .ping: PingSwiftUIViewController(draft: session.ping)
+        case .viewSource: SourceCardView(draft: session.source)
+        case .device: DeviceInfoView(state: session.device)
+        case .pages: PagesView()
+        case .settings: Settings()
+        }
+    }
+}
+
+struct PageRouteDestination: View {
+    let route: PageRoute
+    @Environment(\.pageSession) private var providedSession
+    @Environment(\.managedObjectContext) private var context
+    @State private var fallbackSession = PageSession()
+    private var session: PageSession {
+        providedSession ?? fallbackSession
+    }
+
+    var body: some View {
+        switch route {
+        case let .page(page): page
+        case .pingHistory: PingSetList()
+        case let .pingResult(id):
+            if let entry = try? context.existingObject(with: id) as? PingSet {
+                PingSetView(ping: entry)
+            } else {
+                Text("Ping result is no longer available.")
+            }
+        case let .interface(name, address, family):
+            if let interface = session.interfaces.model.interfaces.first(where: {
+                $0.name == name && $0.address == address && $0.family.rawValue == family
+            }) {
+                InterfaceView(model: session.interfaces.model, interface: interface)
+            } else {
+                Text("Interface is no longer available.")
+            }
+        case .hostSectionOrder: HostModelWrapperView(view: HostSectionOrganizerView())
+        case .appIcon: AppIconChooser()
+        case .dataFeeds: UIViewControllerView(DataFeedsTableViewController(style: .grouped))
+        }
+    }
 }

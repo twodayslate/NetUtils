@@ -1,3 +1,4 @@
+import CoreData
 import SwiftUI
 
 struct PageLayout: Equatable, RawRepresentable {
@@ -119,7 +120,7 @@ private struct PageTabLimitKey: EnvironmentKey {
 }
 
 struct SettingsNavigation {
-    var path: [ScreenId] = []
+    var path = NavigationPath()
     var editMode: EditMode = .inactive
 }
 
@@ -128,6 +129,8 @@ private struct SettingsNavigationKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    @Entry var pageSession: PageSession?
+
     var pageTabLimit: Int {
         get { self[PageTabLimitKey.self] }
         set { self[PageTabLimitKey.self] = newValue }
@@ -147,4 +150,25 @@ extension EnvironmentValues {
         get { self[SettingsNavigationKey.self] }
         set { self[SettingsNavigationKey.self] = newValue }
     }
+}
+
+/// Scene-owned state survives a native tab host refresh, independently for each stack.
+@MainActor @Observable
+final class PageSession {
+    var path = NavigationPath()
+    @ObservationIgnored lazy var host = HostPageState()
+    @ObservationIgnored lazy var source = SourcePageState()
+    @ObservationIgnored lazy var ping = PingPageState()
+    @ObservationIgnored lazy var interfaces = InterfacePageState()
+    @ObservationIgnored lazy var device = DevicePageState()
+}
+
+enum PageRoute: Hashable {
+    case page(ScreenId)
+    case pingHistory
+    case pingResult(NSManagedObjectID)
+    case interface(name: String, address: String?, family: Int)
+    case hostSectionOrder
+    case appIcon
+    case dataFeeds
 }
