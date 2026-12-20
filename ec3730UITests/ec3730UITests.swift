@@ -28,6 +28,12 @@ class EC3730UITests: XCTestCase {
         setupSnapshot(app)
         app.launch()
 
+        let locationPermission = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            .alerts.buttons["Allow While Using App"]
+        if locationPermission.waitForExistence(timeout: 5) {
+            locationPermission.tap()
+        }
+
         // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
     }
 
@@ -76,7 +82,7 @@ class EC3730UITests: XCTestCase {
         tabs["Host"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
         tabs["Pages"].firstMatch.tap()
-        app.buttons["launch-page-viewSource"].tap()
+        // Each native tab retains its own pushed destinations.
         XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))
         app.navigationBars["View Source"].buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["launch-page-host"].waitForExistence(timeout: 5))
@@ -134,6 +140,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(tabs["Settings"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(tabs["Pages"].exists)
         XCTAssertFalse(tabs["More"].exists)
+        tabs["Settings"].firstMatch.tap()
         let launcher = app.buttons["settings-pages-launcher"]
         XCTAssertTrue(launcher.waitForExistence(timeout: 5))
         launcher.tap()
@@ -143,6 +150,9 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
 
         tabs["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))
+        app.navigationBars["View Source"].buttons.firstMatch.tap()
+        app.buttons["pages-toolbar-settings"].tap()
         openPageSettings("pages")
         XCTAssertTrue(app.switches["show-page-pages"].waitForExistence(timeout: 5))
         togglePage("pages")
@@ -183,90 +193,132 @@ class EC3730UITests: XCTestCase {
         XCTAssertLessThan(app.buttons["ping-settings-link"].frame.minY, app.buttons["host-settings-link"].frame.minY)
     }
 
-    func testMoreReorderingPersistsWithoutLeavingEditor() throws {
-        try XCTSkipIf(app.windows.firstMatch.frame.width >= 600, "Exercises the compact More editor")
-        openMoreEditor()
-        let host = app.cells.containing(.staticText, identifier: "Remove, Host").firstMatch
-        let ping = app.cells.containing(.staticText, identifier: "Remove, Ping").firstMatch
-        XCTAssertTrue(host.waitForExistence(timeout: 5))
-        XCTAssertTrue(ping.exists)
-        host.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
-            .press(forDuration: 0.5, thenDragTo: ping.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.95)))
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
-        XCTAssertTrue(app.navigationBars["More"].buttons["Done"].waitForExistence(timeout: 5))
-        XCTAssertLessThan(ping.frame.minY, host.frame.minY)
-        attachScreenshot("More editor after reordering")
-        app.navigationBars["More"].buttons["Done"].tap()
-        XCTAssertTrue(app.navigationBars["More"].waitForExistence(timeout: 5))
-
-        app.terminate()
-        app.launchArguments.removeAll { $0 == "UI-Testing" }
-        app.launch()
-        XCTAssertTrue(tabButtons["Host"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertLessThan(tabButtons["Ping"].firstMatch.frame.minX, tabButtons["Host"].firstMatch.frame.minX)
-    }
-
-    func testRemovingOverflowKeepsEditorUntilDone() throws {
-        try XCTSkipIf(app.windows.firstMatch.frame.width >= 600, "Exercises the compact More editor")
-        openMoreEditor()
-        let settings = app.cells.containing(.staticText, identifier: "Remove, Settings").firstMatch
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.5)).tap()
-        let delete = app.buttons["Delete"].firstMatch
-        XCTAssertTrue(delete.waitForExistence(timeout: 5))
-        delete.tap()
-        XCTAssertTrue(app.navigationBars["More"].buttons["Done"].waitForExistence(timeout: 5))
+    func testRemovingOverflowKeepsSettingsOpen() throws {
+        try XCTSkipIf(app.windows.firstMatch.frame.width >= 600, "Exercises compact overflow")
+        openVC("Settings")
+        openPageSettings("settings")
+        togglePage("settings")
+        XCTAssertTrue(tabButtons["More"].waitForExistence(timeout: 5))
+        togglePage("settings")
+        XCTAssertEqual(app.switches["show-page-settings"].value as? String, "0")
         XCTAssertFalse(tabButtons["More"].exists)
-        attachScreenshot("More editor after removing overflow")
-        app.navigationBars["More"].buttons["Done"].tap()
+        attachScreenshot("Settings after removing overflow")
+        backToSettings()
+        app.buttons["close-pages-settings"].tap()
         XCTAssertTrue(app.buttons["launch-page-host"].waitForExistence(timeout: 5))
-        XCTAssertFalse(tabButtons["More"].exists)
-        XCTAssertTrue(tabButtons["Pages"].firstMatch.exists)
     }
 
     func testRegularNavigationPreservesOrderWithoutMore() throws {
         try XCTSkipIf(app.windows.firstMatch.frame.width < 600, "Exercises regular-width navigation")
-        let sidebarPages = app.cells.containing(.button, identifier: "Pages").buttons.matching(identifier: "Pages")
-        let pages = try XCTUnwrap(sidebarPages.allElementsBoundByIndex.first { $0.isHittable })
-        pages.tap()
+        openVC("Pages")
         app.buttons["pages-toolbar-settings"].tap()
         openPageSettings("viewSource")
         togglePage("viewSource")
-        app.navigationBars["View Source"].buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["host-settings-link"].waitForExistence(timeout: 5))
+        backToSettings()
         app.buttons["edit-page-order"].tap()
         XCTAssertFalse(app.staticTexts["More"].exists)
-        XCTAssertTrue(app.staticTexts["Show up to 8 tabs to keep More out of the tab bar."].exists)
+        XCTAssertTrue(app.staticTexts["All pages fit in the tab bar."].exists)
         attachScreenshot("iPad Settings without overflow")
         app.buttons["close-pages-settings"].tap()
-
-        let device = app.cells.containing(.button, identifier: "Device").buttons["Device"].firstMatch
-        let source = app.cells.containing(.button, identifier: "View Source").buttons["View Source"].firstMatch
+        showSidebar()
+        let device = app.collectionViews.cells["Device"].firstMatch
+        let source = app.collectionViews.cells["View Source"].firstMatch
+        let pages = app.collectionViews.cells["Pages"].firstMatch
         XCTAssertTrue(device.waitForExistence(timeout: 5))
         XCTAssertLessThan(device.frame.minY, source.frame.minY)
         XCTAssertLessThan(source.frame.minY, pages.frame.minY)
-        attachScreenshot("iPad sidebar follows saved order")
+        attachScreenshot("iPad native sidebar follows saved order")
 
         app.terminate()
         app.launchArguments.removeAll { $0 == "UI-Testing" }
         app.launch()
+        showSidebar()
         XCTAssertTrue(device.waitForExistence(timeout: 5))
         XCTAssertLessThan(device.frame.minY, source.frame.minY)
         XCTAssertLessThan(source.frame.minY, pages.frame.minY)
     }
 
-    private func openMoreEditor() {
-        tabButtons["Pages"].firstMatch.tap()
-        app.buttons["pages-toolbar-settings"].tap()
+    func testNativeTabNavigation() {
+        for (tab, title) in [
+            ("Host", "Host Information"), ("Connectivity", "Interfaces"),
+            ("Ping", "Ping"), ("Device", "Device"),
+            ("View Source", "View Source"), ("Settings", "Settings"),
+        ] {
+            openVC(tab)
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+        }
+        XCTAssertFalse(app.navigationBars["Navigation"].exists)
+    }
+
+    func testSettingsNavigation() {
+        openVC("Settings")
+        openPageSettings("host")
+        app.buttons["Section Order"].tap()
+        XCTAssertTrue(app.navigationBars["Section Order"].waitForExistence(timeout: 5))
+        app.navigationBars["Section Order"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.switches["show-page-host"].waitForExistence(timeout: 5))
+        backToSettings()
+    }
+
+    func testRestoresSelectedTab() {
+        openVC("Ping")
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Ping"].waitForExistence(timeout: 5))
+    }
+
+    func testOverflowNavigationHasOneBar() throws {
+        try XCTSkipIf(app.windows.firstMatch.frame.width >= 600, "Requires the native More tab")
+        openVC("Settings")
+        for page in ["viewSource", "settings"] {
+            openPageSettings(page)
+            togglePage(page)
+            backToSettings()
+        }
+        app.buttons["close-pages-settings"].tap()
+        openVC("Settings")
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.navigationBars.allElementsBoundByIndex.filter(\.isHittable).count, 1)
+        openPageSettings("host")
+        app.buttons["Section Order"].tap()
+        XCTAssertTrue(app.navigationBars["Section Order"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.navigationBars.allElementsBoundByIndex.filter(\.isHittable).count, 1)
+        XCTAssertEqual(app.buttons.matching(identifier: "BackButton").allElementsBoundByIndex.filter(\.isHittable).count, 1)
+        attachScreenshot("Single bar native overflow navigation")
+        app.navigationBars["Section Order"].buttons.firstMatch.tap()
+        backToSettings()
+        tabButtons["More"].tap()
+        let source = app.tables.cells.containing(.staticText, identifier: "View Source").firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["More"].staticTexts["More"].isHittable)
+        source.tap()
+        XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.navigationBars.allElementsBoundByIndex.filter(\.isHittable).count, 1)
+    }
+
+    func testReopensOverflowTabAfterNestedNavigation() throws {
+        try XCTSkipIf(app.windows.firstMatch.frame.width >= 600, "Requires the native More tab")
+        openVC("Settings")
         openPageSettings("settings")
         togglePage("settings")
         backToSettings()
         app.buttons["close-pages-settings"].tap()
-        tabButtons["More"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["More"].waitForExistence(timeout: 5))
-        app.navigationBars["More"].buttons["Edit"].tap()
+        openVC("Settings")
+        openPageSettings("host")
+        app.buttons["Section Order"].tap()
+        XCTAssertTrue(app.navigationBars["Section Order"].waitForExistence(timeout: 5))
+        openVC("Host")
+        XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
+        openVC("Settings")
+        XCTAssertTrue(app.navigationBars["Section Order"].waitForExistence(timeout: 5))
+        attachScreenshot("Native overflow Settings preserves navigation")
+        openVC("View Source")
+        XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))
     }
+}
 
+extension EC3730UITests {
     private func openPageSettings(_ page: String) {
         let link = app.buttons["\(page)-settings-link"]
         XCTAssertTrue(link.waitForExistence(timeout: 5))
@@ -275,7 +327,10 @@ class EC3730UITests: XCTestCase {
     }
 
     private func backToSettings() {
-        app.navigationBars.buttons.firstMatch.tap()
+        let titles = ["Host", "Connectivity", "Ping", "Device", "View Source", "Pages", "Settings Tab"]
+        let back = titles.map { app.navigationBars[$0].buttons.firstMatch }.first { $0.exists && $0.isHittable }
+        XCTAssertNotNil(back)
+        back?.tap()
         XCTAssertTrue(app.buttons["host-settings-link"].waitForExistence(timeout: 5))
     }
 
@@ -292,44 +347,71 @@ class EC3730UITests: XCTestCase {
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
     }
 
-    private func openVC(_ key: String) {
-        // First we try the tab bar
-        let scrollViewsQuery = app.scrollViews
-        let elementsQuery = scrollViewsQuery.otherElements
-        let hostButton = elementsQuery.buttons[key]
+    private func showSidebar() {
+        let item = app.collectionViews.cells["Host"].firstMatch
+        if !item.exists || !item.isHittable {
+            let toggle = app.buttons["ToggleSideBar"]
+            if toggle.exists { toggle.tap() }
+        }
+    }
 
-        if hostButton.exists, hostButton.isHittable {
-            hostButton.tap()
+    private func openVC(_ key: String) {
+        let updateAlert = app.alerts["Update Available!"]
+        if updateAlert.exists { updateAlert.buttons["Okay"].tap() }
+        let tab = tabButtons[key]
+        if tab.exists {
+            tab.tap()
             return
         }
-
-        // Hidden pages open from Pages; customized layouts can still overflow into More.
-        let pagesButton = app.scrollViews.otherElements.buttons["Pages"].firstMatch
-        if pagesButton.exists, pagesButton.isHittable {
-            pagesButton.tap()
-            let page = app.buttons[key].firstMatch
-            if page.exists, page.isHittable {
-                page.tap()
+        if !app.tabBars.firstMatch.exists {
+            showSidebar()
+            let item = app.collectionViews.cells[key].firstMatch
+            if item.exists, item.isHittable {
+                item.tap()
+                return
+            }
+            let button = app.buttons[key].firstMatch
+            for direction in ["Next Page", "Previous Page"] where !button.isHittable {
+                let page = app.buttons[direction].firstMatch
+                if page.exists { page.tap() }
+            }
+            if button.exists, button.isHittable {
+                button.tap()
                 return
             }
         }
-
-        let moreButton = app.scrollViews.otherElements.buttons["More"].firstMatch
-        if moreButton.exists, moreButton.isHittable {
-            moreButton.tap()
+        let more = tabButtons["More"]
+        if more.exists {
+            more.tap()
+            let option = app.tables.cells.containing(.staticText, identifier: key).firstMatch
+            for _ in 0 ..< 2 where !option.isHittable {
+                more.tap()
+            }
+            if option.isHittable {
+                option.tap()
+                return
+            }
         }
-
-        let tablesQuery = app.tables
-        let button = tablesQuery.buttons[key]
-        if button.exists, button.isHittable {
-            button.tap()
+        if key == "Pages" {
+            openVC("Settings")
+            app.buttons["settings-pages-launcher"].tap()
             return
         }
-
-        // lastly we try the sidebar
-        let sidebarButton = app.tables.buttons[key]
-        XCTAssert(sidebarButton.exists)
-        sidebarButton.tap()
+        openVC("Pages")
+        if !app.buttons["pages-toolbar-settings"].isHittable, app.navigationBars["View Source"].exists {
+            app.navigationBars["View Source"].buttons.firstMatch.tap()
+        }
+        if key == "Settings" {
+            app.buttons["pages-toolbar-settings"].tap()
+        } else {
+            let identifiers = ["Host": "host", "Connectivity": "connectivity", "Ping": "ping",
+                               "Device": "device", "View Source": "viewSource"]
+            guard let page = identifiers[key] else {
+                XCTFail("No navigation destination for \(key)")
+                return
+            }
+            app.buttons["launch-page-\(page)"].tap()
+        }
     }
 }
 

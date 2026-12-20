@@ -39,7 +39,11 @@ struct PageSettingsSection: View {
             }
         } footer: {
             if editing {
-                Text("Show up to \(tabLimit) tabs to keep More out of the tab bar.")
+                if tabLimit >= ScreenId.allPages.count {
+                    Text("All pages fit in the tab bar.")
+                } else {
+                    Text("Show up to \(tabLimit) tabs to keep More out of the tab bar.")
+                }
             }
         }
     }
