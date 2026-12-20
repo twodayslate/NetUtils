@@ -7,6 +7,9 @@
 //
 
 import Network
+#if APP_INTENTS_SYSTEM_TESTING
+    import AppIntentsTesting
+#endif
 import XCTest
 
 class EC3730UITests: XCTestCase {
@@ -377,7 +380,8 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
     }
 
-    func testWakeOnLANDeviceLifecycleAndSend() {
+    @MainActor
+    func testWakeOnLANDeviceLifecycleAndSend() async throws {
         openVC("Pages")
         app.buttons["launch-page-wakeOnLAN"].tap()
         XCTAssertTrue(app.navigationBars["Wake-on-LAN"].waitForExistence(timeout: 5))
@@ -394,6 +398,25 @@ class EC3730UITests: XCTestCase {
         let edit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'wol-edit-'")).firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: 3))
         attachScreenshot("Wake-on-LAN saved device")
+        #if APP_INTENTS_SYSTEM_TESTING
+            if #available(iOS 27.0, *) {
+                app.terminate()
+                app.launchArguments.removeAll { $0 == "UI-Testing" }
+                let definitions = IntentDefinitions(bundleIdentifier: "com.twodayslate.ec3730")
+                let entity = definitions.entities["WakeDeviceEntity"]
+                let suggested = try await entity.suggestedEntities()
+                XCTAssertEqual(suggested.count, 1)
+                let matches = try await entity.entities(matching: "office")
+                let saved = try XCTUnwrap(matches.first)
+                let name: String = try saved.name
+                XCTAssertEqual(name, "Office PC")
+                _ = try await definitions.intents["WakeOnLANIntent"].makeIntent(device: saved).run()
+                XCTAssertNotEqual(app.state, .runningForeground)
+                app.launch()
+                openVC("Pages")
+                app.buttons["launch-page-wakeOnLAN"].tap()
+            }
+        #endif
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'wol-wake-'")).firstMatch.tap()
         XCTAssertTrue(app.alerts["Magic Packet Sent"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.alerts.staticTexts.containing(NSPredicate(format: "label CONTAINS 'does not confirm receipt'")).firstMatch.exists)

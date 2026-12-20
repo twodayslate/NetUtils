@@ -58,6 +58,20 @@ reordered through Settings. A successful send reports transmission, since
 Wake-on-LAN has no acknowledgement. Optional SecureOn passwords are stored in
 the device-only Keychain and transmitted unencrypted by the protocol.
 
+In Shortcuts, add NetUtils → Wake on LAN and choose a saved device. You can also
+ask Siri to “Wake Office PC with NetUtils.” The action uses the device's latest
+saved destination, port, and SecureOn password and runs without opening the app.
+Set up the device and allow Local Network access in NetUtils first. Devices are
+saved locally; reselect a local device when using a synced shortcut on another
+iPhone or iPad.
+Unlock the device when a saved SecureOn password is needed from the Keychain.
+
+The wake-on-LAN lifecycle UI test also exercises the installed app's Shortcuts
+query and action on iOS 27 when built with
+`SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG APP_INTENTS_SYSTEM_TESTING'`.
+Keep this flag off for older simulators: the SDK's AppIntentsTesting framework
+depends on system libraries that those runtimes do not provide.
+
 [fastlane](https://fastlane.tools/) is used for screenshots. 
 
 ## Credits

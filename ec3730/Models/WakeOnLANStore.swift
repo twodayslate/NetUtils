@@ -1,3 +1,4 @@
+import AppIntents
 import Foundation
 import KeychainAccess
 import Observation
@@ -18,6 +19,7 @@ final class WakeOnLANStore {
         service: (Bundle.main.bundleIdentifier ?? "NetUtils") + ".wakeOnLAN"
     ).accessibility(.whenUnlockedThisDeviceOnly)
     @ObservationIgnored private let sender: (WakeDevice) async throws -> Void
+    @ObservationIgnored private var loadingError: Error?
 
     init(defaults: UserDefaults = .standard,
          sender: @escaping (WakeDevice) async throws -> Void = WakeOnLAN.send) {
@@ -31,6 +33,7 @@ final class WakeOnLANStore {
                     return device
                 }
             } catch {
+                loadingError = error
                 message = String(localized: """
                 Saved wake-on-LAN devices could not be loaded. The stored data has been kept. \
                 \(error.localizedDescription)
@@ -69,10 +72,8 @@ final class WakeOnLANStore {
 
     func wake(_ device: WakeDevice) async {
         guard sendingID == nil else { return }
-        sendingID = device.id
-        defer { sendingID = nil }
         do {
-            try await sender(device.validated())
+            try await send(device)
             messageTitle = "Magic Packet Sent"
             message = String(localized: """
             Sent to \(device.name) at \(device.address):\(device.port). The device does not confirm receipt. \
@@ -85,6 +86,28 @@ final class WakeOnLANStore {
         showMessage = true
     }
 
+    func shortcutDevices() throws -> [WakeDevice] {
+        if let loadingError {
+            throw WakeOnLANError.storedDevices(loadingError.localizedDescription)
+        }
+        return devices
+    }
+
+    func sendSavedDevice(id: UUID) async throws -> WakeDevice {
+        guard let device = try shortcutDevices().first(where: { $0.id == id }) else {
+            throw WakeOnLANError.deviceNotFound
+        }
+        try await send(device)
+        return device
+    }
+
+    private func send(_ device: WakeDevice) async throws {
+        guard sendingID == nil else { throw WakeOnLANError.sendInProgress }
+        sendingID = device.id
+        defer { sendingID = nil }
+        try await sender(device.validated())
+    }
+
     private func persist(_ updated: [WakeDevice]) throws {
         // SecureOn credentials stay in the device-only Keychain, outside the profile JSON.
         let profiles = updated.map { device in
@@ -95,5 +118,7 @@ final class WakeOnLANStore {
         let data = try JSONEncoder().encode(profiles)
         defaults.set(data, forKey: Self.defaultsKey)
         devices = updated
+        loadingError = nil
+        NetUtilsShortcuts.updateAppShortcutParameters()
     }
 }

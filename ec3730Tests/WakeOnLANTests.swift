@@ -1,3 +1,4 @@
+import AppIntents
 import Darwin
 import XCTest
 @testable import ec3730
@@ -68,7 +69,8 @@ final class WakeOnLANTests: XCTestCase {
         XCTAssertEqual(try device.validated().name, "Office PC")
     }
 
-    func testSendsMagicPacketToConfiguredUDPAddressAndPort() async throws {
+    @MainActor
+    func testShortcutSendsMagicPacketToConfiguredUDPAddressAndPort() async throws {
         let descriptor = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
         XCTAssertGreaterThanOrEqual(descriptor, 0)
         defer { close(descriptor) }
@@ -95,12 +97,106 @@ final class WakeOnLANTests: XCTestCase {
         var device = device()
         device.address = "127.0.0.1"
         device.port = String(UInt16(bigEndian: destination.sin_port))
-        try await WakeOnLAN.send(to: device)
+        let suite = "WakeOnLANTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = WakeOnLANStore(defaults: defaults)
+        try store.save(device)
+        var intent = WakeOnLANIntent()
+        intent.device = WakeDeviceEntity(device: device)
+        intent.store = store
+        _ = try await intent.perform()
+        XCTAssertFalse(store.showMessage, "Shortcuts must not leave a pending in-app alert")
         var bytes = [UInt8](repeating: 0, count: 256)
         let received = recv(descriptor, &bytes, bytes.count, 0)
         XCTAssertEqual(received, 102)
         XCTAssertEqual(Array(bytes.prefix(6)), [UInt8](repeating: 255, count: 6))
         XCTAssertEqual(Array(bytes[96 ..< 102]), [0, 17, 34, 51, 68, 85])
+    }
+
+    @MainActor
+    func testShortcutQueriesResolveSearchAndReflectEditsAndDeletion() async throws {
+        let suite = "WakeOnLANTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = WakeOnLANStore(defaults: defaults)
+        var office = device()
+        let bedroom = WakeDevice(name: "Bedroom PC", macAddress: "00:AA:BB:CC:DD:EE")
+        try store.save(office)
+        try store.save(bedroom)
+        let query = WakeDeviceQuery()
+        query.store = store
+        let suggested = try await query.suggestedEntities()
+        XCTAssertEqual(suggested.map(\.id), [office.id, bedroom.id])
+        let resolved = try await query.entities(for: [bedroom.id, UUID(), office.id])
+        XCTAssertEqual(resolved.map(\.id), [bedroom.id, office.id])
+        let names = try await query.entities(matching: "OFFICE")
+        XCTAssertEqual(names.map(\.id), [office.id])
+        let macs = try await query.entities(matching: "aa:bb")
+        XCTAssertEqual(macs.map(\.id), [bedroom.id])
+        office.name = "Study PC"
+        try store.save(office)
+        let edited = try await query.entities(for: [office.id])
+        XCTAssertEqual(edited.first?.name, "Study PC")
+        store.delete(office)
+        let deleted = try await query.entities(for: [office.id])
+        XCTAssertTrue(deleted.isEmpty)
+    }
+
+    @MainActor
+    func testShortcutUsesLatestSavedSettingsAndSecureOn() async throws {
+        let suite = "WakeOnLANTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let writer = WakeOnLANStore(defaults: defaults)
+        var saved = device()
+        let staleEntity = WakeDeviceEntity(device: saved)
+        saved.name = "Renamed PC"
+        saved.address = "192.168.1.255"
+        saved.port = "7"
+        saved.secureOnPassword = "01:02:03:04:05:06"
+        try writer.save(saved)
+        defer { writer.delete(saved) }
+        var sent: WakeDevice?
+        let reloaded = WakeOnLANStore(defaults: defaults) { sent = $0 }
+        var intent = WakeOnLANIntent()
+        intent.device = staleEntity
+        intent.store = reloaded
+        _ = try await intent.perform()
+        XCTAssertEqual(sent, saved)
+        XCTAssertNil(reloaded.sendingID)
+        XCTAssertFalse(reloaded.showMessage)
+    }
+
+    @MainActor
+    func testShortcutPropagatesMissingDeviceNetworkAndLoadErrors() async throws {
+        let suite = "WakeOnLANTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = WakeOnLANStore(defaults: defaults) { _ in throw WakeOnLANError.network(EACCES) }
+        let saved = device()
+        var intent = WakeOnLANIntent()
+        intent.device = WakeDeviceEntity(device: saved)
+        intent.store = store
+        do {
+            _ = try await intent.perform()
+            XCTFail("A deleted or missing device must not be sent")
+        } catch WakeOnLANError.deviceNotFound {}
+        try store.save(saved)
+        do {
+            _ = try await intent.perform()
+            XCTFail("The action must report network failures")
+        } catch let error as WakeOnLANError {
+            XCTAssertTrue(String(localized: error.localizedStringResource).contains("Local Network"))
+        }
+        XCTAssertNil(store.sendingID)
+        defaults.set(Data("broken".utf8), forKey: WakeOnLANStore.defaultsKey)
+        let query = WakeDeviceQuery()
+        query.store = WakeOnLANStore(defaults: defaults)
+        do {
+            _ = try await query.suggestedEntities()
+            XCTFail("Unreadable storage must not look like an empty list")
+        } catch WakeOnLANError.storedDevices {}
     }
 
     @MainActor
@@ -175,10 +271,18 @@ final class WakeOnLANTests: XCTestCase {
             }
         }
         let device = device()
+        try store.save(device)
         let first = Task { await store.wake(device) }
         await fulfillment(of: [started], timeout: 3)
         XCTAssertEqual(store.sendingID, device.id)
         await store.wake(device)
+        var intent = WakeOnLANIntent()
+        intent.device = WakeDeviceEntity(device: device)
+        intent.store = store
+        do {
+            _ = try await intent.perform()
+            XCTFail("A shortcut must report an in-progress send")
+        } catch WakeOnLANError.sendInProgress {}
         XCTAssertEqual(sendCount, 1)
         completion?.resume()
         await first.value

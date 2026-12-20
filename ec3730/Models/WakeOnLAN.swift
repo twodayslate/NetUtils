@@ -40,40 +40,56 @@ struct WakeDevice: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-enum WakeOnLANError: LocalizedError {
+enum WakeOnLANError: LocalizedError, CustomLocalizedStringResourceConvertible {
     case name, macAddress, address, port, password
     case network(Int32)
     case incompleteSend
+    case deviceNotFound, sendInProgress
+    case storedDevices(String)
 
     var errorDescription: String? {
+        String(localized: localizedStringResource)
+    }
+
+    var localizedStringResource: LocalizedStringResource {
         switch self {
         case .name:
-            return String(localized: "Enter a name for this device.")
+            return "Enter a name for this device."
         case .macAddress:
-            return String(localized: "Enter a device MAC address, such as 00:11:22:33:44:55.")
+            return "Enter a device MAC address, such as 00:11:22:33:44:55."
         case .address:
-            return String(localized: "Enter a broadcast or device IPv4 address, such as 192.168.1.255.")
+            return "Enter a broadcast or device IPv4 address, such as 192.168.1.255."
         case .port:
-            return String(localized: """
+            return """
             Enter a UDP port from 1 to 65535. Wake-on-LAN usually uses port 9 or 7.
-            """)
+            """
         case .password:
-            return String(localized: """
+            return """
             Enter the six-byte SecureOn password as 12 hexadecimal digits, or leave it empty.
-            """)
+            """
         case let .network(code):
             if code == EACCES || code == EPERM {
-                return String(localized: """
+                return """
                 Allow NetUtils to access the Local Network in Settings, \
                 check your Wi-Fi or Ethernet connection, then try again.
-                """)
+                """
             }
-            return String(localized: """
+            return """
             Could not send the magic packet. Check your Wi-Fi or Ethernet connection and destination, \
             then try again. \(String(cString: strerror(code)))
-            """)
+            """
         case .incompleteSend:
-            return String(localized: "The complete magic packet could not be sent. Please try again.")
+            return "The complete magic packet could not be sent. Please try again."
+        case .deviceNotFound:
+            return """
+            This device is no longer saved. Add it in NetUtils → Pages → Wake-on-LAN, then select it again.
+            """
+        case .sendInProgress:
+            return "A magic packet is already being sent. Try again in a moment."
+        case let .storedDevices(details):
+            return """
+            Saved wake-on-LAN devices could not be loaded. Open NetUtils to check your devices. \(details)
+            """
         }
     }
 }
