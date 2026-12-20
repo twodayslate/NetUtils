@@ -30,6 +30,7 @@
 		C81B60F46C486955BDDF71EA /* ScanTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 642872CB5495BC0BBCE98FAE /* ScanTarget.swift */; };
 		50C7F84AF3BAF66D1C89C651 /* ScannerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45E08997120CCB9896666568 /* ScannerModel.swift */; };
 		2BF0964B15CDF72FB655A6CB /* ScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BE6A5332A50ADE523F9015B /* ScannerView.swift */; };
+		B01A0000000000000000000E /* WakeOnLANStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B01A0000000000000000000D /* WakeOnLANStorage.swift */; };
 		B01A0000000000000000000C /* WakeOnLANPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B01A0000000000000000000B /* WakeOnLANPersistenceTests.swift */; };
 		B01A0000000000000000000A /* WakeOnLANIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = B01A00000000000000000009 /* WakeOnLANIntent.swift */; };
 		B01A00000000000000000008 /* WakeOnLANTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B01A00000000000000000007 /* WakeOnLANTests.swift */; };
@@ -280,6 +281,7 @@
 		642872CB5495BC0BBCE98FAE /* ScanTarget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanTarget.swift; sourceTree = "<group>"; };
 		45E08997120CCB9896666568 /* ScannerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerModel.swift; sourceTree = "<group>"; };
 		3BE6A5332A50ADE523F9015B /* ScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerView.swift; sourceTree = "<group>"; };
+		B01A0000000000000000000D /* WakeOnLANStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeOnLANStorage.swift; sourceTree = "<group>"; };
 		B01A0000000000000000000B /* WakeOnLANPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeOnLANPersistenceTests.swift; sourceTree = "<group>"; };
 		B01A00000000000000000009 /* WakeOnLANIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeOnLANIntent.swift; sourceTree = "<group>"; };
 		B01A00000000000000000007 /* WakeOnLANTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeOnLANTests.swift; sourceTree = "<group>"; };
@@ -745,6 +747,7 @@
 			children = (
 				B01A00000000000000000001 /* WakeOnLAN.swift */,
 				B01A00000000000000000009 /* WakeOnLANIntent.swift */,
+				B01A0000000000000000000D /* WakeOnLANStorage.swift */,
 				B01A00000000000000000003 /* WakeOnLANStore.swift */,
 				F66643B226F02A5B000F17BC /* HostViewModel.swift */,
 				BCF951634A05417C94606A2B /* HostQueryComparison.swift */,
@@ -1296,6 +1299,7 @@
 				A6B7C8D90000000000000001 /* PageLayout.swift in Sources */,
 				B01A00000000000000000002 /* WakeOnLAN.swift in Sources */,
 				B01A0000000000000000000A /* WakeOnLANIntent.swift in Sources */,
+				B01A0000000000000000000E /* WakeOnLANStorage.swift in Sources */,
 				B01A00000000000000000004 /* WakeOnLANStore.swift in Sources */,
 				B01A00000000000000000006 /* WakeOnLANView.swift in Sources */,
 				A6B7C8D90000000000000003 /* PagesView.swift in Sources */,

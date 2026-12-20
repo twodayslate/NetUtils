@@ -1,7 +1,9 @@
 import AppIntents
+import SwiftData
 import XCTest
 @testable import ec3730
 
+@MainActor
 final class WakeOnLANTestContext {
     let storage: WakeOnLANStorage
 
@@ -10,12 +12,21 @@ final class WakeOnLANTestContext {
         let directory = FileManager.default.temporaryDirectory.appending(path: identifier)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: identifier))
-        storage = WakeOnLANStorage(fileURL: directory.appending(path: "devices.json"),
+        storage = WakeOnLANStorage(fileURL: directory.appending(path: "devices.store"),
                                    legacyDefaults: defaults)
         test.addTeardownBlock {
-            try? FileManager.default.removeItem(at: directory)
+            // SwiftData closes SQLite handles asynchronously; leave temporary stores for system cleanup.
             defaults.removePersistentDomain(forName: identifier)
         }
+    }
+
+    func reopenedStorage(allowsSave: Bool = true) -> WakeOnLANStorage {
+        WakeOnLANStorage(fileURL: storage.fileURL, legacyDefaults: storage.legacyDefaults,
+                         allowsSave: allowsSave)
+    }
+
+    func profiles() throws -> [WakeDevice] {
+        try reopenedStorage().load { _ in false }
     }
 }
 
@@ -45,18 +56,18 @@ final class WakeOnLANPersistenceTests: XCTestCase {
         WakeDevice(name: name, macAddress: "00:11:22:33:44:55", requiresSecureOn: secureOn)
     }
 
-    func testJSONContainsProfilesAndRequirementButPasswordsStayInKeychain() async throws {
+    func testSwiftDataPersistsProfilesLocallyButPasswordsStayInKeychain() async throws {
         let context = try WakeOnLANTestContext(test: self)
         let writer = WakeOnLANStore(storage: context.storage)
         var saved = device()
         saved.secureOnPassword = "010203040506"
         try writer.save(saved)
         defer { writer.delete(saved) }
-        let data = try Data(contentsOf: context.storage.fileURL)
-        let text = try XCTUnwrap(String(data: data, encoding: .utf8))
-        XCTAssertFalse(text.contains("secureOnPassword"))
-        XCTAssertFalse(text.contains("01:02:03:04:05:06"))
-        let profiles = try JSONDecoder().decode([WakeDevice].self, from: data)
+        let schema = Schema([SavedWakeDevice.self, WakeOnLANMigration.self])
+        let model = try XCTUnwrap(schema.entities.first { $0.name == "SavedWakeDevice" })
+        XCTAssertFalse(model.properties.contains { $0.name == "secureOnPassword" })
+        XCTAssertNil(context.storage.configuration.cloudKitContainerIdentifier)
+        let profiles = try context.profiles()
         XCTAssertEqual(profiles.first?.id, saved.id)
         XCTAssertEqual(profiles.first?.requiresSecureOn, true)
         XCTAssertEqual(profiles.first?.secureOnPassword, "")
@@ -100,8 +111,7 @@ final class WakeOnLANPersistenceTests: XCTestCase {
         let added = device("New PC")
         try store.save(added)
         XCTAssertEqual(store.devices.map(\.id), [protected.id, plain.id, added.id])
-        let persisted = try JSONDecoder().decode([WakeDevice].self,
-                                                 from: Data(contentsOf: context.storage.fileURL))
+        let persisted = try context.profiles()
         XCTAssertEqual(persisted, store.devices)
         credentials.unavailable = false
         _ = try await store.sendSavedDevice(id: protected.id)
@@ -159,7 +169,7 @@ final class WakeOnLANPersistenceTests: XCTestCase {
         XCTAssertEqual(store.devices.map(\.requiresSecureOn), [true, false])
         XCTAssertEqual(credentials.readCount, 0)
         XCTAssertNil(context.storage.legacyDefaults.data(forKey: WakeOnLANStorage.legacyDefaultsKey))
-        // Model a crash after the JSON commit but before the preferences cleanup.
+        // Model a crash after the SwiftData commit but before the preferences cleanup.
         context.storage.legacyDefaults.set(legacy, forKey: WakeOnLANStorage.legacyDefaultsKey)
         XCTAssertEqual(WakeOnLANStore(storage: context.storage).devices, store.devices)
         XCTAssertNil(context.storage.legacyDefaults.data(forKey: WakeOnLANStorage.legacyDefaultsKey))
@@ -170,50 +180,98 @@ final class WakeOnLANPersistenceTests: XCTestCase {
         let original = device()
         let legacy = try legacyData([original])
         context.storage.legacyDefaults.set(legacy, forKey: WakeOnLANStorage.legacyDefaultsKey)
-        let directory = context.storage.fileURL.deletingLastPathComponent().path
-        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory) }
-        let store = WakeOnLANStore(storage: context.storage)
+        // A valid empty database lets us exercise a real SwiftData save failure on import.
+        let container = try ModelContainer(for: SavedWakeDevice.self, WakeOnLANMigration.self,
+                                           configurations: context.storage.configuration)
+        let store = WakeOnLANStore(storage: context.reopenedStorage(allowsSave: false))
         XCTAssertTrue(store.showMessage)
         let added = device("New PC")
         XCTAssertThrowsError(try store.save(added))
         let retained = context.storage.legacyDefaults.data(forKey: WakeOnLANStorage.legacyDefaultsKey)
         XCTAssertEqual(retained, legacy)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: context.storage.fileURL.path))
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory)
-        try store.save(added)
-        XCTAssertEqual(store.devices.map(\.id), [original.id, added.id])
+        XCTAssertTrue(try ModelContext(container).fetch(FetchDescriptor<SavedWakeDevice>()).isEmpty)
+        let recovered = WakeOnLANStore(storage: context.storage)
+        XCTAssertEqual(recovered.devices, [original])
+        XCTAssertEqual(try store.shortcutDevices(), [original])
+        try recovered.save(added)
+        XCTAssertEqual(recovered.devices.map(\.id), [original.id, added.id])
         XCTAssertNil(context.storage.legacyDefaults.data(forKey: WakeOnLANStorage.legacyDefaultsKey))
     }
 
-    func testCorruptFileBlocksSaveAndDeleteAndRecoversWithoutReplacingOriginalData() throws {
+    func testJSONMigrationPreservesRequirementsAndOrderAndNeverReimportsDeletedDevices() throws {
+        let context = try WakeOnLANTestContext(test: self)
+        let credentials = TestWakeCredentials()
+        credentials.unavailable = true
+        let protected = device("Protected PC", secureOn: true)
+        let plain = device("Plain PC")
+        let json = try JSONEncoder().encode([protected, plain])
+        let staleDefaults = try legacyData([device("Stale PC")])
+        try json.write(to: context.storage.legacyJSONURL)
+        context.storage.legacyDefaults.set(staleDefaults, forKey: WakeOnLANStorage.legacyDefaultsKey)
+        let store = WakeOnLANStore(storage: context.storage, credentials: credentials.credentials)
+        XCTAssertEqual(store.devices, [protected, plain])
+        XCTAssertEqual(credentials.readCount, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: context.storage.legacyJSONURL.path))
+        XCTAssertNil(context.storage.legacyDefaults.data(forKey: WakeOnLANStorage.legacyDefaultsKey))
+        store.delete(protected)
+        store.delete(plain)
+        // Reproduce interrupted legacy cleanup after the last imported device was deleted.
+        try json.write(to: context.storage.legacyJSONURL)
+        context.storage.legacyDefaults.set(staleDefaults, forKey: WakeOnLANStorage.legacyDefaultsKey)
+        XCTAssertTrue(try context.profiles().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: context.storage.legacyJSONURL.path))
+        XCTAssertNil(context.storage.legacyDefaults.data(forKey: WakeOnLANStorage.legacyDefaultsKey))
+    }
+
+    func testCorruptSwiftDataStoreKeepsOriginalAndLegacyDataUntilRepaired() throws {
+        let context = try WakeOnLANTestContext(test: self)
+        let corrupt = Data("invalid sqlite database".utf8)
+        let original = device()
+        let json = try JSONEncoder().encode([original])
+        try corrupt.write(to: context.storage.fileURL)
+        try json.write(to: context.storage.legacyJSONURL)
+        let store = WakeOnLANStore(storage: context.storage)
+        XCTAssertTrue(store.showMessage)
+        XCTAssertThrowsError(try store.save(device("New PC")))
+        store.delete(original)
+        XCTAssertEqual(try Data(contentsOf: context.storage.fileURL), corrupt)
+        XCTAssertEqual(try Data(contentsOf: context.storage.legacyJSONURL), json)
+        // Simulate restoring a valid store's inputs after the storage problem is repaired.
+        let directory = context.storage.fileURL.deletingLastPathComponent()
+        try FileManager.default.removeItem(at: directory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try json.write(to: context.storage.legacyJSONURL)
+        XCTAssertEqual(try store.shortcutDevices(), [original])
+    }
+
+    func testCorruptLegacyJSONBlocksSaveAndDeleteAndRecoversWithoutReplacingOriginalData() throws {
         let context = try WakeOnLANTestContext(test: self)
         let corrupt = Data("broken".utf8)
-        try corrupt.write(to: context.storage.fileURL)
+        try corrupt.write(to: context.storage.legacyJSONURL)
         let store = WakeOnLANStore(storage: context.storage)
         let added = device("New PC")
         XCTAssertThrowsError(try store.save(added))
         store.delete(added)
-        XCTAssertEqual(try Data(contentsOf: context.storage.fileURL), corrupt)
+        XCTAssertEqual(try Data(contentsOf: context.storage.legacyJSONURL), corrupt)
         let original = device()
-        try context.storage.save([original])
+        try JSONEncoder().encode([original]).write(to: context.storage.legacyJSONURL)
         XCTAssertEqual(try store.shortcutDevices(), [original])
         try store.save(added)
         XCTAssertEqual(store.devices.map(\.id), [original.id, added.id])
     }
 
-    func testWriteFailureKeepsCurrentProfilesAndFileIntact() throws {
+    func testSwiftDataSaveFailureKeepsCurrentAndPersistedProfilesIntact() throws {
         let context = try WakeOnLANTestContext(test: self)
-        let store = WakeOnLANStore(storage: context.storage)
         let original = device()
-        try store.save(original)
-        let before = try Data(contentsOf: context.storage.fileURL)
-        let directory = context.storage.fileURL.deletingLastPathComponent().path
-        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory) }
+        try context.storage.save([original])
+        let store = WakeOnLANStore(storage: context.reopenedStorage(allowsSave: false))
         XCTAssertThrowsError(try store.save(device("New PC")))
+        var edited = original
+        edited.name = "Unsaved Name"
+        XCTAssertThrowsError(try store.save(edited))
+        store.delete(original)
         XCTAssertEqual(store.devices, [original])
-        XCTAssertEqual(try Data(contentsOf: context.storage.fileURL), before)
+        XCTAssertEqual(try context.profiles(), [original])
     }
 
     func testEverySendReadsCurrentPasswordInsteadOfCachingIt() async throws {
@@ -234,17 +292,16 @@ final class WakeOnLANPersistenceTests: XCTestCase {
         XCTAssertEqual(credentials.readCount, 2)
     }
 
-    func testFailedFileCommitRollsBackPasswordEditsAndRemovesUncommittedCredentials() throws {
+    func testFailedSwiftDataCommitRollsBackPasswordEditsAndRemovesUncommittedCredentials() throws {
         let context = try WakeOnLANTestContext(test: self)
         let credentials = TestWakeCredentials()
-        let store = WakeOnLANStore(storage: context.storage, credentials: credentials.credentials)
+        let writer = WakeOnLANStore(storage: context.storage, credentials: credentials.credentials)
         var original = device()
         original.secureOnPassword = "010203040506"
-        try store.save(original)
-        let before = try Data(contentsOf: context.storage.fileURL)
-        let directory = context.storage.fileURL.deletingLastPathComponent().path
-        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory) }
+        try writer.save(original)
+        let before = writer.devices
+        let store = WakeOnLANStore(storage: context.reopenedStorage(allowsSave: false),
+                                   credentials: credentials.credentials)
         var edited = original
         edited.secureOnPassword = "060504030201"
         XCTAssertThrowsError(try store.save(edited))
@@ -253,7 +310,7 @@ final class WakeOnLANPersistenceTests: XCTestCase {
         added.secureOnPassword = "010203040506"
         XCTAssertThrowsError(try store.save(added))
         XCTAssertNil(credentials.passwords[added.id])
-        XCTAssertEqual(try Data(contentsOf: context.storage.fileURL), before)
+        XCTAssertEqual(try context.profiles(), before)
         XCTAssertEqual(store.devices.map(\.id), [original.id])
     }
 

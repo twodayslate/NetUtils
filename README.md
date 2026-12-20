@@ -58,15 +58,17 @@ changes take effect without editing the saved device. Unicast waking still
 depends on the target network delivering the packet to the sleeping computer.
 Saved devices can be edited or deleted, and the page can be pinned and
 reordered through Settings. A successful send reports transmission, since
-Wake-on-LAN has no acknowledgement. Device profiles use a Codable JSON file at
-`Library/Application Support/WakeOnLAN/devices.json`, saved atomically. Existing
-profiles migrate from UserDefaults after the JSON file is successfully written.
-Failed loads block edits and retry before the next operation, keeping the original
-data intact.
+Wake-on-LAN has no acknowledgement. Device profiles use a local SwiftData store at
+`Library/Application Support/WakeOnLAN/devices.store`. CloudKit sync is explicitly
+disabled; no CloudKit schema publishing is needed. The store is included in normal
+device backups. Existing profiles migrate from the previous JSON file or
+UserDefaults, preserving their IDs and order. Legacy data is removed only after
+the import commits. Failed loads block edits and retry before the next operation,
+keeping the original data intact.
 
 Only optional SecureOn passwords use the device-only Keychain; passwords are
-never included in the JSON or retained in the saved-device list. Enable **Use
-SecureOn** to enter a password. When editing, leave the password blank to keep it,
+never included in the SwiftData schema or retained in the saved-device list.
+Enable **Use SecureOn** to enter a password. When editing, leave the password blank to keep it,
 or turn off the toggle to remove it. Profiles remember that a password is required,
 so restoring to another device prompts for re-entry instead of sending a packet
 without SecureOn. The protocol transmits SecureOn unencrypted.

@@ -38,44 +38,6 @@ struct WakeOnLANCredentials {
     }
 }
 
-struct WakeOnLANStorage {
-    static let legacyDefaultsKey = "wakeOnLANDevices"
-    static var defaultURL: URL {
-        URL.applicationSupportDirectory.appending(path: "WakeOnLAN/devices.json")
-    }
-
-    var fileURL = Self.defaultURL
-    var legacyDefaults = UserDefaults.standard
-
-    func load(credentialExists: (UUID) throws -> Bool) throws -> [WakeDevice] {
-        let data: Data
-        do {
-            data = try Data(contentsOf: fileURL)
-        } catch CocoaError.fileReadNoSuchFile {
-            guard let legacy = legacyDefaults.data(forKey: Self.legacyDefaultsKey) else { return [] }
-            var devices = try JSONDecoder().decode([WakeDevice].self, from: legacy)
-            for index in devices.indices {
-                // Inspect existence without reading the protected password during migration.
-                devices[index].requiresSecureOn = try credentialExists(devices[index].id)
-            }
-            try save(devices)
-            legacyDefaults.removeObject(forKey: Self.legacyDefaultsKey)
-            return devices
-        }
-        let devices = try JSONDecoder().decode([WakeDevice].self, from: data)
-        // Finish cleanup if a previous migration stopped after committing the JSON file.
-        legacyDefaults.removeObject(forKey: Self.legacyDefaultsKey)
-        return devices
-    }
-
-    func save(_ devices: [WakeDevice]) throws {
-        let data = try JSONEncoder().encode(devices)
-        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true)
-        try data.write(to: fileURL, options: .atomic)
-    }
-}
-
 @MainActor
 @Observable
 final class WakeOnLANStore {
@@ -91,10 +53,10 @@ final class WakeOnLANStore {
     @ObservationIgnored private let sender: (WakeDevice) async throws -> Void
     @ObservationIgnored private var loadingError: Error?
 
-    init(storage: WakeOnLANStorage = WakeOnLANStorage(),
+    init(storage: WakeOnLANStorage? = nil,
          credentials: WakeOnLANCredentials = .keychain,
          sender: @escaping (WakeDevice) async throws -> Void = WakeOnLAN.send) {
-        self.storage = storage
+        self.storage = storage ?? WakeOnLANStorage()
         self.credentials = credentials
         self.sender = sender
         do {
@@ -197,7 +159,7 @@ final class WakeOnLANStore {
     }
 
     private func ensureLoaded() throws {
-        // Retry transient file/migration errors; never overwrite data from a failed load.
+        // Retry transient store/migration errors; never overwrite data from a failed load.
         if loadingError != nil { try load() }
     }
 

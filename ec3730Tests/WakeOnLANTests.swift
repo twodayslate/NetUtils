@@ -186,9 +186,10 @@ final class WakeOnLANTests: XCTestCase {
             XCTAssertTrue(String(localized: error.localizedStringResource).contains("Local Network"))
         }
         XCTAssertNil(store.sendingID)
-        try Data("broken".utf8).write(to: context.storage.fileURL)
+        let unreadable = try WakeOnLANTestContext(test: self)
+        try Data("broken".utf8).write(to: unreadable.storage.legacyJSONURL)
         let query = WakeDeviceQuery()
-        query.store = WakeOnLANStore(storage: context.storage)
+        query.store = WakeOnLANStore(storage: unreadable.storage)
         do {
             _ = try await query.suggestedEntities()
             XCTFail("Unreadable storage must not look like an empty list")
