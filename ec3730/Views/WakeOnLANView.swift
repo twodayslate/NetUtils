@@ -200,15 +200,24 @@ private struct WakeDeviceEditor: View {
                 """)
             }
             Section {
-                SecureField("SecureOn Password (Optional)", text: $device.secureOnPassword)
-                    .focused($focusedField, equals: .password)
-                    .accessibilityIdentifier("wol-password")
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                Toggle("Use SecureOn", isOn: $device.requiresSecureOn)
+                    .accessibilityIdentifier("wol-use-secureon")
+                    .onChange(of: device.requiresSecureOn) { _, enabled in
+                        if !enabled { device.secureOnPassword = "" }
+                    }
+                if device.requiresSecureOn {
+                    SecureField("SecureOn Password", text: $device.secureOnPassword)
+                        .focused($focusedField, equals: .password)
+                        .accessibilityIdentifier("wol-password")
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
             } footer: {
                 Text("""
                 Only for devices configured with a six-byte SecureOn password. Enter 12 hexadecimal digits. \
-                SecureOn is sent in the packet and is not encrypted.
+                When editing, leave the password blank to keep it, or turn off Use SecureOn to remove it. \
+                Re-enter the password after restoring to another device. SecureOn is sent in the packet \
+                and is not encrypted.
                 """)
             }
         }

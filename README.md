@@ -58,8 +58,18 @@ changes take effect without editing the saved device. Unicast waking still
 depends on the target network delivering the packet to the sleeping computer.
 Saved devices can be edited or deleted, and the page can be pinned and
 reordered through Settings. A successful send reports transmission, since
-Wake-on-LAN has no acknowledgement. Optional SecureOn passwords are stored in
-the device-only Keychain and transmitted unencrypted by the protocol.
+Wake-on-LAN has no acknowledgement. Device profiles use a Codable JSON file at
+`Library/Application Support/WakeOnLAN/devices.json`, saved atomically. Existing
+profiles migrate from UserDefaults after the JSON file is successfully written.
+Failed loads block edits and retry before the next operation, keeping the original
+data intact.
+
+Only optional SecureOn passwords use the device-only Keychain; passwords are
+never included in the JSON or retained in the saved-device list. Enable **Use
+SecureOn** to enter a password. When editing, leave the password blank to keep it,
+or turn off the toggle to remove it. Profiles remember that a password is required,
+so restoring to another device prompts for re-entry instead of sending a packet
+without SecureOn. The protocol transmits SecureOn unencrypted.
 
 For Macs, enable **Wake for network access** in System Settings and keep the Mac
 powered on and connected to power. A magic packet cannot power up a shut-down

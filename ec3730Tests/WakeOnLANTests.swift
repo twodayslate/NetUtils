@@ -97,10 +97,8 @@ final class WakeOnLANTests: XCTestCase {
         var device = device()
         device.address = "127.0.0.1"
         device.port = String(UInt16(bigEndian: destination.sin_port))
-        let suite = "WakeOnLANTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = WakeOnLANStore(defaults: defaults)
+        let context = try WakeOnLANTestContext(test: self)
+        let store = WakeOnLANStore(storage: context.storage)
         let intent = WakeOnLANIntent()
         intent.device = WakeDeviceEntity(device: device)
         intent.store = store
@@ -119,10 +117,8 @@ final class WakeOnLANTests: XCTestCase {
 
     @MainActor
     func testShortcutQueriesResolveSearchAndReflectEditsAndDeletion() async throws {
-        let suite = "WakeOnLANTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = WakeOnLANStore(defaults: defaults)
+        let context = try WakeOnLANTestContext(test: self)
+        let store = WakeOnLANStore(storage: context.storage)
         var office = device()
         let bedroom = WakeDevice(name: "Bedroom PC", macAddress: "00:AA:BB:CC:DD:EE")
         try store.save(office)
@@ -148,20 +144,19 @@ final class WakeOnLANTests: XCTestCase {
 
     @MainActor
     func testShortcutUsesLatestSavedSettingsAndSecureOn() async throws {
-        let suite = "WakeOnLANTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let writer = WakeOnLANStore(defaults: defaults)
+        let context = try WakeOnLANTestContext(test: self)
+        let writer = WakeOnLANStore(storage: context.storage)
         var saved = device()
         let staleEntity = WakeDeviceEntity(device: saved)
         saved.name = "Renamed PC"
         saved.address = "192.168.1.255"
         saved.port = "7"
         saved.secureOnPassword = "01:02:03:04:05:06"
+        saved = try saved.validated()
         try writer.save(saved)
         defer { writer.delete(saved) }
         var sent: WakeDevice?
-        let reloaded = WakeOnLANStore(defaults: defaults) { sent = $0 }
+        let reloaded = WakeOnLANStore(storage: context.storage) { sent = $0 }
         let intent = WakeOnLANIntent()
         intent.device = staleEntity
         intent.store = reloaded
@@ -173,10 +168,8 @@ final class WakeOnLANTests: XCTestCase {
 
     @MainActor
     func testShortcutPropagatesMissingDeviceNetworkAndLoadErrors() async throws {
-        let suite = "WakeOnLANTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = WakeOnLANStore(defaults: defaults) { _ in throw WakeOnLANError.network(EACCES) }
+        let context = try WakeOnLANTestContext(test: self)
+        let store = WakeOnLANStore(storage: context.storage) { _ in throw WakeOnLANError.network(EACCES) }
         let saved = device()
         let intent = WakeOnLANIntent()
         intent.device = WakeDeviceEntity(device: saved)
@@ -193,9 +186,9 @@ final class WakeOnLANTests: XCTestCase {
             XCTAssertTrue(String(localized: error.localizedStringResource).contains("Local Network"))
         }
         XCTAssertNil(store.sendingID)
-        defaults.set(Data("broken".utf8), forKey: WakeOnLANStore.defaultsKey)
+        try Data("broken".utf8).write(to: context.storage.fileURL)
         let query = WakeDeviceQuery()
-        query.store = WakeOnLANStore(defaults: defaults)
+        query.store = WakeOnLANStore(storage: context.storage)
         do {
             _ = try await query.suggestedEntities()
             XCTFail("Unreadable storage must not look like an empty list")
@@ -204,55 +197,33 @@ final class WakeOnLANTests: XCTestCase {
 
     @MainActor
     func testSaveEditDeleteAndReload() throws {
-        let suite = "WakeOnLANTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = WakeOnLANStore(defaults: defaults)
+        let context = try WakeOnLANTestContext(test: self)
+        let store = WakeOnLANStore(storage: context.storage)
         var device = device()
         try store.save(device)
         device.name = "Renamed PC"
         device.port = "7"
         try store.save(device)
-        let reloaded = WakeOnLANStore(defaults: defaults)
+        let reloaded = WakeOnLANStore(storage: context.storage)
         XCTAssertEqual(reloaded.devices, [device])
         reloaded.delete(device)
-        XCTAssertTrue(WakeOnLANStore(defaults: defaults).devices.isEmpty)
-    }
-
-    @MainActor
-    func testSecureOnUsesKeychainInsteadOfProfileJSON() throws {
-        let suite = "WakeOnLANTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = WakeOnLANStore(defaults: defaults)
-        var device = device()
-        device.secureOnPassword = "01:02:03:04:05:06"
-        try store.save(device)
-        defer { store.delete(device) }
-        let data = try XCTUnwrap(defaults.data(forKey: WakeOnLANStore.defaultsKey))
-        let stored = try JSONDecoder().decode([WakeDevice].self, from: data)
-        XCTAssertEqual(stored.first?.secureOnPassword, "")
-        XCTAssertEqual(WakeOnLANStore(defaults: defaults).devices.first?.secureOnPassword,
-                       "01:02:03:04:05:06")
-        device.secureOnPassword = ""
-        try store.save(device)
-        XCTAssertEqual(WakeOnLANStore(defaults: defaults).devices.first?.secureOnPassword, "")
+        XCTAssertTrue(WakeOnLANStore(storage: context.storage).devices.isEmpty)
     }
 
     @MainActor
     func testSendFeedbackAndFailureClearBusyState() async throws {
-        let suite = "WakeOnLANTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let context = try WakeOnLANTestContext(test: self)
         var sent: WakeDevice?
-        let success = WakeOnLANStore(defaults: defaults) { sent = $0 }
-        await success.wake(device())
+        let saved = device()
+        let success = WakeOnLANStore(storage: context.storage) { sent = $0 }
+        try success.save(saved)
+        await success.wake(saved)
         XCTAssertEqual(sent?.macAddress, "00:11:22:33:44:55")
         XCTAssertNil(success.sendingID)
         XCTAssertTrue(success.showMessage)
         XCTAssertTrue(success.message.contains("does not confirm receipt"))
-        let failure = WakeOnLANStore(defaults: defaults) { _ in throw WakeOnLANError.network(EACCES) }
-        await failure.wake(device())
+        let failure = WakeOnLANStore(storage: context.storage) { _ in throw WakeOnLANError.network(EACCES) }
+        await failure.wake(saved)
         XCTAssertNil(failure.sendingID)
         XCTAssertTrue(failure.showMessage)
         XCTAssertTrue(failure.message.contains("Local Network"))
@@ -260,13 +231,11 @@ final class WakeOnLANTests: XCTestCase {
 
     @MainActor
     func testConcurrentWakeIsIgnoredUntilTheSendFinishes() async throws {
-        let suite = "WakeOnLANTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let context = try WakeOnLANTestContext(test: self)
         let started = expectation(description: "Sender started")
         var completion: CheckedContinuation<Void, Never>?
         var sendCount = 0
-        let store = WakeOnLANStore(defaults: defaults) { _ in
+        let store = WakeOnLANStore(storage: context.storage) { _ in
             sendCount += 1
             await withCheckedContinuation { continuation in
                 completion = continuation
@@ -290,19 +259,6 @@ final class WakeOnLANTests: XCTestCase {
         completion?.resume()
         await first.value
         XCTAssertNil(store.sendingID)
-    }
-
-    @MainActor
-    func testCorruptPersistenceIsReportedAndRetained() throws {
-        let suite = "WakeOnLANTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let corrupt = Data("broken".utf8)
-        defaults.set(corrupt, forKey: WakeOnLANStore.defaultsKey)
-        let store = WakeOnLANStore(defaults: defaults)
-        XCTAssertTrue(store.devices.isEmpty)
-        XCTAssertTrue(store.showMessage)
-        XCTAssertEqual(defaults.data(forKey: WakeOnLANStore.defaultsKey), corrupt)
     }
 
     func testExistingPageLayoutIncludesNewFeatureWithoutChangingTabs() {

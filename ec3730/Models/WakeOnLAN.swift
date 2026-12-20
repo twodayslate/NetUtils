@@ -1,12 +1,14 @@
 import Darwin
 import Foundation
 
-struct WakeDevice: Codable, Equatable, Identifiable, Sendable {
+struct WakeDevice: Equatable, Identifiable, Sendable {
     var id = UUID()
     var name = ""
     var macAddress = ""
     var address = "255.255.255.255"
     var port = "9"
+    var requiresSecureOn = false
+    /// Used only by the editor and packet sender; never encoded with the profile.
     var secureOnPassword = ""
 
     func validated() throws -> WakeDevice {
@@ -32,8 +34,25 @@ struct WakeDevice: Codable, Equatable, Identifiable, Sendable {
                 throw WakeOnLANError.password
             }
             device.secureOnPassword = password.map { String(format: "%02X", $0) }.joined(separator: ":")
+            device.requiresSecureOn = true
         }
         return device
+    }
+}
+
+extension WakeDevice: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, macAddress, address, port, requiresSecureOn
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        macAddress = try values.decode(String.self, forKey: .macAddress)
+        address = try values.decode(String.self, forKey: .address)
+        port = try values.decode(String.self, forKey: .port)
+        requiresSecureOn = try values.decodeIfPresent(Bool.self, forKey: .requiresSecureOn) ?? false
     }
 }
 
@@ -44,6 +63,7 @@ enum WakeOnLANError: LocalizedError, CustomLocalizedStringResourceConvertible {
     case deviceNotFound, sendInProgress
     case storedDevices(String)
     case resolution(String)
+    case missingPassword, unavailablePassword, passwordSaveFailed
 
     var errorDescription: String? {
         String(localized: localizedStringResource)
@@ -91,6 +111,21 @@ enum WakeOnLANError: LocalizedError, CustomLocalizedStringResourceConvertible {
         case let .resolution(host):
             return """
             Could not resolve \(host) to an IPv4 address. Check the hostname, DNS, and Local Network access.
+            """
+        case .missingPassword:
+            return """
+            This device requires a SecureOn password. Edit the device in NetUtils → Pages → Wake-on-LAN \
+            and re-enter its password, or turn off Use SecureOn if the computer no longer requires it.
+            """
+        case .unavailablePassword:
+            return """
+            The SecureOn password is currently unavailable. Unlock this iPhone or iPad and try again. \
+            Your saved devices have been kept.
+            """
+        case .passwordSaveFailed:
+            return """
+            The device changes and SecureOn password could not be saved together. \
+            Re-enter the SecureOn password and try saving again.
             """
         }
     }
@@ -174,6 +209,9 @@ enum WakeOnLAN {
 
     static func magicPacket(for device: WakeDevice) throws -> Data {
         let device = try device.validated()
+        guard !device.requiresSecureOn || !device.secureOnPassword.isEmpty else {
+            throw WakeOnLANError.missingPassword
+        }
         let macBytes = try hexBytes(device.macAddress)
         var packet = Data(repeating: 0xFF, count: 6)
         for _ in 0 ..< 16 {

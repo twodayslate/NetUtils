@@ -394,7 +394,18 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["wol-validation-error"].waitForExistence(timeout: 3))
         replaceWakeField("wol-mac", with: "00:11:22:33:44:55")
         replaceWakeField("wol-address", with: "localhost")
+        let secureOn = app.switches["wol-use-secureon"]
+        secureOn.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(secureOn.value as? String, "1")
+        let password = app.secureTextFields["wol-password"]
+        XCTAssertTrue(password.waitForExistence(timeout: 3))
+        password.tap()
+        password.typeText("010203040506\n")
         saveWakeDevice()
+        let passwordPrompt = app.sheets["Save Password?"]
+        if passwordPrompt.waitForExistence(timeout: 5) {
+            passwordPrompt.buttons["Not Now"].tap()
+        }
         let edit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'wol-edit-'")).firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: 3))
         attachScreenshot("Wake-on-LAN saved device")
@@ -423,6 +434,7 @@ class EC3730UITests: XCTestCase {
         attachScreenshot("Wake-on-LAN magic packet sent")
         app.alerts.buttons["OK"].tap()
         edit.tap()
+        XCTAssertEqual(app.switches["wol-use-secureon"].value as? String, "1")
         replaceWakeField("wol-name", with: "Bedroom PC")
         replaceWakeField("wol-port", with: "7")
         saveWakeDevice()
@@ -434,6 +446,9 @@ class EC3730UITests: XCTestCase {
         app.buttons["launch-page-wakeOnLAN"].tap()
         XCTAssertTrue(app.staticTexts["Bedroom PC"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["localhost:7"].exists)
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'wol-wake-'")).firstMatch.tap()
+        XCTAssertTrue(app.alerts["Magic Packet Sent"].waitForExistence(timeout: 5))
+        app.alerts.buttons["OK"].tap()
         let saved = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'wol-edit-'")).firstMatch
         saved.swipeLeft()
         app.buttons["Delete"].firstMatch.tap()
