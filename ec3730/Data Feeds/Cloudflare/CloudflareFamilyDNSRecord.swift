@@ -15,11 +15,13 @@ struct CloudflareFamilyDNSRecord: Codable {
     let status: Int
     let truncated: Bool?
     let answers: [Answer]?
+    let comments: [String]?
 
     enum CodingKeys: String, CodingKey {
         case status = "Status"
         case truncated = "TC"
         case answers = "Answer"
+        case comments = "Comment"
     }
 
     var filterStatus: FilterStatus {
@@ -31,7 +33,14 @@ struct CloudflareFamilyDNSRecord: Codable {
         guard !addresses.isEmpty else {
             return .unknown
         }
-        // Families uses this address for both adult-content and malware blocks.
-        return addresses.contains(where: { $0.data == "0.0.0.0" }) ? .blocked : .notBlocked
+        guard addresses.contains(where: { $0.data == "0.0.0.0" }) else {
+            return .notBlocked
+        }
+        // An authoritative record can also point to 0.0.0.0. Require an explicit
+        // policy error: Blocked (15), Censored (16), or Filtered (17).
+        let hasFilteringEvidence = comments?.contains { comment in
+            ["EDE(15):", "EDE(16):", "EDE(17):"].contains(where: { comment.hasPrefix($0) })
+        } == true
+        return hasFilteringEvidence ? .blocked : .unknown
     }
 }

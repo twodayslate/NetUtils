@@ -29,7 +29,9 @@ final class CloudflareFamilyDNSUITests: XCTestCase {
         let cases = [
             ("redgifs.com", "Blocked (adult content or malware)"),
             ("example.com", "Not blocked"),
+            ("0.0.0.0.nip.io", "Unknown (DNS lookup inconclusive)"),
             ("nudity.testcategory.com", "Blocked (adult content or malware)"),
+            ("malware.testcategory.com", "Blocked (adult content or malware)"),
         ]
 
         for (host, expectedStatus) in cases {
