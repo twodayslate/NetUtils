@@ -18,6 +18,8 @@ NetUtils is a Network Utility application that can do a whole lot, including:
 
 Open **Host → History**, select a saved lookup, and tap **Changes** to compare it with the previous lookup for the exact same URL. Choose **Earlier lookup** to compare against another saved date. Changed fields show their earlier and later values, grouped by service; unchanged services can also be shown.
 
+Choose **Inline** for stacked earlier/later values or **Side by Side** for aligned columns. The layout control stays visible while scrolling, and the app remembers your choice. Both layouts show the same complete values, with −/+ markers and tinted backgrounds.
+
 Comparisons use saved results, so they need no new requests. A service recorded in only one lookup may have been skipped or failed in the other lookup. Arrays are shown as complete before-and-after values, including changes in order.
 
 ## Requirements

@@ -5,6 +5,7 @@ struct HostQueryChangesView: View {
     @ObservedObject var group: HostDataGroup
     @FetchRequest private var earlierQueries: FetchedResults<HostDataGroup>
     @State private var selectedID: NSManagedObjectID?
+    @AppStorage("hostQueryDiffLayout") private var layout: HostQueryDiffLayout = .inline
     private let dateFormat = Date.FormatStyle(date: .numeric, time: .standard)
 
     init(group: HostDataGroup) {
@@ -44,7 +45,10 @@ struct HostQueryChangesView: View {
                         """)
                     }
 
-                    HostQueryChangesContent(earlier: earlierQuery, later: group)
+                    HostQueryChangesContent(earlier: earlierQuery, later: group, layout: layout)
+                }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    HostQueryDiffLayoutPicker(selection: $layout)
                 }
             } else {
                 ContentUnavailableView {
@@ -62,9 +66,30 @@ struct HostQueryChangesView: View {
     }
 }
 
+private enum HostQueryDiffLayout: String {
+    case inline, sideBySide
+}
+
+private struct HostQueryDiffLayoutPicker: View {
+    @Binding var selection: HostQueryDiffLayout
+
+    var body: some View {
+        Picker("Diff layout", selection: $selection) {
+            Text("Inline").tag(HostQueryDiffLayout.inline)
+            Text("Side by Side").tag(HostQueryDiffLayout.sideBySide)
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("diffLayoutPicker")
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+}
+
 private struct HostQueryChangesContent: View {
     @ObservedObject var earlier: HostDataGroup
     @ObservedObject var later: HostDataGroup
+    let layout: HostQueryDiffLayout
     @State private var showUnchanged = false
 
     var body: some View {
@@ -96,13 +121,14 @@ private struct HostQueryChangesContent: View {
         }
 
         ForEach(comparison.services.filter { showUnchanged || $0.hasChanges }) { service in
-            HostServiceChangesSection(service: service)
+            HostServiceChangesSection(service: service, layout: layout)
         }
     }
 }
 
 private struct HostServiceChangesSection: View {
     let service: HostQueryComparison.ServiceChange
+    let layout: HostQueryDiffLayout
 
     var body: some View {
         Section {
@@ -121,7 +147,7 @@ private struct HostServiceChangesSection: View {
             }
 
             ForEach(service.fields) { field in
-                HostFieldChangeRow(change: field)
+                HostFieldChangeRow(change: field, layout: layout)
             }
         } header: {
             Text(service.service)
@@ -132,6 +158,7 @@ private struct HostServiceChangesSection: View {
 
 private struct HostFieldChangeRow: View {
     let change: HostQueryComparison.FieldChange
+    let layout: HostQueryDiffLayout
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -139,13 +166,34 @@ private struct HostFieldChangeRow: View {
                 Text("Result").font(.headline)
             } else {
                 Text(change.field)
-                    .font(.headline.monospaced())
+                    .font(.subheadline.monospaced().weight(.semibold))
                     .textSelection(.enabled)
             }
-            HostChangeValue(value: change.earlier, isEarlier: true)
-            HostChangeValue(value: change.later, isEarlier: false)
+            HostFieldChangeValues(change: change, layout: layout)
         }
         .padding(.vertical, 4)
+    }
+}
+
+private struct HostFieldChangeValues: View {
+    let change: HostQueryComparison.FieldChange
+    let layout: HostQueryDiffLayout
+
+    var body: some View {
+        if layout == .inline {
+            VStack(alignment: .leading, spacing: 1) {
+                HostChangeValue(value: change.earlier, isEarlier: true)
+                HostChangeValue(value: change.later, isEarlier: false)
+            }
+            .clipShape(.rect(cornerRadius: 12))
+        } else {
+            HStack(alignment: .top, spacing: 1) {
+                HostChangeValue(value: change.earlier, isEarlier: true)
+                HostChangeValue(value: change.later, isEarlier: false)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .clipShape(.rect(cornerRadius: 12))
+        }
     }
 }
 
@@ -154,7 +202,7 @@ private struct HostChangeValue: View {
     let isEarlier: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
             Label {
                 if isEarlier {
                     Text("Earlier")
@@ -162,10 +210,10 @@ private struct HostChangeValue: View {
                     Text("Later")
                 }
             } icon: {
-                Image(systemName: isEarlier ? "minus.circle" : "plus.circle")
+                Image(systemName: isEarlier ? "minus" : "plus")
+                    .foregroundStyle(isEarlier ? Color.orange : Color.green)
             }
             .font(.caption.bold())
-            .foregroundStyle(isEarlier ? Color.orange : Color.green)
             if let value {
                 Text(value)
                     .font(.callout.monospaced())
@@ -175,5 +223,9 @@ private struct HostChangeValue: View {
                 Text("Not recorded").foregroundStyle(.secondary)
             }
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background((isEarlier ? Color.orange : Color.green).opacity(0.1))
+        .accessibilityElement(children: .combine)
     }
 }
