@@ -70,4 +70,5 @@ They cover accepted/refused TCP connections, actual UDP replies and silent UDP
 endpoints, bounded concurrency, retries, prompt cancellation, stale-result
 suppression, address/port validation, privacy declarations, and export escaping.
 UI coverage exercises the tab, scan controls, custom-port validation, TCP results,
-full-range cancellation, and Bonjour start/stop.
+full-range cancellation, Bonjour start/stop, and carrying a discovered service's
+resolved host and port into the scan form without starting a scan.

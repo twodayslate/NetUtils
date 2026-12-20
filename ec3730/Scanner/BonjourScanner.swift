@@ -24,7 +24,7 @@ struct BonjourService: Identifiable, Hashable, Sendable {
     ]
 
     static func txtRecords(_ record: NWTXTRecord) -> [String: String] {
-        Dictionary(uniqueKeysWithValues: record.map { key, entry in
+        Dictionary(record.map { key, entry in
             let value: String
             switch entry {
             case .none, .empty: value = ""
@@ -33,7 +33,7 @@ struct BonjourService: Identifiable, Hashable, Sendable {
             @unknown default: value = ""
             }
             return (key, value)
-        })
+        }, uniquingKeysWith: { first, _ in first })
     }
 }
 

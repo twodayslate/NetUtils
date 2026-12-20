@@ -6,6 +6,7 @@
 //  Copyright © 2018 Zachary Gorak. All rights reserved.
 //
 
+import Network
 import XCTest
 
 class EC3730UITests: XCTestCase {
@@ -22,11 +23,17 @@ class EC3730UITests: XCTestCase {
 
         // In UI tests it is usually best to stop immediately when a failure occurs.
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
         // UI tests must launch the application that they test. Doing this in setup will make sure it happens for each test method.
         app = XCUIApplication()
         app.launchArguments += ["UI-Testing"]
         setupSnapshot(app)
         app.launch()
+        let portrait = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = self.app.windows.firstMatch.frame
+            return frame.height > frame.width
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [portrait], timeout: 5), .completed)
 
         let locationPermission = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             .alerts.buttons["Allow While Using App"]
@@ -98,6 +105,38 @@ class EC3730UITests: XCTestCase {
         scan.tap()
         XCTAssertTrue(app.staticTexts["Scan stopped"].waitForExistence(timeout: 5))
         XCTAssertTrue(host.isEnabled)
+    }
+
+    func testBonjourServiceFillsPortScanner() throws {
+        let name = "000 NetUtils Scanner-\(UUID().uuidString.prefix(8))"
+        let listener = try NWListener(using: .tcp, on: .any)
+        defer { listener.cancel() }
+        listener.service = NWListener.Service(name: name, type: "_http._tcp")
+        listener.newConnectionHandler = { $0.cancel() }
+        let ready = expectation(description: "Local Bonjour fixture is listening")
+        listener.stateUpdateHandler = { state in
+            if case .ready = state { ready.fulfill() }
+        }
+        listener.start(queue: DispatchQueue(label: "netutils.ui-tests.bonjour"))
+        wait(for: [ready], timeout: 5)
+        let port = try XCTUnwrap(listener.port).rawValue
+
+        openVC("Scanner")
+        app.segmentedControls["scanner-mode"].buttons["Bonjour"].tap()
+        app.buttons["bonjour-discover"].tap()
+        let service = app.buttons["bonjour-service-\(name)"].firstMatch
+        XCTAssertTrue(service.waitForExistence(timeout: 10))
+        service.tap()
+        let useService = app.buttons["bonjour-use-service"]
+        XCTAssertTrue(useService.waitForExistence(timeout: 10))
+        useService.tap()
+        let host = app.textFields["scanner-host"]
+        XCTAssertTrue(host.waitForExistence(timeout: 5))
+        XCTAssertTrue((host.value as? String)?.contains(".local") == true)
+        XCTAssertEqual(app.textFields["scanner-ports"].value as? String, String(port))
+        XCTAssertTrue(app.buttons["scanner-scan"].isEnabled)
+        XCTAssertFalse(app.staticTexts["Stop scan"].exists)
+        XCTAssertFalse(app.staticTexts["Scan complete"].exists)
     }
 
     func testSnapshots() {
@@ -515,15 +554,19 @@ class EC3730UITests: XCTestCase {
         backToSettings()
         app.buttons["edit-page-order"].tap()
         XCTAssertFalse(app.staticTexts["More"].exists)
-        XCTAssertTrue(app.staticTexts["All pages fit in the tab bar."].exists)
+        let footer = app.staticTexts["All pages fit in the tab bar."]
+        for _ in 0 ..< 4 where !footer.exists {
+            app.swipeUp()
+        }
+        XCTAssertTrue(footer.exists)
         attachScreenshot("iPad Settings without overflow")
         app.buttons["close-pages-settings"].tap()
         showSidebar()
-        let device = app.collectionViews.cells["Scanner"].firstMatch
+        let scanner = app.collectionViews.cells["Scanner"].firstMatch
         let source = app.collectionViews.cells["View Source"].firstMatch
         let pages = app.collectionViews.cells["Pages"].firstMatch
-        XCTAssertTrue(device.waitForExistence(timeout: 5))
-        XCTAssertLessThan(device.frame.minY, source.frame.minY)
+        XCTAssertTrue(scanner.waitForExistence(timeout: 5))
+        XCTAssertLessThan(scanner.frame.minY, source.frame.minY)
         XCTAssertLessThan(source.frame.minY, pages.frame.minY)
         attachScreenshot("iPad native sidebar follows saved order")
 
@@ -531,8 +574,8 @@ class EC3730UITests: XCTestCase {
         app.launchArguments.removeAll { $0 == "UI-Testing" }
         app.launch()
         showSidebar()
-        XCTAssertTrue(device.waitForExistence(timeout: 5))
-        XCTAssertLessThan(device.frame.minY, source.frame.minY)
+        XCTAssertTrue(scanner.waitForExistence(timeout: 5))
+        XCTAssertLessThan(scanner.frame.minY, source.frame.minY)
         XCTAssertLessThan(source.frame.minY, pages.frame.minY)
     }
 
@@ -568,13 +611,16 @@ class EC3730UITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
         XCTAssertTrue(tabButtons["More"].waitForExistence(timeout: 5))
         XCTAssertTrue(tabButtons["Pages"].exists)
-        XCTAssertFalse(tabButtons["Device"].exists)
+        XCTAssertFalse(tabButtons["Scanner"].exists)
 
         openVC("Settings")
         app.buttons["edit-page-order"].tap()
-        let device = app.buttons["device-settings-link"]
-        XCTAssertTrue(device.waitForExistence(timeout: 5))
-        XCTAssertTrue(device.label.contains("More"))
+        let scanner = app.buttons["scanner-settings-link"]
+        for _ in 0 ..< 4 where !scanner.exists {
+            app.swipeUp()
+        }
+        XCTAssertTrue(scanner.waitForExistence(timeout: 5))
+        XCTAssertTrue(scanner.label.contains("More"))
         tabButtons["Pages"].tap()
         XCTAssertTrue(app.buttons["launch-page-host"].waitForExistence(timeout: 5))
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
