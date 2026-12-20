@@ -2,13 +2,6 @@ import Combine
 import Foundation
 import SwiftUI
 
-actor ActorArray<T> {
-    var values: [T] = []
-    func append(_ values: [T]) {
-        self.values.append(contentsOf: values)
-    }
-}
-
 @MainActor
 class HostViewModel: ObservableObject {
     @Published var sections: [HostViewSection] {
@@ -77,47 +70,50 @@ class HostViewModel: ObservableObject {
 
     @Published var isQuerying: Bool = false
 
-    private var workItems = [DispatchWorkItem]()
-    private let _queue = DispatchQueue(label: "HostViewModelQueue")
+    private var latestRequestID: UUID?
+    private var queryTasks = [Task<Error?, Never>]()
 
     func query(url: URL? = nil, completion block: (([Error]) -> Void)? = nil) async {
         cancel()
+        let requestID = UUID()
+        latestRequestID = requestID
         isQuerying = true
         await StoreKitModel.shared.refreshEntitlements()
+        guard latestRequestID == requestID else { return }
 
-        let group = DispatchGroup()
-        let errors = ActorArray<Error>()
-
-        for section in sections {
-            group.enter()
-
+        let tasks: [Task<Error?, Never>] = sections.map { section in
             Task {
-                DispatchWorkItem {
-                    Task {
-                        do {
-                            _ = try await section.sectionModel.query(url: url)
-                        } catch {
-                            await errors.append([error])
-                        }
-                        group.leave()
-                    }
-                }.perform()
+                guard !Task.isCancelled, self.latestRequestID == requestID else { return nil }
+                do {
+                    _ = try await section.sectionModel.query(url: url)
+                    return nil
+                } catch {
+                    return error
+                }
             }
         }
+        queryTasks = tasks
 
-        group.notify(queue: .main) {
-            Task {
-                self.isQuerying = false
-                await block?(errors.values)
+        var errors = [Error]()
+        for task in tasks {
+            if let error = await task.value {
+                errors.append(error)
             }
         }
+        // Only the current lookup may finish the UI state or save its results to history.
+        guard latestRequestID == requestID else { return }
+        latestRequestID = nil
+        queryTasks.removeAll()
+        isQuerying = false
+        block?(errors)
     }
 
     func cancel() {
-        for item in workItems {
-            item.cancel()
+        latestRequestID = nil
+        for task in queryTasks {
+            task.cancel()
         }
-        workItems.removeAll()
+        queryTasks.removeAll()
         isQuerying = false
     }
 }

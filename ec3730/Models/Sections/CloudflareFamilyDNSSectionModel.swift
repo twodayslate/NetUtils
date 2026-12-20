@@ -1,6 +1,9 @@
 import Foundation
 
 class CloudflareFamilyDNSSectionModel: HostSectionModel {
+    @MainActor
+    private var latestRequestID: UUID?
+
     required convenience init() {
         self.init(CloudflareFamilyDNS.current, service: CloudflareFamilyDNS.lookupService)
     }
@@ -45,6 +48,9 @@ class CloudflareFamilyDNSSectionModel: HostSectionModel {
     @MainActor
     @discardableResult
     override func query(url: URL? = nil) async throws -> Data {
+        try Task.checkCancellation()
+        let requestID = UUID()
+        latestRequestID = requestID
         reset()
         guard let host = url?.host, !host.isEmpty else {
             throw URLError(.badURL)
@@ -53,6 +59,10 @@ class CloudflareFamilyDNSSectionModel: HostSectionModel {
         latestQueryDate = .now
 
         let record: CloudflareFamilyDNSRecord = try await service.query(["host": host])
+        try Task.checkCancellation()
+        guard latestRequestID == requestID else {
+            throw CancellationError()
+        }
         return try configure(with: record)
     }
 }
