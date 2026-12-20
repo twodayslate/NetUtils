@@ -360,6 +360,7 @@ struct PingSwiftUIViewController: View {
                         Image(systemName: "clock")
                     }
                 )
+                .accessibilityLabel("History")
                 .disabled(pings.isEmpty)
             })
         }).sheet(isPresented: $showSettings, content: {
@@ -404,7 +405,7 @@ struct PingSwiftUIViewController: View {
         let workGroup = DispatchGroup()
         workGroup.enter()
         DispatchQueue.global(qos: .userInitiated).async {
-            if let pinger = try? SwiftyPing(host: host, configuration: config, queue: .main) {
+            if let pinger = try? SwiftyPing(host: host, configuration: config, queue: .global()) {
                 self.pinger = pinger
                 workGroup.leave()
             } else {
@@ -435,54 +436,57 @@ struct PingSwiftUIViewController: View {
             draft.entries.append("PING " + host)
 
             pinger?.observer = { response in
-                print(response)
-                if saveThisSession {
-                    let item = PingItem(context: persistenceController.container.viewContext, response: response)
-                    ps?.pings.insert(item)
-                    do {
-                        try ps?.managedObjectContext?.save()
-                    } catch {
-                        print("error\(error)")
+                // SwiftyPing dispatches synchronously; hop asynchronously before touching UI or Core Data.
+                DispatchQueue.main.async {
+                    print(response)
+                    if saveThisSession {
+                        let item = PingItem(context: persistenceController.container.viewContext, response: response)
+                        ps?.pings.insert(item)
+                        do {
+                            try ps?.managedObjectContext?.save()
+                        } catch {
+                            print("error\(error)")
+                        }
                     }
-                }
 
-                if let error = response.error {
-                    statistics.record(latencyMilliseconds: nil)
-                    draft.entries.append(error.localizedDescription)
-                } else {
-                    let duration = response.duration
-                    let latency = duration * 1000
-                    statistics.record(latencyMilliseconds: latency)
-                    draft.entries.append("\(response.byteCount ?? 0) bytes from \(response.ipAddress ?? "") icmp_seq=\(response.sequenceNumber) time=\(latency) ms")
-                }
-
-                if !pingIndefinity, statistics.transmitted >= pingCount {
-                    pinger?.stopPinging()
-                    isPinging = false
-
-                    draft.entries.append("--- \(host) ping statistics ---")
-
-                    // 5 packets transmitted, 5 packets received, 0.0% packet loss
-                    draft.entries.append("\(statistics.transmitted) packets transmitted, ")
-                    draft.entries.append("\(statistics.received) received, ")
-                    if statistics.transmitted == statistics.received {
-                        draft.entries.append("0.0% packet loss")
-                    } else if statistics.received == 0 {
-                        draft.entries.append("100% packet loss")
+                    if let error = response.error {
+                        statistics.record(latencyMilliseconds: nil)
+                        draft.entries.append(error.localizedDescription)
                     } else {
-                        draft.entries.append(String(format: "%0.1f%% packet loss", statistics.packetLossPercentage))
+                        let duration = response.duration
+                        let latency = duration * 1000
+                        statistics.record(latencyMilliseconds: latency)
+                        draft.entries.append("\(response.byteCount ?? 0) bytes from \(response.ipAddress ?? "") icmp_seq=\(response.sequenceNumber) time=\(latency) ms")
                     }
 
-                    // round-trip min/avg/max/stddev = 14.063/21.031/28.887/4.718 ms
-                    var stats = "round-trip min/avg/max = "
-                    if let minimum = statistics.minimumLatencyMilliseconds,
-                       let average = statistics.averageLatencyMilliseconds,
-                       let maximum = statistics.maximumLatencyMilliseconds {
-                        stats += String(format: "%0.3f/%0.3f/%0.4f ms", minimum, average, maximum)
-                    } else {
-                        stats += "n/a"
+                    if !pingIndefinity, statistics.transmitted >= pingCount {
+                        pinger?.stopPinging()
+                        isPinging = false
+
+                        draft.entries.append("--- \(host) ping statistics ---")
+
+                        // 5 packets transmitted, 5 packets received, 0.0% packet loss
+                        draft.entries.append("\(statistics.transmitted) packets transmitted, ")
+                        draft.entries.append("\(statistics.received) received, ")
+                        if statistics.transmitted == statistics.received {
+                            draft.entries.append("0.0% packet loss")
+                        } else if statistics.received == 0 {
+                            draft.entries.append("100% packet loss")
+                        } else {
+                            draft.entries.append(String(format: "%0.1f%% packet loss", statistics.packetLossPercentage))
+                        }
+
+                        // round-trip min/avg/max/stddev = 14.063/21.031/28.887/4.718 ms
+                        var stats = "round-trip min/avg/max = "
+                        if let minimum = statistics.minimumLatencyMilliseconds,
+                           let average = statistics.averageLatencyMilliseconds,
+                           let maximum = statistics.maximumLatencyMilliseconds {
+                            stats += String(format: "%0.3f/%0.3f/%0.4f ms", minimum, average, maximum)
+                        } else {
+                            stats += "n/a"
+                        }
+                        draft.entries.append("\(stats)\n")
                     }
-                    draft.entries.append("\(stats)\n")
                 }
             }
 

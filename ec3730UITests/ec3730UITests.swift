@@ -59,6 +59,25 @@ class EC3730UITests: XCTestCase {
         snapshot("ViewSource")
     }
 
+    func testPingCompletesAndSavesLoopbackResult() {
+        openVC("Ping")
+        let field = app.textFields["google.com"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("127.0.0.1")
+        app.buttons["ping"].tap()
+
+        XCTAssertTrue(app.staticTexts["--- 127.0.0.1 ping statistics ---"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["0.0% packet loss"].exists)
+        XCTAssertTrue(app.buttons["ping"].isEnabled)
+
+        app.buttons["History"].tap()
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
+        app.cells.containing(.staticText, identifier: "127.0.0.1").firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["127.0.0.1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["#0"].exists)
+    }
+
     func testDefaultPagesAndHiddenNavigation() {
         let tabs = tabButtons
         for title in ["Host", "Connectivity", "Ping", "Device", "Pages"] {
