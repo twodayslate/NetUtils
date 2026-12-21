@@ -58,7 +58,8 @@
     <div><div class="eyebrow">NetUtils / Screenshot design review</div><h1>Before & after.</h1><p class="sub">The published App Store set beside the new Picasso designs.</p></div>
     <a class="download" href="README.md">Picasso project details <span aria-hidden="true">↗</span></a>
   </header>
-  <nav class="tabs" aria-label="Compare a feature">
+  <nav class="tabs" id="platforms" aria-label="Device"><button data-platform="ipad" aria-pressed="true">iPad · 13-inch</button><button data-platform="iphone" aria-pressed="false">iPhone · 6.5-inch</button></nav>
+  <nav class="tabs" id="features" aria-label="Compare a feature">
     <button data-key="ping" aria-pressed="true">Ping</button>
     <button data-key="history" aria-pressed="false">Host / History</button>
     <button data-key="connectivity" aria-pressed="false">Connectivity</button>
@@ -68,23 +69,23 @@
   <div class="comparison" aria-live="polite">
     <section class="panel before">
       <div class="panel-head"><span class="label">BEFORE</span><span class="tag">Live App Store · v26.0.0</span></div>
-      <div class="stage"><a id="before-link" href="before/iphone/06.jpg" target="_blank"><img id="before-image" src="before/iphone/06.jpg" alt="Published App Store Ping screenshot"></a></div>
-      <p class="caption" id="before-caption">Long headline, older home-button frame, and a small view of Ping output.</p>
+      <div class="stage"><a id="before-link" href="before/ipad/06.jpg" target="_blank"><img id="before-image" src="before/ipad/06.jpg" alt="Published App Store Ping screenshot"></a></div>
+      <p class="caption" id="before-caption">The earlier iPad Ping interface, with a longer headline and smaller console output.</p>
     </section>
     <section class="panel after">
-      <div class="panel-head"><span class="label">AFTER</span><span class="tag">Picasso · 6.5-inch iPhone</span></div>
-      <div class="stage"><a id="after-link" href="after/02-ping.jpg" target="_blank"><img id="after-image" src="after/02-ping.jpg" alt="New Picasso Ping screenshot"></a></div>
-      <p class="caption" id="after-caption">Refreshed from master 075e184: black safe areas, current controls, and real Ping results at 9:41.</p>
+      <div class="panel-head"><span class="label">AFTER</span><span class="tag">Picasso · 13-inch iPad</span></div>
+      <div class="stage"><a id="after-link" href="after/ipad/02-ping.jpg" target="_blank"><img id="after-image" src="after/ipad/02-ping.jpg" alt="New Picasso Ping screenshot"></a></div>
+      <p class="caption" id="after-caption">Native iPad capture from master 3a0fb07: five real loopback responses, no packet loss, and a 9:41 status bar.</p>
     </section>
   </div>
   <p class="note">Images keep their original aspect ratios and are shown at equal height. Select an image to inspect it at full resolution.</p>
-  <div class="section-head"><h2>The new set</h2><span>Five editable iPhone designs</span></div>
-  <div class="gallery">
-    <a href="after/01-lookup-history.jpg" target="_blank"><img src="after/01-lookup-history.jpg" alt="Every lookup. Remembered." loading="lazy"><small>01 / Lookup history</small></a>
-    <a href="after/02-ping.jpg" target="_blank"><img src="after/02-ping.jpg" alt="See every response." loading="lazy"><small>02 / Ping</small></a>
-    <a href="after/03-connectivity.jpg" target="_blank"><img src="after/03-connectivity.jpg" alt="Know your connection." loading="lazy"><small>03 / Connectivity</small></a>
-    <a href="after/04-source.jpg" target="_blank"><img src="after/04-source.jpg" alt="Look beneath the page." loading="lazy"><small>04 / View Source</small></a>
-    <a href="after/05-dark-mode.jpg" target="_blank"><img src="after/05-dark-mode.jpg" alt="A clear view. Day or night." loading="lazy"><small>05 / Dark Mode</small></a>
+  <div class="section-head"><h2>The new set</h2><span id="gallery-label">Five editable iPad designs · 2064 × 2752</span></div>
+  <div class="gallery" id="new-gallery">
+    <a href="after/ipad/01-lookup-history.jpg" target="_blank"><img src="after/ipad/01-lookup-history.jpg" alt="Every lookup. Remembered." loading="lazy"><small>01 / Lookup history</small></a>
+    <a href="after/ipad/02-ping.jpg" target="_blank"><img src="after/ipad/02-ping.jpg" alt="See every response." loading="lazy"><small>02 / Ping</small></a>
+    <a href="after/ipad/03-connectivity.jpg" target="_blank"><img src="after/ipad/03-connectivity.jpg" alt="Know your connection." loading="lazy"><small>03 / Connectivity</small></a>
+    <a href="after/ipad/04-source.jpg" target="_blank"><img src="after/ipad/04-source.jpg" alt="Look beneath the page." loading="lazy"><small>04 / View Source</small></a>
+    <a href="after/ipad/05-dark-mode.jpg" target="_blank"><img src="after/ipad/05-dark-mode.jpg" alt="A clear view. Day or night." loading="lazy"><small>05 / Dark Mode</small></a>
   </div>
   <table class="changes">
     <thead><tr><th>Design choice</th><th>Published set</th><th>Picasso draft</th></tr></thead>
@@ -93,7 +94,7 @@
       <tr><td>Headlines</td><td>Long feature descriptions; “#1 app” badge on the first image</td><td>One short headline per image; feature label above</td></tr>
       <tr><td>App interface</td><td>Older tab layout and home-button device frames</td><td>Existing iOS 27.3 captures of the current Liquid Glass UI</td></tr>
       <tr><td>History</td><td>Two images focus on Host data</td><td>Saved lookup timeline introduces the history feature</td></tr>
-      <tr><td>Coverage</td><td>Seven iPhone and seven iPad images</td><td>Five iPhone drafts; the original iPad set is preserved below and in Picasso</td></tr>
+      <tr><td>Coverage</td><td>Seven iPhone and seven iPad images</td><td>Five iPhone designs and five native 13-inch iPad designs; both original sets preserved</td></tr>
     </tbody>
   </table>
   <details><summary>All seven published iPhone screenshots</summary><div class="originals" id="iphone-originals"></div></details>
@@ -101,7 +102,7 @@
   <footer>
     <a href="https://apps.apple.com/us/app/netutils-network-utilities/id1434360325" target="_blank" rel="noreferrer">US App Store listing</a> · Baseline retrieved December 20, 2026. Draft exported from Picasso 4.1.2 on December 21, 2026.<br>
     The After variant contains editable text, backgrounds, and device layers. The Before variant preserves the published images as flattened originals.<br>
-    Ping was rebuilt and recaptured from master 075e184; View Source and dark appearance were refreshed from master cf16ad3 on December 21, 2026. Current captures use example.com for saved results, loopback for Ping, and a local sample page for View Source. Before release: capture populated DNS/WHOIS results, normalize the status bars, and prepare the new iPad set. The five designs are uploaded to the English (US) draft for version 27.3.0 as one 6.5-inch iPhone set. Other iPhone sizes use scaled images. The existing 13-inch iPad set is retained, with the 12.9-inch override removed. The version remains Prepare for Submission.
+    Ping was rebuilt and recaptured from master 075e184; View Source and dark appearance were refreshed from master cf16ad3 on December 21, 2026. Current captures use example.com for saved results, loopback for Ping, and a local sample page for View Source. The new iPad set was rebuilt and captured from master 3a0fb07 with populated lookup history and a consistent 9:41 status bar. The five designs are uploaded to the English (US) draft for version 27.3.0 as one 6.5-inch iPhone set. Other iPhone sizes use scaled images. The five new 13-inch iPad images replaced the older draft set and were verified in Helm; 12.9-inch iPads inherit that set. The version remains Prepare for Submission.
   </footer>
 </main>
 <script>
@@ -112,19 +113,46 @@
     source:{before:'05',after:'04-source',label:'View Source',old:'The old source drawer and browser UI, with the caption below the device.',fresh:'Refreshed from master cf16ad3: live preview beneath floating bars, syntax highlighting, and a 9:41 status bar.'},
     dark:{before:'07',after:'05-dark-mode',label:'Dark Mode',old:'Two cropped Device screens share one image to introduce dark mode.',fresh:'Refreshed from master cf16ad3: View Source in dark appearance, with the same live page and a 9:41 status bar.'}
   };
-  const buttons=[...document.querySelectorAll('.tabs button')];
-  buttons.forEach(button=>button.addEventListener('click',()=>{
-    const item=comparisons[button.dataset.key];
-    buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+  let platform='ipad', feature='ping';
+  const buttons=[...document.querySelectorAll('#features button')];
+  const platforms=[...document.querySelectorAll('#platforms button')];
+  const ipadCaptions={
+    ping:'Native iPad capture from master 3a0fb07: five real loopback responses, no packet loss, and a 9:41 status bar.',
+    history:'Three saved example.com lookups with populated IP, URL, and filtering results on the native iPad history screen.',
+    connectivity:'Native iPad interface details for lo0, showing the loopback address, netmask, and interface flags.',
+    source:'The current iPad page preview and HTML source panel, with floating bars and a 9:41 status bar.',
+    dark:'The iPad source panel and controls in dark appearance. The sample webpage retains its own light CSS.'
+  };
+  const ipadOldCaptions={
+    ping:'The earlier iPad Ping interface, with a longer headline and smaller console output.',
+    history:'The published iPad set leads with domain and IP information, angled devices, and a “#1 app” badge.',
+    connectivity:'The earlier iPad Interfaces screen, before the current tab layout and controls.',
+    source:'The earlier iPad browser and source drawer, with the feature caption beneath the device.',
+    dark:'The original iPad design introduces dark appearance with cropped Device screens.'
+  };
+  function renderComparison(){
+    const item=comparisons[feature];
+    buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.key===feature)));
+    platforms.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.platform===platform)));
     ['before','after'].forEach(side=>{
-      const src=side==='before'?`before/iphone/${item.before}.jpg`:`after/${item.after}.jpg`;
+      const src=side==='before'?`before/${platform}/${item.before}.jpg`:`after/${platform==='ipad'?'ipad/':''}${item.after}.jpg`;
       const img=document.getElementById(`${side}-image`);
-      img.src=src;img.alt=`${side==='before'?'Published App Store':'New Picasso'} ${item.label} screenshot`;
+      img.src=src;img.alt=`${side==='before'?'Published App Store':'New Picasso'} ${platform} ${item.label} screenshot`;
       document.getElementById(`${side}-link`).href=src;
     });
-    document.getElementById('before-caption').textContent=item.old;
-    document.getElementById('after-caption').textContent=item.fresh;
-  }));
+    document.querySelector('.after .tag').textContent=platform==='ipad'?'Picasso · 13-inch iPad':'Picasso · 6.5-inch iPhone';
+    document.getElementById('before-caption').textContent=platform==='ipad'?ipadOldCaptions[feature]:item.old;
+    document.getElementById('after-caption').textContent=platform==='ipad'?ipadCaptions[feature]:item.fresh;
+    document.getElementById('gallery-label').textContent=platform==='ipad'?'Five editable iPad designs · 2064 × 2752':'Five editable iPhone designs · 1284 × 2778';
+    document.querySelectorAll('#new-gallery a').forEach(link=>{
+      const filename=link.getAttribute('href').split('/').pop();
+      const src=`after/${platform==='ipad'?'ipad/':''}${filename}`;
+      link.href=src;link.querySelector('img').src=src;
+    });
+  }
+  buttons.forEach(button=>button.addEventListener('click',()=>{feature=button.dataset.key;renderComparison();}));
+  platforms.forEach(button=>button.addEventListener('click',()=>{platform=button.dataset.platform;renderComparison();}));
+  renderComparison();
   ['iphone','ipad'].forEach(platform=>{
     const container=document.getElementById(`${platform}-originals`);
     for(let i=1;i<=7;i++){
