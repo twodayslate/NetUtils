@@ -53,18 +53,6 @@ struct PagesView: View {
         }
         .accessibilityLabel(page.title)
         .accessibilityIdentifier("launch-page-\(page.pageID)")
-        // Keep actions on the SwiftUI button, which owns accessibility inside the cell.
-        .accessibilityActions {
-            let tiles = layout.wrappedValue.tiles
-            if let index = tiles.firstIndex(of: page) {
-                if index > 0 {
-                    Button("Move Earlier") { layout.wrappedValue.moveTile(page, to: tiles[index - 1]) }
-                }
-                if index + 1 < tiles.count {
-                    Button("Move Later") { layout.wrappedValue.moveTile(page, to: tiles[index + 1]) }
-                }
-            }
-        }
         .contextMenu {
             SimplePageTabVisibilityButton(page, layout: layout.shared)
             SimplePageGridVisibilityButton(page, layout: layout.shared)
