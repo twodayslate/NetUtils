@@ -1026,8 +1026,10 @@ extension EC3730UITests {
             let tabBar = app.tabBars.firstMatch.frame
             XCTAssertTrue(web.frame.contains(CGPoint(x: web.frame.midX, y: tabBar.midY)))
         }
-        if app.buttons["BackButton"].exists {
-            XCTAssertLessThanOrEqual(web.frame.maxX, app.buttons["BackButton"].frame.minX)
+        let back = app.buttons["BackButton"]
+        // Duo puts this action beside the page; phones keep it in the top navigation bar.
+        if back.exists, back.frame.minX > web.frame.midX {
+            XCTAssertLessThanOrEqual(web.frame.maxX, back.frame.minX)
         }
         let navigationBar = app.navigationBars["View Source"]
         if navigationBar.exists {
