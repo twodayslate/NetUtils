@@ -69,6 +69,17 @@ class HostViewModel: ObservableObject {
         }
     }
 
+    func moveVisibleTool(_ name: String, by offset: Int) {
+        let visible = visibleSections
+        guard let index = visible.firstIndex(where: { $0.sectionModel.service.name == name }),
+              visible.indices.contains(index + offset),
+              let source = sections.firstIndex(of: visible[index]),
+              let destination = sections.firstIndex(of: visible[index + offset]) else { return }
+
+        // Swap visible neighbors while keeping hidden tools in their existing slots.
+        sections.swapAt(source, destination)
+    }
+
     private func generateEnabledSections() {
         var all_sections = [
             LocalDnsModel(),

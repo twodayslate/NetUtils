@@ -8,6 +8,57 @@ import XCTest
 
 final class HostToolVisibilityTests: XCTestCase {
     @MainActor
+    func testMovingVisibleToolsSkipsHiddenToolsAndPreservesResultsAndOrder() throws {
+        let suite = "HostToolVisibilityTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HostViewModel(defaults: defaults)
+        let lookup = HostToolLookupSpy()
+        _ = try lookup.configure(addresses: ["127.0.0.1"])
+        model.sections[0] = HostViewSection(model: model, sectionModel: lookup)
+        let originalOrder = model.sections.map(\.sectionModel.service.name)
+        model.setToolVisibility("WHOIS", isVisible: false)
+        model.setToolVisibility("DNS", isVisible: false)
+
+        model.moveVisibleTool("Simple IP Lookup", by: 1)
+        XCTAssertEqual(Array(model.visibleSections.prefix(2).map(\.sectionModel.service.name)), ["Reputation", "Simple IP Lookup"])
+        XCTAssertEqual(model.sections[1].sectionModel.service.name, "WHOIS")
+        XCTAssertEqual(model.sections[2].sectionModel.service.name, "DNS")
+        XCTAssertTrue(model.sections[3].sectionModel === lookup)
+        XCTAssertEqual(lookup.dataToCopy, "[\"127.0.0.1\"]")
+
+        let restored = HostViewModel(defaults: defaults)
+        XCTAssertEqual(restored.sections.map(\.sectionModel.service.name), model.sections.map(\.sectionModel.service.name))
+        XCTAssertEqual(restored.hiddenTools, ["WHOIS", "DNS"])
+        XCTAssertEqual(Array(restored.visibleSections.prefix(2).map(\.sectionModel.service.name)), ["Reputation", "Simple IP Lookup"])
+
+        model.moveVisibleTool("Simple IP Lookup", by: -1)
+        XCTAssertEqual(model.sections.map(\.sectionModel.service.name), originalOrder)
+        XCTAssertTrue(model.sections.first?.sectionModel === lookup)
+        XCTAssertEqual(lookup.dataToCopy, "[\"127.0.0.1\"]")
+    }
+
+    @MainActor
+    func testVisibleToolMovesStopAtFilteredBoundaries() throws {
+        let suite = "HostToolVisibilityTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HostViewModel(defaults: defaults)
+        let originalOrder = model.sections.map(\.sectionModel.service.name)
+        model.hiddenTools = originalOrder.filter { !["WHOIS", "Reputation"].contains($0) }
+
+        model.moveVisibleTool("WHOIS", by: -1)
+        model.moveVisibleTool("Reputation", by: 1)
+        model.moveVisibleTool("DNS", by: 1)
+        XCTAssertEqual(model.sections.map(\.sectionModel.service.name), originalOrder)
+
+        model.setToolVisibility("Reputation", isVisible: false)
+        model.moveVisibleTool("WHOIS", by: -1)
+        model.moveVisibleTool("WHOIS", by: 1)
+        XCTAssertEqual(model.sections.map(\.sectionModel.service.name), originalOrder)
+    }
+
+    @MainActor
     func testHiddenToolStillRunsAndKeepsResultsWhileDisabledToolDoesNotRun() async throws {
         let suite = "HostToolVisibilityTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

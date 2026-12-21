@@ -36,6 +36,50 @@ class EC3730UITests: XCTestCase {
         // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
     }
 
+    func testHostToolContextReorderingSkipsHiddenTools() {
+        app.terminate()
+        if let snapshotArgument = app.launchArguments.firstIndex(of: "-FASTLANE_SNAPSHOT") {
+            app.launchArguments[snapshotArgument + 1] = "NO"
+        }
+        app.launch()
+        openVC("Host")
+        let whois = app.buttons["WHOIS"]
+        let dns = app.buttons["DNS"]
+        let reputation = app.buttons["Reputation"]
+        XCTAssertTrue(whois.waitForExistence(timeout: 5))
+        whois.tap()
+        dns.tap()
+        reputation.tap()
+
+        dns.press(forDuration: 1)
+        app.buttons["Hide Tool"].tap()
+        app.buttons["host-tool-filter"].tap()
+        app.collectionViews.buttons["Simple IP Lookup"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+        XCTAssertTrue(app.otherElements["host-tool-DNS"].waitForNonExistence(timeout: 5))
+
+        whois.press(forDuration: 1)
+        XCTAssertFalse(app.buttons["Move Up"].exists)
+        app.buttons["Move Down"].tap()
+        let movedDown = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in whois.frame.minY > reputation.frame.minY },
+            object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [movedDown], timeout: 5), .completed)
+        attachScreenshot("Host context reorder skips hidden tools")
+
+        whois.press(forDuration: 1)
+        app.buttons["Move Up"].tap()
+        let movedUp = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in whois.frame.minY < reputation.frame.minY },
+            object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [movedUp], timeout: 5), .completed)
+        whois.press(forDuration: 1)
+        XCTAssertFalse(app.buttons["Move Up"].exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+    }
+
     func testHostToolCardsPreserveReorderingAndVisibility() {
         // Fastlane grants WHOIS access without results; exercise the locked tool instead.
         app.terminate()

@@ -69,24 +69,26 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                                   Label(isExpanded ? "Collapse" : "Expand", systemImage: isExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
                               })
 
-                              if self != model.sections.first, let index = model.sections.firstIndex(of: self) {
-                                  Button(action: {
-                                      withAnimation {
-                                          model.sections.swapAt(index, index.advanced(by: -1))
-                                      }
-                                  }, label: {
-                                      Label("Move Up", systemImage: "arrow.up.to.line")
-                                  })
-                              }
-                              if self != model.sections.last, let index = model.sections.firstIndex(of: self) {
-                                  Button(action: {
-                                      withAnimation {
-                                          model.objectWillChange.send()
-                                          model.sections.swapAt(index, index.advanced(by: 1))
-                                      }
-                                  }, label: {
-                                      Label("Move Down", systemImage: "arrow.down.to.line")
-                                  })
+                              let visible = model.visibleSections
+                              if let index = visible.firstIndex(of: self) {
+                                  if index > 0 {
+                                      Button(action: {
+                                          withAnimation {
+                                              model.moveVisibleTool(sectionModel.service.name, by: -1)
+                                          }
+                                      }, label: {
+                                          Label("Move Up", systemImage: "arrow.up.to.line")
+                                      })
+                                  }
+                                  if index < visible.count - 1 {
+                                      Button(action: {
+                                          withAnimation {
+                                              model.moveVisibleTool(sectionModel.service.name, by: 1)
+                                          }
+                                      }, label: {
+                                          Label("Move Down", systemImage: "arrow.down.to.line")
+                                      })
+                                  }
                               }
                               Button(action: {
                                   withAnimation {
