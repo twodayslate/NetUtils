@@ -356,7 +356,7 @@ struct PingSwiftUIViewController: View {
             )
         }
         .navigationBarTitle("Ping", displayMode: .inline)
-        .toolbarColorScheme(.dark, for: .navigationBar, .tabBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar(content: {
             ToolbarItem(placement: .navigationBarLeading, content: {
                 Button(action: { showSettings.toggle() }, label: {
