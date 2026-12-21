@@ -33,8 +33,6 @@ enum WiFiPermissionExplanation: String, Identifiable {
 
 @MainActor
 class ReachabilityModel: NSObject, ObservableObject {
-    var reachability = Reachability.shared
-
     @Published var connection: Reachability.Connection = .unavailable
     @Published private(set) var authorization: CLAuthorizationStatus = .notDetermined
     @Published private(set) var accuracyAuthorization: CLAccuracyAuthorization = .fullAccuracy
@@ -46,6 +44,9 @@ class ReachabilityModel: NSObject, ObservableObject {
     @Published var interfaces = [Interface]()
 
     private let locationManager: CLLocationManager
+    private let currentConnection: () -> Reachability.Connection
+    private let fetchWiFiInformation: (@escaping WiFi.InformationCompletion) -> Void
+    private var wifiInformationRequestID = UUID()
 
     var permissionExplanation: WiFiPermissionExplanation? {
         WiFiPermissionExplanation(authorization: authorization, accuracy: accuracyAuthorization)
@@ -55,8 +56,14 @@ class ReachabilityModel: NSObject, ObservableObject {
         connection == .wifi || connection == .cellular
     }
 
-    init(locationManager: CLLocationManager = CLLocationManager()) {
+    init(
+        locationManager: CLLocationManager = CLLocationManager(),
+        currentConnection: @escaping () -> Reachability.Connection = { Reachability.shared.connection },
+        fetchWiFiInformation: @escaping (@escaping WiFi.InformationCompletion) -> Void = WiFi.fetchCurrent
+    ) {
         self.locationManager = locationManager
+        self.currentConnection = currentConnection
+        self.fetchWiFiInformation = fetchWiFiInformation
         super.init()
         locationManager.delegate = self
         NotificationCenter.default.addObserver(self, selector: #selector(reachabilityChanged(note:)), name: .reachabilityChanged, object: Reachability.shared)
@@ -78,22 +85,31 @@ class ReachabilityModel: NSObject, ObservableObject {
         authorization = locationManager.authorizationStatus
         accuracyAuthorization = locationManager.accuracyAuthorization
         interfaces = Interface.allInterfaces()
-        connection = reachability.connection
+        connection = currentConnection()
+        wifiInformationRequestID = UUID()
         ssid = nil
         wifiInterface = nil
         wifiInterfaceInfo = nil
 
-        switch connection {
-        case .wifi:
-            if permissionExplanation == nil {
-                if let (optionalInterface, optionalSsid, optionalInfo) = WiFi.ssidInfo() {
-                    ssid = optionalSsid
-                    wifiInterface = optionalInterface
-                    wifiInterfaceInfo = optionalInfo
-                }
-            }
-        default:
-            break
+        guard connection == .wifi, permissionExplanation == nil else { return }
+        let requestID = wifiInformationRequestID
+        fetchWiFiInformation { [weak self] network in
+            guard let self,
+                  wifiInformationRequestID == requestID,
+                  currentConnection() == .wifi,
+                  WiFiPermissionExplanation(
+                      authorization: locationManager.authorizationStatus,
+                      accuracy: locationManager.accuracyAuthorization
+                  ) == nil,
+                  let network
+            else { return }
+
+            ssid = network.ssid
+            wifiInterface = network.interface
+            wifiInterfaceInfo = [
+                kCNNetworkInfoKeySSID as String: network.ssid,
+                kCNNetworkInfoKeyBSSID as String: network.bssid,
+            ]
         }
     }
 
