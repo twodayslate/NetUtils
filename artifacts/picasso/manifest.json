@@ -1,0 +1,63 @@
+{
+  "appStoreURL": "https://apps.apple.com/us/app/netutils-network-utilities/id1434360325",
+  "liveVersion": "26.0.0",
+  "captureDate": "2026-12-20",
+  "drafts": [
+    {
+      "name": "01-lookup-history",
+      "headline": "Every lookup.\nRemembered.",
+      "source": "artifacts/glass-bars/after-timemachine.png"
+    },
+    {
+      "name": "02-ping",
+      "headline": "See every\nresponse.",
+      "source": "artifacts/picasso/captures/ping-light-phone.png",
+      "revision": "075e184",
+      "capturedAt": "2026-12-21"
+    },
+    {
+      "name": "03-connectivity",
+      "headline": "Know your\nconnection.",
+      "source": "artifacts/glass-bars/after-connectivity.png"
+    },
+    {
+      "name": "04-source",
+      "headline": "Look beneath\nthe page.",
+      "source": "artifacts/picasso/captures/source-light-phone.png",
+      "revision": "cf16ad3",
+      "capturedAt": "2026-12-21"
+    },
+    {
+      "name": "05-dark-mode",
+      "headline": "A clear view.\nDay or night.",
+      "source": "artifacts/picasso/captures/source-dark-phone.png",
+      "revision": "cf16ad3",
+      "capturedAt": "2026-12-21"
+    }
+  ],
+  "note": "Five editable iPhone drafts use real iOS 27.3 simulator captures. Ping was refreshed at 075e184; View Source and dark appearance were refreshed at cf16ad3. Saved results use example.com; Ping uses loopback; View Source uses a local HTML fixture. The Before variant preserves all seven published iPhone and seven iPad screenshots as flattened images. No App Store Connect upload was performed.",
+  "pingRefresh": {
+    "revision": "075e184",
+    "device": "NetUtils Glass Phone",
+    "runtime": "iOS 27.3",
+    "target": "127.0.0.1",
+    "rawCaptures": [
+      "captures/ping-light-phone.png",
+      "captures/ping-dark-phone.png"
+    ],
+    "statusBarTime": "9:41",
+    "result": "5 responses, 0% packet loss"
+  },
+  "sourceRefresh": {
+    "revision": "cf16ad3",
+    "device": "NetUtils Glass Phone",
+    "runtime": "iOS 27.3",
+    "fixture": "artifacts/glass-bars/source-fixture.html",
+    "rawCaptures": [
+      "captures/source-light-phone.png",
+      "captures/source-dark-phone.png"
+    ],
+    "statusBarTime": "9:41",
+    "result": "Loaded HTML and live preview with floating bars and safe-area background fixes."
+  }
+}

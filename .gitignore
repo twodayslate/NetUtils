@@ -12,6 +12,12 @@ APIKeys.swift
 /screenshots
 
 .DS_Store
+
+# Generated Picasso previews, export history, and review bundles
+NetUtils.pco/QuickLook/
+artifacts/picasso/*.zip
+artifacts/picasso/NetUtils - Network Utilities/
+artifacts/picasso/template.json
 # Xcode
 #
 # gitignore contributors: remember to update Global/Xcode.gitignore, Objective-C.gitignore & Swift.gitignore
