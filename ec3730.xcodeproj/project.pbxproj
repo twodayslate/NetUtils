@@ -218,6 +218,7 @@
 		F6E53FC628701D360041A3DA /* Interface.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6E53FC528701D360041A3DA /* Interface.swift */; };
 		F6E53FC928701D630041A3DA /* InterfaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6E53FC828701D630041A3DA /* InterfaceView.swift */; };
 		F6E53FCB287024A50041A3DA /* InterfaceConnectionBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6E53FCA287024A50041A3DA /* InterfaceConnectionBarView.swift */; };
+		C9B690E2A5214DCFB1DFDC90 /* WiFiPermissionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9B690E1A5214DCFB1DFDC90 /* WiFiPermissionSheet.swift */; };
 		F6F2017325DB6C18008BA024 /* SwiftyPing in Frameworks */ = {isa = PBXBuildFile; productRef = F6F2017225DB6C18008BA024 /* SwiftyPing */; };
 		F6FBB869236781AC00E023F2 /* UIDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6FBB868236781AC00E023F2 /* UIDevice.swift */; };
 		F6FDDFC623047EE300FBF75E /* DefaultsSwitch.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6FDDFC523047EE300FBF75E /* DefaultsSwitch.swift */; };
@@ -429,6 +430,7 @@
 		F6E53FC528701D360041A3DA /* Interface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Interface.swift; sourceTree = "<group>"; };
 		F6E53FC828701D630041A3DA /* InterfaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceView.swift; sourceTree = "<group>"; };
 		F6E53FCA287024A50041A3DA /* InterfaceConnectionBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceConnectionBarView.swift; sourceTree = "<group>"; };
+		C9B690E1A5214DCFB1DFDC90 /* WiFiPermissionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiFiPermissionSheet.swift; sourceTree = "<group>"; };
 		F6FBB868236781AC00E023F2 /* UIDevice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIDevice.swift; sourceTree = "<group>"; };
 		F6FDDFC523047EE300FBF75E /* DefaultsSwitch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultsSwitch.swift; sourceTree = "<group>"; };
 		F6FDDFC72304803100FBF75E /* UserDefaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserDefaults.swift; sourceTree = "<group>"; };
@@ -947,6 +949,7 @@
 				F6E53FC32870196E0041A3DA /* InterfaceListView.swift */,
 				F6E53FC828701D630041A3DA /* InterfaceView.swift */,
 				F6E53FCA287024A50041A3DA /* InterfaceConnectionBarView.swift */,
+				C9B690E1A5214DCFB1DFDC90 /* WiFiPermissionSheet.swift */,
 			);
 			path = Interface;
 			sourceTree = "<group>";
@@ -1362,6 +1365,7 @@
 				F644A0FA279268BD0061C98B /* FSDisclosureGroup.swift in Sources */,
 				F6AF958A295F86AB000F09D2 /* CopyCellToggleableItemRowView.swift in Sources */,
 				F6E53FCB287024A50041A3DA /* InterfaceConnectionBarView.swift in Sources */,
+				C9B690E2A5214DCFB1DFDC90 /* WiFiPermissionSheet.swift in Sources */,
 				846CDA8B291CF88B00DDB5AA /* WhoIsXmlGeoLocationResult.swift in Sources */,
 				F6AF958C295F86D0000F09D2 /* CopyCellMultipleTypesView.swift in Sources */,
 				F644A0F827925CF60061C98B /* HostModelWrapperView.swift in Sources */,

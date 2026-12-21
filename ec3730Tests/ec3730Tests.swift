@@ -1,4 +1,5 @@
 import Combine
+import CoreLocation
 import SimpleCommon
 import StoreKit
 import StoreKitTest
@@ -379,5 +380,81 @@ final class PageLayoutTests: XCTestCase {
         XCTAssertEqual(layout.overflowPages(limit: 5), [.viewSource, .scanner])
         XCTAssertTrue(layout.overflowPages(limit: 6).isEmpty)
         XCTAssertEqual(layout.tabs(limit: 6), layout.tabs)
+    }
+}
+
+class WiFiPermissionTests: XCTestCase {
+    func testExplanationMatchesAccessNeededForWiFiDetails() {
+        XCTAssertEqual(explanation(for: .notDetermined), .request)
+        XCTAssertEqual(explanation(for: .denied), .denied)
+        XCTAssertEqual(explanation(for: .restricted), .restricted)
+        XCTAssertNil(explanation(for: .authorizedWhenInUse))
+        XCTAssertNil(explanation(for: .authorizedAlways))
+        XCTAssertEqual(explanation(for: .authorizedWhenInUse, accuracy: .reducedAccuracy), .preciseLocation)
+        XCTAssertEqual(explanation(for: .authorizedAlways, accuracy: .reducedAccuracy), .preciseLocation)
+    }
+
+    @MainActor func testInitializationAndRefreshNeverRequestPermission() {
+        let manager = PermissionLocationManager()
+        let model = ReachabilityModel(locationManager: manager)
+        model.reload()
+        XCTAssertEqual(manager.requestCount, 0)
+        XCTAssertEqual(model.permissionExplanation, .request)
+        XCTAssertTrue(manager.delegate === model)
+    }
+
+    @MainActor func testExplicitRequestAsksForWhenInUseAccess() {
+        let manager = PermissionLocationManager()
+        let model = ReachabilityModel(locationManager: manager)
+        model.requestWiFiInformationAccess()
+        XCTAssertEqual(manager.requestCount, 1)
+    }
+
+    @MainActor func testExplicitRequestDoesNotAskAgainAfterDecision() {
+        let manager = PermissionLocationManager()
+        let model = ReachabilityModel(locationManager: manager)
+        for status: CLAuthorizationStatus in [.denied, .restricted, .authorizedWhenInUse, .authorizedAlways] {
+            manager.status = status
+            model.requestWiFiInformationAccess()
+        }
+        XCTAssertEqual(manager.requestCount, 0)
+    }
+
+    @MainActor func testRefreshReflectsSettingsChanges() {
+        let manager = PermissionLocationManager()
+        manager.status = .denied
+        let model = ReachabilityModel(locationManager: manager)
+        XCTAssertEqual(model.permissionExplanation, .denied)
+
+        manager.status = .authorizedWhenInUse
+        model.reload()
+        XCTAssertNil(model.permissionExplanation)
+
+        manager.accuracy = .reducedAccuracy
+        model.reload()
+        XCTAssertEqual(model.permissionExplanation, .preciseLocation)
+        XCTAssertNil(model.ssid)
+        XCTAssertNil(model.wifiInterfaceInfo)
+        XCTAssertEqual(manager.requestCount, 0)
+    }
+
+    private func explanation(
+        for authorization: CLAuthorizationStatus,
+        accuracy: CLAccuracyAuthorization = .fullAccuracy
+    ) -> WiFiPermissionExplanation? {
+        WiFiPermissionExplanation(authorization: authorization, accuracy: accuracy)
+    }
+}
+
+private class PermissionLocationManager: CLLocationManager {
+    var status: CLAuthorizationStatus = .notDetermined
+    var accuracy: CLAccuracyAuthorization = .fullAccuracy
+    var requestCount = 0
+
+    override var authorizationStatus: CLAuthorizationStatus { status }
+    override var accuracyAuthorization: CLAccuracyAuthorization { accuracy }
+
+    override func requestWhenInUseAuthorization() {
+        requestCount += 1
     }
 }
