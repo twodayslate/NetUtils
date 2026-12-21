@@ -36,6 +36,249 @@ class EC3730UITests: XCTestCase {
         // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
     }
 
+    func testHostToolContextReorderingSkipsHiddenTools() {
+        app.terminate()
+        if let snapshotArgument = app.launchArguments.firstIndex(of: "-FASTLANE_SNAPSHOT") {
+            app.launchArguments[snapshotArgument + 1] = "NO"
+        }
+        app.launch()
+        openVC("Host")
+        let whois = app.buttons["WHOIS"]
+        let dns = app.buttons["DNS"]
+        let reputation = app.buttons["Reputation"]
+        XCTAssertTrue(whois.waitForExistence(timeout: 5))
+        whois.tap()
+        dns.tap()
+        reputation.tap()
+
+        dns.press(forDuration: 1)
+        app.buttons["Hide Tool"].tap()
+        app.buttons["host-tool-filter"].tap()
+        app.collectionViews.buttons["Simple IP Lookup"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+        XCTAssertTrue(app.otherElements["host-tool-DNS"].waitForNonExistence(timeout: 5))
+
+        whois.press(forDuration: 1)
+        XCTAssertFalse(app.buttons["Move Up"].exists)
+        app.buttons["Move Down"].tap()
+        let movedDown = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in whois.frame.minY > reputation.frame.minY },
+            object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [movedDown], timeout: 5), .completed)
+        attachScreenshot("Host context reorder skips hidden tools")
+
+        whois.press(forDuration: 1)
+        app.buttons["Move Up"].tap()
+        let movedUp = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in whois.frame.minY < reputation.frame.minY },
+            object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [movedUp], timeout: 5), .completed)
+        whois.press(forDuration: 1)
+        XCTAssertFalse(app.buttons["Move Up"].exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+    }
+
+    func testHostToolCardsPreserveReorderingAndVisibility() {
+        // Fastlane grants WHOIS access without results; exercise the locked tool instead.
+        app.terminate()
+        if let snapshotArgument = app.launchArguments.firstIndex(of: "-FASTLANE_SNAPSHOT") {
+            app.launchArguments[snapshotArgument + 1] = "NO"
+        }
+        app.launch()
+        openVC("Host")
+        let whois = app.buttons["WHOIS"]
+        let dns = app.buttons["DNS"]
+        let ipLookup = app.buttons["Simple IP Lookup"]
+        let whoisCard = app.otherElements["host-tool-WHOIS"]
+        XCTAssertTrue(whoisCard.waitForExistence(timeout: 5))
+        let expandedHeight = whoisCard.frame.height
+
+        whois.tap()
+        XCTAssertLessThan(whoisCard.frame.height, expandedHeight)
+        dns.tap()
+        attachScreenshot("Host tool cards collapsed")
+
+        whois.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Expand"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Hide Tool"].exists)
+        XCTAssertTrue(app.buttons["Disable Tool"].exists)
+        XCTAssertTrue(app.buttons["Copy"].exists)
+        XCTAssertTrue(app.buttons["Share"].exists)
+        app.buttons["Move Up"].tap()
+        XCTAssertLessThan(whois.frame.minY, ipLookup.frame.minY)
+
+        // Keep the drag beside the context menu's action area.
+        let dragStart = whois.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
+        let dragEnd = dns.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
+        dragStart.press(forDuration: 0.5, thenDragTo: dragEnd)
+        let reordered = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in whois.exists && whois.frame.minY > dns.frame.minY },
+            object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [reordered], timeout: 5), .completed)
+        attachScreenshot("Host tool cards reordered by dragging")
+
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        openVC("Host")
+        XCTAssertTrue(whois.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(whois.frame.minY, dns.frame.minY)
+        XCTAssertLessThan(whoisCard.frame.height, expandedHeight)
+
+        whois.press(forDuration: 1)
+        attachScreenshot("Host tool card visibility actions")
+        app.buttons["Hide Tool"].tap()
+        XCTAssertTrue(whoisCard.waitForNonExistence(timeout: 5))
+        let filter = app.buttons["host-tool-filter"]
+        filter.tap()
+        let visibility = app.collectionViews.buttons["WHOIS"]
+        // Hiding keeps the tool enabled and available in the visibility filter.
+        XCTAssertTrue(visibility.waitForExistence(timeout: 5))
+        visibility.tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+        XCTAssertTrue(whois.waitForExistence(timeout: 5))
+
+        whois.press(forDuration: 1)
+        app.buttons["Disable Tool"].tap()
+        XCTAssertTrue(app.staticTexts["Disable WHOIS?"].waitForExistence(timeout: 5))
+        attachScreenshot("Host tool disable confirmation")
+        if app.buttons["Cancel"].exists {
+            app.buttons["Cancel"].tap()
+        } else {
+            // Popover confirmations cancel when tapped outside.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(app.staticTexts["Disable WHOIS?"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(whois.exists)
+
+        whois.press(forDuration: 1)
+        app.buttons["Disable Tool"].tap()
+        XCTAssertTrue(app.staticTexts["Disable WHOIS?"].waitForExistence(timeout: 5))
+        app.buttons["Disable Tool"].tap()
+        XCTAssertTrue(whoisCard.waitForNonExistence(timeout: 5))
+
+        filter.tap()
+        XCTAssertFalse(visibility.exists)
+        let manage = app.buttons["Manage Tools"]
+        for _ in 0 ..< 3 where !manage.isHittable {
+            app.collectionViews.firstMatch.swipeUp()
+        }
+        manage.tap()
+        let enabled = app.switches["host-tool-enabled-WHOIS"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        XCTAssertEqual(enabled.value as? String, "0")
+        toggleSwitch(enabled)
+        XCTAssertEqual(enabled.value as? String, "1")
+        app.buttons["close-host-tool-settings"].tap()
+        XCTAssertTrue(whois.waitForExistence(timeout: 5))
+    }
+
+    func testHostToolFilterKeepsHiddenToolsEnabled() {
+        openVC("Host")
+        let filter = app.buttons["host-tool-filter"]
+        let card = app.otherElements["host-tool-Simple IP Lookup"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        filter.tap()
+        let visibility = app.collectionViews.buttons["Simple IP Lookup"]
+        XCTAssertTrue(visibility.waitForExistence(timeout: 5))
+        visibility.tap()
+        attachScreenshot("Host tool visibility filter")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+        XCTAssertFalse(card.exists)
+
+        filter.tap()
+        let manage = app.buttons["Manage Tools"]
+        for _ in 0 ..< 3 where !manage.isHittable {
+            app.collectionViews.firstMatch.swipeUp()
+        }
+        manage.tap()
+        let enabled = app.switches["host-tool-enabled-Simple IP Lookup"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        XCTAssertEqual(enabled.value as? String, "1")
+        attachScreenshot("Host tool enable and disable settings")
+        app.buttons["close-host-tool-settings"].tap()
+
+        let field = app.textFields["URL"]
+        field.tap()
+        field.typeText("127.0.0.1\n")
+        let finished = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isEnabled == true"),
+            object: app.buttons["Lookup"]
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 45), .completed)
+        if app.alerts["Error"].exists {
+            app.alerts["Error"].buttons.firstMatch.tap()
+        }
+        XCTAssertFalse(card.exists)
+        filter.tap()
+        visibility.tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+        XCTAssertTrue(card.staticTexts["127.0.0.1"].waitForExistence(timeout: 5))
+
+        filter.tap()
+        visibility.tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        openVC("Host")
+        XCTAssertFalse(card.exists)
+        filter.tap()
+        let showAll = app.buttons["Show All Tools"]
+        for _ in 0 ..< 3 where !showAll.isHittable {
+            app.collectionViews.firstMatch.swipeUp()
+        }
+        showAll.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        app.buttons["History"].tap()
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["127.0.0.1"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testHostToolCardsPreserveLookupAndResultActions() {
+        openVC("Host")
+        let field = app.textFields["URL"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("127.0.0.1\n")
+        let finished = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isEnabled == true"),
+            object: app.buttons["Lookup"]
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 45), .completed)
+        let lookupError = app.alerts["Error"]
+        if lookupError.exists {
+            lookupError.buttons.firstMatch.tap()
+        }
+        let ipLookup = app.buttons["Simple IP Lookup"]
+        let result = app.otherElements["host-tool-Simple IP Lookup"].staticTexts["127.0.0.1"]
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        attachScreenshot("Host tool cards with loopback result")
+
+        ipLookup.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Copy"].isEnabled)
+        XCTAssertTrue(app.buttons["Share"].isEnabled)
+        app.buttons["Copy"].tap()
+        ipLookup.press(forDuration: 1)
+        app.buttons["Focus"].tap()
+        let focused = app.navigationBars["Simple IP Lookup"]
+        XCTAssertTrue(focused.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["127.0.0.1"].firstMatch.exists)
+        focused.buttons.firstMatch.tap()
+
+        ipLookup.press(forDuration: 1)
+        app.buttons["Share"].tap()
+        let closeShare = app.buttons["Close"].firstMatch
+        XCTAssertTrue(closeShare.waitForExistence(timeout: 5))
+        closeShare.tap()
+        app.buttons["History"].tap()
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["127.0.0.1"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testScannerTabAndBonjourControls() {
         openVC("Scanner")
         XCTAssertTrue(app.navigationBars["Scanner"].waitForExistence(timeout: 5))
@@ -494,7 +737,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertEqual(app.switches["show-page-pages"].value as? String, "1")
         backToSettings()
         openPageSettings("host")
-        XCTAssertTrue(app.buttons["Section Order"].exists)
+        XCTAssertTrue(app.buttons["Tools"].exists)
     }
 
     func testLaunchingTabFromSettingsSheetDismissesSheet() {
@@ -707,12 +950,12 @@ class EC3730UITests: XCTestCase {
     func testSettingsNavigation() {
         openVC("Settings")
         openPageSettings("host")
-        app.buttons["Section Order"].tap()
-        XCTAssertTrue(app.navigationBars["Section Order"].waitForExistence(timeout: 5))
-        app.navigationBars["Section Order"].buttons["Edit"].tap()
-        XCTAssertTrue(app.navigationBars["Section Order"].buttons["Done"].waitForExistence(timeout: 5))
-        app.navigationBars["Section Order"].buttons["Done"].tap()
-        app.navigationBars["Section Order"].buttons.firstMatch.tap()
+        app.buttons["Tools"].tap()
+        XCTAssertTrue(app.navigationBars["Tools"].waitForExistence(timeout: 5))
+        app.navigationBars["Tools"].buttons["Edit"].tap()
+        XCTAssertTrue(app.navigationBars["Tools"].buttons["Done"].waitForExistence(timeout: 5))
+        app.navigationBars["Tools"].buttons["Done"].tap()
+        app.navigationBars["Tools"].buttons.firstMatch.tap()
         XCTAssertTrue(app.switches["show-page-host"].waitForExistence(timeout: 5))
         backToSettings()
     }
@@ -738,12 +981,12 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.navigationBars.allElementsBoundByIndex.filter(\.isHittable).count, 1)
         openPageSettings("host")
-        app.buttons["Section Order"].tap()
-        XCTAssertTrue(app.navigationBars["Section Order"].waitForExistence(timeout: 5))
+        app.buttons["Tools"].tap()
+        XCTAssertTrue(app.navigationBars["Tools"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.navigationBars.allElementsBoundByIndex.filter(\.isHittable).count, 1)
         XCTAssertEqual(app.buttons.matching(identifier: "BackButton").allElementsBoundByIndex.filter(\.isHittable).count, 1)
         attachScreenshot("Single bar native overflow navigation")
-        app.navigationBars["Section Order"].buttons.firstMatch.tap()
+        app.navigationBars["Tools"].buttons.firstMatch.tap()
         backToSettings()
         tabButtons["More"].tap()
         let source = app.tables.cells.containing(.staticText, identifier: "View Source").firstMatch
@@ -763,12 +1006,12 @@ class EC3730UITests: XCTestCase {
         app.buttons["close-pages-settings"].tap()
         openVC("Settings")
         openPageSettings("host")
-        app.buttons["Section Order"].tap()
-        XCTAssertTrue(app.navigationBars["Section Order"].waitForExistence(timeout: 5))
+        app.buttons["Tools"].tap()
+        XCTAssertTrue(app.navigationBars["Tools"].waitForExistence(timeout: 5))
         openVC("Host")
         XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
         openVC("Settings")
-        XCTAssertTrue(app.navigationBars["Section Order"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Tools"].waitForExistence(timeout: 5))
         attachScreenshot("Native overflow Settings preserves navigation")
         openVC("View Source")
         XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))

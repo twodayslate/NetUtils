@@ -3,54 +3,60 @@ import SwiftUI
 struct HostSectionOrganizerView: View {
     @EnvironmentObject var model: HostViewModel
 
-    @Environment(\.editMode) var mode
-
     var body: some View {
         List {
-            Section(header:
-                Text("Visible")) {
-                    ForEach(model.sections) { section in
-                        Text("\(section.sectionModel.service.name)")
-                    }.onMove { indexSet, offset in
-                        print(indexSet, indexSet.first ?? "", offset)
-                        withAnimation {
-                            model.objectWillChange.send()
-                            model.sections.move(fromOffsets: indexSet, toOffset: offset)
-                        }
-                    }
-                    // would be great if instead of delete it said hide
-                    .onDelete { indexSet in
-                        print(indexSet, indexSet.first ?? "")
-                        if let index = indexSet.first {
-                            let section = model.sections[index]
-                            withAnimation {
-                                model.hidden.append(section.sectionModel.service.name)
+            Section {
+                ForEach(model.sections) { section in
+                    let name = section.sectionModel.service.name
+                    toolToggle(name)
+                        .swipeActions {
+                            Button("Disable", systemImage: "power") {
+                                withAnimation { model.setToolEnabled(name, isEnabled: false) }
                             }
+                            .tint(.red)
                         }
+                }
+                .onMove { indexSet, offset in
+                    withAnimation {
+                        model.sections.move(fromOffsets: indexSet, toOffset: offset)
                     }
                 }
-
-            if mode?.wrappedValue.isEditing ?? true || !model.hidden.isEmpty {
-                Section(header: Text("Hidden")) {
-                    ForEach(model.hidden, id: \.self) { section in
-                        Text(section)
-                    }
-                    // would be great if instead of delete it said
-                    // unhide or show
-                    .onDelete { indexSet in
-                        if let index = indexSet.first {
-                            let section = model.hidden[index]
-                            withAnimation {
-                                model.hidden.removeAll(where: { $0 == section })
-                            }
-                        }
-                    }
-                }
+            } header: {
+                Text("Enabled Tools")
+            } footer: {
+                Text("Enabled tools run during lookups, even when hidden by the filter. Turn off a tool to stop running it. Use Edit to change the order.")
             }
 
+            if !model.disabledTools.isEmpty {
+                Section {
+                    ForEach(model.disabledTools, id: \.self) { name in
+                        toolToggle(name)
+                            .swipeActions {
+                                Button("Enable", systemImage: "power") {
+                                    withAnimation { model.setToolEnabled(name, isEnabled: true) }
+                                }
+                                .tint(.green)
+                            }
+                    }
+                } header: {
+                    Text("Disabled Tools")
+                } footer: {
+                    Text("Disabled tools do not run during lookups.")
+                }
+            }
         }.toolbar {
             EditButton()
-        }.navigationTitle("Section Order")
+        }.navigationTitle("Tools")
+    }
+
+    private func toolToggle(_ name: String) -> some View {
+        Toggle(name, isOn: Binding(
+            get: { !model.disabledTools.contains(name) },
+            set: { isEnabled in
+                withAnimation { model.setToolEnabled(name, isEnabled: isEnabled) }
+            }
+        ))
+        .accessibilityIdentifier("host-tool-enabled-\(name)")
     }
 }
 

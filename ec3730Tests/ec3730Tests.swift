@@ -6,6 +6,123 @@ import StoreKitTest
 import XCTest
 @testable import ec3730
 
+final class HostToolVisibilityTests: XCTestCase {
+    @MainActor
+    func testMovingVisibleToolsSkipsHiddenToolsAndPreservesResultsAndOrder() throws {
+        let suite = "HostToolVisibilityTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HostViewModel(defaults: defaults)
+        let lookup = HostToolLookupSpy()
+        _ = try lookup.configure(addresses: ["127.0.0.1"])
+        model.sections[0] = HostViewSection(model: model, sectionModel: lookup)
+        let originalOrder = model.sections.map(\.sectionModel.service.name)
+        model.setToolVisibility("WHOIS", isVisible: false)
+        model.setToolVisibility("DNS", isVisible: false)
+
+        model.moveVisibleTool("Simple IP Lookup", by: 1)
+        XCTAssertEqual(Array(model.visibleSections.prefix(2).map(\.sectionModel.service.name)), ["Reputation", "Simple IP Lookup"])
+        XCTAssertEqual(model.sections[1].sectionModel.service.name, "WHOIS")
+        XCTAssertEqual(model.sections[2].sectionModel.service.name, "DNS")
+        XCTAssertTrue(model.sections[3].sectionModel === lookup)
+        XCTAssertEqual(lookup.dataToCopy, "[\"127.0.0.1\"]")
+
+        let restored = HostViewModel(defaults: defaults)
+        XCTAssertEqual(restored.sections.map(\.sectionModel.service.name), model.sections.map(\.sectionModel.service.name))
+        XCTAssertEqual(restored.hiddenTools, ["WHOIS", "DNS"])
+        XCTAssertEqual(Array(restored.visibleSections.prefix(2).map(\.sectionModel.service.name)), ["Reputation", "Simple IP Lookup"])
+
+        model.moveVisibleTool("Simple IP Lookup", by: -1)
+        XCTAssertEqual(model.sections.map(\.sectionModel.service.name), originalOrder)
+        XCTAssertTrue(model.sections.first?.sectionModel === lookup)
+        XCTAssertEqual(lookup.dataToCopy, "[\"127.0.0.1\"]")
+    }
+
+    @MainActor
+    func testVisibleToolMovesStopAtFilteredBoundaries() throws {
+        let suite = "HostToolVisibilityTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HostViewModel(defaults: defaults)
+        let originalOrder = model.sections.map(\.sectionModel.service.name)
+        model.hiddenTools = originalOrder.filter { !["WHOIS", "Reputation"].contains($0) }
+
+        model.moveVisibleTool("WHOIS", by: -1)
+        model.moveVisibleTool("Reputation", by: 1)
+        model.moveVisibleTool("DNS", by: 1)
+        XCTAssertEqual(model.sections.map(\.sectionModel.service.name), originalOrder)
+
+        model.setToolVisibility("Reputation", isVisible: false)
+        model.moveVisibleTool("WHOIS", by: -1)
+        model.moveVisibleTool("WHOIS", by: 1)
+        XCTAssertEqual(model.sections.map(\.sectionModel.service.name), originalOrder)
+    }
+
+    @MainActor
+    func testHiddenToolStillRunsAndKeepsResultsWhileDisabledToolDoesNotRun() async throws {
+        let suite = "HostToolVisibilityTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HostViewModel(defaults: defaults)
+        let lookup = HostToolLookupSpy()
+        let name = lookup.service.name
+        model.disabledTools = model.sections.map(\.sectionModel.service.name).filter { $0 != name }
+        model.sections = [HostViewSection(model: model, sectionModel: lookup)]
+        model.setToolVisibility(name, isVisible: false)
+        XCTAssertTrue(model.visibleSections.isEmpty)
+        XCTAssertTrue(model.sections.first?.sectionModel === lookup)
+
+        await model.query(url: URL(string: "https://127.0.0.1"))
+        XCTAssertEqual(lookup.queryCount, 1)
+        XCTAssertFalse(lookup.content.isEmpty)
+        XCTAssertEqual(model.sections.first?.sectionModel.dataToCopy, "[\"127.0.0.1\"]")
+        model.setToolVisibility(name, isVisible: true)
+        XCTAssertTrue(model.visibleSections.first?.sectionModel === lookup)
+        XCTAssertFalse(lookup.content.isEmpty)
+
+        model.setToolEnabled(name, isEnabled: false)
+        XCTAssertTrue(model.sections.isEmpty)
+        await model.query(url: URL(string: "https://127.0.0.1"))
+        XCTAssertEqual(lookup.queryCount, 1)
+    }
+
+    @MainActor
+    func testLegacyDisabledToolsStaySeparateFromPersistentVisibilityFilter() throws {
+        let suite = "HostToolVisibilityTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["WHOIS"], forKey: "hostviewmodel.hidden")
+        let model = HostViewModel(defaults: defaults)
+        XCTAssertEqual(model.disabledTools, ["WHOIS"])
+        XCTAssertFalse(model.sections.contains { $0.sectionModel.service.name == "WHOIS" })
+        model.sections.reverse()
+        let order = model.sections.map(\.sectionModel.service.name)
+        model.setToolVisibility("Simple IP Lookup", isVisible: false)
+        XCTAssertEqual(model.sections.map(\.sectionModel.service.name), order)
+
+        let restored = HostViewModel(defaults: defaults)
+        XCTAssertEqual(restored.disabledTools, ["WHOIS"])
+        XCTAssertEqual(restored.hiddenTools, ["Simple IP Lookup"])
+        XCTAssertEqual(restored.sections.map(\.sectionModel.service.name), order)
+        XCTAssertFalse(restored.visibleSections.contains { $0.sectionModel.service.name == "Simple IP Lookup" })
+        restored.setToolEnabled("WHOIS", isEnabled: true)
+        XCTAssertTrue(restored.visibleSections.contains { $0.sectionModel.service.name == "WHOIS" })
+        XCTAssertEqual(restored.hiddenTools, ["Simple IP Lookup"])
+    }
+}
+
+@MainActor
+private final class HostToolLookupSpy: LocalDnsModel {
+    var queryCount = 0
+
+    override func query(url: URL? = nil) async throws -> Data {
+        queryCount += 1
+        latestQueriedUrl = url
+        latestQueryDate = .now
+        return try configure(addresses: ["127.0.0.1"])
+    }
+}
+
 final class StoreKitModelTests: XCTestCase {
     private var session: SKTestSession!
 

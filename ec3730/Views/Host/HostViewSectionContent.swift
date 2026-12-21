@@ -9,6 +9,7 @@
 import SwiftUI
 
 struct HostViewSectionContent: View {
+    @Environment(\.informationBackground) private var backgroundColor
     @ObservedObject var sectionModel: HostSectionModel
     var canQuery: Bool
 
@@ -23,6 +24,6 @@ struct HostViewSectionContent: View {
             }
         }
         .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-        .background(Color(UIColor.systemBackground))
+        .background(backgroundColor)
     }
 }

@@ -1,8 +1,9 @@
 import SwiftUI
 
 struct CopyCellTypeView: View {
+    @Environment(\.informationBackground) private var informationBackground
     var type: CopyCellType
-    var backgroundColor = Color(UIColor.systemBackground)
+    var backgroundColor: Color?
     @State private var shouldShare: Bool = false
     @State var expanded: Bool = true
 
@@ -24,7 +25,7 @@ struct CopyCellTypeView: View {
 
     var body: some View {
         typeView
-            .background(backgroundColor)
+            .background(backgroundColor ?? informationBackground)
             .contextMenu(menuItems: {
                 if type.isCopyable {
                     Button(action: {
@@ -70,4 +71,9 @@ struct CopyCellTypeView: View {
                 ShareSheetView(activityItems: [type.shareable])
             })
     }
+}
+
+extension EnvironmentValues {
+    /// Keeps nested information rows on the enclosing surface, including tool cards.
+    @Entry var informationBackground = Color(uiColor: .systemBackground)
 }

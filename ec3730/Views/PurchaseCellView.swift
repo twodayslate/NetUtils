@@ -2,6 +2,7 @@ import StoreKit
 import SwiftUI
 
 struct PurchaseCellView: View {
+    @Environment(\.informationBackground) private var backgroundColor
     let group: PurchaseGroup
     @ObservedObject private var model = StoreKitModel.shared
     @ObservedObject var sectionModel: HostSectionModel
@@ -112,7 +113,7 @@ struct PurchaseCellView: View {
             }
         }
         .padding()
-        .background(Color(UIColor.systemBackground))
+        .background(backgroundColor)
         .contextMenu(menuItems: {
             if let product {
                 Button {

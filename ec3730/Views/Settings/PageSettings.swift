@@ -42,7 +42,7 @@ struct PageSettings: View {
             if page == .host {
                 Section {
                     NavigationLink(value: PageRoute.hostSectionOrder, label: {
-                        SimpleIconLabel(systemImage: "text.line.first.and.arrowtriangle.forward", text: "Section Order")
+                        SimpleIconLabel(systemImage: "slider.horizontal.3", text: "Tools")
                     })
                 }
             }
