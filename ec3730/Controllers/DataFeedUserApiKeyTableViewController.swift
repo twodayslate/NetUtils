@@ -114,6 +114,7 @@ class DataFeedUserApiKeyTableViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
+        tableView.keyboardDismissMode = .interactive
         title = subscriber.name
 
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Save", style: .prominent, target: self, action: #selector(save(_:)))

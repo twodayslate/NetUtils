@@ -10,7 +10,7 @@ struct RunestoneView: UIViewRepresentable {
         view.backgroundColor = .clear
         view.isEditable = false
         view.contentInset = .init(top: 12, left: 16, bottom: 16, right: 16)
-        view.keyboardDismissMode = .onDrag
+        view.keyboardDismissMode = .interactive
         view.accessibilityLabel = "Source code"
         return view
     }
