@@ -16,9 +16,9 @@ struct HostResult: View {
                     HostSavedResultSections(group: group)
                 }
                 .accessibilityIdentifier("savedLookupResults")
-                .safeAreaInset(edge: .bottom) {
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     if showsQueryBar {
-                        HostBarView(url: group.url, date: group.date)
+                        HostBarView(url: group.url, date: group.date, showsTimeMachine: true)
                     }
                 }
             }

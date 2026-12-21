@@ -446,6 +446,115 @@ class WiFiPermissionTests: XCTestCase {
     }
 }
 
+final class WiFiInformationTests: XCTestCase {
+    private let network = WiFiNetworkInfo(interface: "en0", ssid: "Test Wi-Fi", bssid: "02:00:00:00:00:01")
+
+    @MainActor func testFetchedNetworkUpdatesConnectivityAndInterfaceDetails() throws {
+        let manager = PermissionLocationManager()
+        manager.status = .authorizedWhenInUse
+        let request = WiFiInformationRequestStub()
+        let model = ReachabilityModel(
+            locationManager: manager, currentConnection: { .wifi }, fetchWiFiInformation: request.fetch
+        )
+        XCTAssertNil(model.ssid)
+
+        try XCTUnwrap(request.completions.last)(network)
+
+        XCTAssertEqual(model.ssid, network.ssid)
+        XCTAssertEqual(model.wifiInterface, "en0")
+        XCTAssertEqual(model.wifiInterfaceInfo?["SSID"] as? String, network.ssid)
+        XCTAssertEqual(model.wifiInterfaceInfo?["BSSID"] as? String, network.bssid)
+        XCTAssertEqual(manager.requestCount, 0)
+
+        model.reload()
+        try XCTUnwrap(request.completions.last)(nil)
+        XCTAssertNil(model.ssid)
+        XCTAssertNil(model.wifiInterface)
+        XCTAssertNil(model.wifiInterfaceInfo)
+    }
+
+    @MainActor func testOlderFetchCannotOverwriteNewerNetwork() throws {
+        let manager = PermissionLocationManager()
+        manager.status = .authorizedWhenInUse
+        let request = WiFiInformationRequestStub()
+        let model = ReachabilityModel(
+            locationManager: manager, currentConnection: { .wifi }, fetchWiFiInformation: request.fetch
+        )
+        let previous = try XCTUnwrap(request.completions.last)
+        model.reload()
+        try XCTUnwrap(request.completions.last)(network)
+
+        previous(WiFiNetworkInfo(interface: "en0", ssid: "Old Wi-Fi", bssid: "02:00:00:00:00:02"))
+
+        XCTAssertEqual(model.ssid, network.ssid)
+        XCTAssertEqual(model.wifiInterfaceInfo?["BSSID"] as? String, network.bssid)
+    }
+
+    @MainActor func testPendingFetchCannotPublishAfterAccessOrConnectionChanges() throws {
+        let manager = PermissionLocationManager()
+        manager.status = .authorizedWhenInUse
+        var onWiFi = true
+        let request = WiFiInformationRequestStub()
+        let model = ReachabilityModel(
+            locationManager: manager,
+            currentConnection: { onWiFi ? .wifi : .cellular },
+            fetchWiFiInformation: request.fetch
+        )
+        let completion = try XCTUnwrap(request.completions.last)
+
+        manager.status = .denied
+        completion(network)
+        XCTAssertNil(model.ssid)
+
+        manager.status = .authorizedWhenInUse
+        manager.accuracy = .reducedAccuracy
+        completion(network)
+        XCTAssertNil(model.ssid)
+
+        manager.accuracy = .fullAccuracy
+        onWiFi = false
+        completion(network)
+        XCTAssertNil(model.ssid)
+
+        model.reload()
+        XCTAssertEqual(model.connection, .cellular)
+        XCTAssertNil(model.wifiInterfaceInfo)
+    }
+
+    @MainActor func testFetchRequiresWiFiAndPreciseLocationPermission() {
+        let manager = PermissionLocationManager()
+        let request = WiFiInformationRequestStub()
+        let model = ReachabilityModel(
+            locationManager: manager, currentConnection: { .wifi }, fetchWiFiInformation: request.fetch
+        )
+        for status: CLAuthorizationStatus in [.notDetermined, .denied, .restricted] {
+            manager.status = status
+            model.reload()
+        }
+        manager.status = .authorizedWhenInUse
+        manager.accuracy = .reducedAccuracy
+        model.reload()
+        XCTAssertTrue(request.completions.isEmpty)
+
+        manager.accuracy = .fullAccuracy
+        let cellularModel = ReachabilityModel(
+            locationManager: manager, currentConnection: { .cellular }, fetchWiFiInformation: request.fetch
+        )
+        cellularModel.reload()
+        XCTAssertTrue(request.completions.isEmpty)
+        XCTAssertEqual(manager.requestCount, 0)
+    }
+}
+
+@MainActor
+private class WiFiInformationRequestStub {
+    var completions: [WiFi.InformationCompletion] = []
+
+    func fetch(completion: @escaping WiFi.InformationCompletion) {
+        completions.append(completion)
+    }
+}
+
 private class PermissionLocationManager: CLLocationManager {
     var status: CLAuthorizationStatus = .notDetermined
     var accuracy: CLAccuracyAuthorization = .fullAccuracy
@@ -456,5 +565,46 @@ private class PermissionLocationManager: CLLocationManager {
 
     override func requestWhenInUseAuthorization() {
         requestCount += 1
+    }
+}
+
+final class SourcePanelSnapTests: XCTestCase {
+    private func calculator(height: CGFloat = 800) -> SnapPointCalculator<NetUtilsSnapState> {
+        SnapPointCalculator(snaps: [
+            .init(state: .full, point: .fraction(1)),
+            .init(state: .large, point: .fraction(0.75)),
+            .init(state: .medium, point: .fraction(0.5)),
+            .init(state: .tiny, point: .height(88)),
+        ], height: height)
+    }
+
+    func testSmallDragsReturnToCurrentPosition() {
+        let calculator = calculator()
+        let current = calculator(state: .medium)
+        XCTAssertEqual(calculator(current: current, translation: -20, predictedTranslation: -20).state, .medium)
+        XCTAssertEqual(calculator(current: current, translation: 20, predictedTranslation: 20).state, .medium)
+    }
+
+    func testFlickMomentumCanAdvanceToNextPosition() {
+        let calculator = calculator()
+        let current = calculator(state: .medium)
+        XCTAssertEqual(calculator(current: current, translation: -60, predictedTranslation: -260).state, .large)
+        XCTAssertEqual(calculator(current: current, translation: 100, predictedTranslation: 300).state, .tiny)
+    }
+
+    func testDraggingPastBoundsSettlesAtEndPositions() {
+        let calculator = calculator()
+        let current = calculator(state: .large)
+        XCTAssertEqual(calculator(current: current, translation: -2000, predictedTranslation: -3000).state, .full)
+        XCTAssertEqual(calculator(current: current, translation: 2000, predictedTranslation: 3000).state, .tiny)
+    }
+
+    func testResizingPreservesSelectedPositionAndCompactControlsHeight() {
+        for height: CGFloat in [400, 800, 1000] {
+            let calculator = calculator(height: height)
+            XCTAssertEqual(calculator(state: .medium).contentHeight, height * 0.5)
+            XCTAssertEqual(calculator(state: .tiny).contentHeight, 88)
+            XCTAssertEqual(calculator(state: .full).contentHeight, height)
+        }
     }
 }

@@ -1,49 +1,84 @@
 import SwiftUI
 
 struct HostBarView: View {
-    @State var text = ""
-    var url: URL
-    var date: Date
-    @State var showInfo = false
+    let hostURL: URL
+    let date: Date
+    let showsTimeMachine: Bool
+    @State private var showCopyActions = false
+
+    init(url hostURL: URL, date: Date, showsTimeMachine: Bool = false) {
+        self.hostURL = hostURL
+        self.date = date
+        self.showsTimeMachine = showsTimeMachine
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0.0) {
-            Divider()
-            HStack(alignment: .center) {
-                // it would be great if this could be a .bottomBar toolbar but it is too buggy
-                TextField("", text: $text, prompt: Text(url.absoluteString))
-                    .truncationMode(.middle)
-                    .disabled(true)
-                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                    .keyboardType(.URL)
-
-                Button(action: {
-                    showInfo.toggle()
-                }, label: {
-                    Image(systemName: "info.circle")
-                })
-            }
-            .padding(.horizontal)
-            .padding([.vertical], 6)
-
-            HStack(alignment: .center) {
-                Spacer()
-                Text(date.ISO8601Format())
-                    .font(.footnote)
-                    .foregroundColor(Color(UIColor.separator))
-                    .padding([.bottom], 6)
-                    .contextMenu {
-                        Button(action: {
-                            UIPasteboard.general.string = date.ISO8601Format()
-                        }, label: {
-                            Label("Copy", systemImage: "doc.on.doc")
-                        })
+        VStack(spacing: 0) {
+            GlassCapsuleBar(isInteractive: true) {
+                HStack(spacing: 8) {
+                    Button {
+                        showCopyActions = true
+                    } label: {
+                        Text(hostURL.absoluteString)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .padding(.leading, 14)
+                            .contentShape(.rect)
                     }
-                Spacer()
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Saved URL")
+                    .accessibilityValue(hostURL.absoluteString)
+                    .accessibilityHint("Show copy actions")
+                    .accessibilityIdentifier("saved-host-url")
+
+                    if showsTimeMachine {
+                        NavigationLink {
+                            HostQueryTimeTravelView(url: hostURL)
+                        } label: {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .font(.body.weight(.semibold))
+                                .frame(width: 28, height: 32)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .buttonBorderShape(.circle)
+                        .tint(.accentColor)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityLabel("Time Machine")
+                        .accessibilityIdentifier("queryTimeMachine")
+                        .accessibilityHint("Browse the saved lookups for this URL")
+                    } else {
+                        GlassBarButton(title: "Information", systemImage: "info.circle") {
+                            showCopyActions = true
+                        }
+                    }
+                }
             }
+            .contextMenu {
+                Button("Copy URL", systemImage: "doc.on.doc") {
+                    UIPasteboard.general.string = hostURL.absoluteString
+                }
+                Button("Copy Date", systemImage: "doc.on.doc") {
+                    UIPasteboard.general.string = date.ISO8601Format()
+                }
+            }
+
+            Text(date.ISO8601Format())
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 8)
+                .contextMenu {
+                    Button(action: {
+                        UIPasteboard.general.string = date.ISO8601Format()
+                    }, label: {
+                        Label("Copy", systemImage: "doc.on.doc")
+                    })
+                }
         }
-        .confirmationDialog("Information", isPresented: $showInfo) {
+        .confirmationDialog("Copy", isPresented: $showCopyActions) {
             Button(action: {
-                UIPasteboard.general.string = url.absoluteString
+                UIPasteboard.general.string = hostURL.absoluteString
             }, label: {
                 Label("Copy URL", systemImage: "doc.on.doc")
             })
@@ -52,10 +87,7 @@ struct HostBarView: View {
             }, label: {
                 Label("Copy Date", systemImage: "doc.on.doc")
             })
-        }.background(
-            VisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
-                .ignoresSafeArea()
-        )
+        }
     }
 }
 
