@@ -14,6 +14,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
     @AppStorage var isExpanded: Bool
     @State var shouldShare: Bool = false
     @State var focused: Bool = false
+    @State private var showDisableConfirmation = false
     @ObservedObject var model: HostViewModel
 
     @ObservedObject var sectionModel: HostSectionModel
@@ -37,17 +38,28 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
     var body: some View {
         FSDisclosureGroup(isExpanded: $isExpanded,
                           content: {
-                              HostViewSectionContent(sectionModel: sectionModel, canQuery: canQuery)
-                                  .cornerRadius(6)
+                              VStack(spacing: 0) {
+                                  Divider()
+                                      .padding(.horizontal)
+                                  HostViewSectionContent(sectionModel: sectionModel, canQuery: canQuery)
+                              }
                           },
                           label: {
                               HStack(alignment: .center) {
-                                  Text(sectionModel.service.name).font(.headline).padding()
+                                  Text(sectionModel.service.name)
+                                      .font(.headline)
+                                      .foregroundStyle(Color(uiColor: .label))
+                                      .padding()
                                   Spacer()
                               }
                           })
                           .disabled(shouldDisable)
-                          .background(Color(UIColor.systemGroupedBackground))
+                          .environment(\.informationBackground, Color(uiColor: .secondarySystemGroupedBackground))
+                          .background(Color(uiColor: .secondarySystemGroupedBackground))
+                          .clipShape(RoundedRectangle(cornerRadius: 20))
+                          .contentShape([.contextMenuPreview, .dragPreview], RoundedRectangle(cornerRadius: 20))
+                          .accessibilityElement(children: .contain)
+                          .accessibilityIdentifier("host-tool-\(sectionModel.service.name)")
                           .contextMenu(menuItems: {
                               Button(action: {
                                   withAnimation {
@@ -78,12 +90,15 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                               }
                               Button(action: {
                                   withAnimation {
-                                      if !model.hidden.contains(sectionModel.service.name) {
-                                          model.hidden.append(contentsOf: [sectionModel.service.name])
-                                      }
+                                      model.setToolVisibility(sectionModel.service.name, isVisible: false)
                                   }
                               }, label: {
-                                  Label("Hide", systemImage: "eye.slash")
+                                  Label("Hide Tool", systemImage: "eye.slash")
+                              })
+                              Button(role: .destructive, action: {
+                                  showDisableConfirmation = true
+                              }, label: {
+                                  Label("Disable Tool", systemImage: "power")
                               })
                               if !sectionModel.content.isEmpty, canQuery {
                                   Button(action: {
@@ -104,6 +119,16 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                                   Label("Share", systemImage: "square.and.arrow.up")
                               }).disabled(sectionModel.dataToCopy == nil)
                           })
+                          .confirmationDialog("Disable \(sectionModel.service.name)?", isPresented: $showDisableConfirmation, titleVisibility: .visible) {
+                              Button("Disable Tool", role: .destructive) {
+                                  withAnimation {
+                                      model.setToolEnabled(sectionModel.service.name, isEnabled: false)
+                                  }
+                              }
+                              Button("Cancel", role: .cancel) {}
+                          } message: {
+                              Text("This tool will stop running during lookups. Re-enable it in Manage Tools at the bottom of the filter menu.")
+                          }
                           .sheet(isPresented: $shouldShare, content: {
                               ShareSheetView(activityItems: [sectionModel.dataToCopy ?? "Error"])
                           })

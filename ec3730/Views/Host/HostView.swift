@@ -25,6 +25,7 @@ struct HostView: View {
     @State var showErrors = false
     @State var errors: [Error]?
     @State private var showHistory = false
+    @State private var showToolSettings = false
 
     @StateObject var demoSheetModel = DemoSheet()
 
@@ -36,8 +37,26 @@ struct HostView: View {
                 // too jumpy if this is a lazy vstack
                 // so we will make it a regular vstack until we have
                 // more sections? can reinvestigate later
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(model.sections) { section in
+                VStack(alignment: .leading, spacing: 16) {
+                    if model.sections.isEmpty {
+                        ContentUnavailableView {
+                            Label("No Enabled Tools", systemImage: "wrench.and.screwdriver")
+                        } description: {
+                            Text("Enable a tool to include it in lookups.")
+                        } actions: {
+                            Button("Manage Tools") { showToolSettings = true }
+                        }
+                    } else if model.visibleSections.isEmpty {
+                        ContentUnavailableView {
+                            Label("All Tools Hidden", systemImage: "line.3.horizontal.decrease.circle")
+                        } description: {
+                            Text("Enabled tools still run during lookups.")
+                        } actions: {
+                            Button("Show All Tools") { model.hiddenTools = [] }
+                        }
+                    }
+
+                    ForEach(model.visibleSections) { section in
                         section
                             .id(section.id)
                             .onDrag {
@@ -48,14 +67,16 @@ struct HostView: View {
                             .onDrop(of: ["com.twodayslate.netutils.hostview.header"], delegate: HostDragRelocateDelegate(item: section, listData: $model.sections, current: $dragging))
                     }
                 }
+                .padding(16)
                 .animation(.default, value: model.sections)
             }
+            .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
             // Fix for the content going above the navigation
             // See !92 for more information
             .padding(.top, 0.15)
             .environmentObject(demoSheetModel)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             HostLookupBarView(text: $draft.text, defaultText: defaultUrl, isQuerying: model.isQuerying) {
                 Task { await lookup() }
             }
@@ -63,6 +84,9 @@ struct HostView: View {
         .background(Color(UIColor.systemGroupedBackground))
         .navigationBarTitle("Host Information", displayMode: .inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                HostToolFilterMenu(showSettings: $showToolSettings)
+            }
             ToolbarItem(placement: .navigationBarTrailing, content: {
                 Button {
                     showHistory = true
@@ -75,6 +99,17 @@ struct HostView: View {
         }
         .sheet(item: $demoSheetModel.model) { model in
             HostViewSectionFocusView(model: model.demoModel, url: model.demoUrl, date: model.demoDate)
+        }
+        .sheet(isPresented: $showToolSettings) {
+            NavigationStack {
+                HostSectionOrganizerView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showToolSettings = false }
+                                .accessibilityIdentifier("close-host-tool-settings")
+                        }
+                    }
+            }
         }
         .fullScreenCover(isPresented: $showHistory) {
             NavigationStack {
@@ -154,6 +189,48 @@ struct HostView: View {
 
             block?(actualErrors)
         })
+    }
+}
+
+private struct HostToolFilterMenu: View {
+    @EnvironmentObject private var model: HostViewModel
+    @Binding var showSettings: Bool
+
+    private var isFiltered: Bool {
+        model.visibleSections.count != model.sections.count
+    }
+
+    var body: some View {
+        Menu {
+            Section {
+                ForEach(model.sections) { section in
+                    let name = section.sectionModel.service.name
+                    Toggle(name, isOn: Binding(
+                        get: { !model.hiddenTools.contains(name) },
+                        set: { isVisible in
+                            withAnimation { model.setToolVisibility(name, isVisible: isVisible) }
+                        }
+                    ))
+                    .accessibilityIdentifier("host-tool-visibility-\(name)")
+                    .menuActionDismissBehavior(.disabled)
+                }
+                Button("Show All Tools") {
+                    withAnimation { model.hiddenTools = [] }
+                }
+                .disabled(!isFiltered)
+            } header: {
+                Text("Shown Tools · Hidden tools still run")
+            }
+            Button {
+                showSettings = true
+            } label: {
+                Label("Manage Tools", systemImage: "slider.horizontal.3")
+            }
+        } label: {
+            Label("Filter Tools", systemImage: isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+        }
+        .accessibilityIdentifier("host-tool-filter")
+        .accessibilityValue(isFiltered ? "Filtered" : "All enabled tools shown")
     }
 }
 

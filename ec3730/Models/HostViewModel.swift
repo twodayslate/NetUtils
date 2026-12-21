@@ -10,35 +10,66 @@ class HostViewModel: ObservableObject {
         }
     }
 
-    static var hiddenKey = "hostviewmodel.hidden"
+    // Preserve the existing preference key: hiding previously disabled a tool.
+    static var disabledToolsKey = "hostviewmodel.hidden"
+    static var hiddenToolsKey = "hostviewmodel.hiddenTools"
     /** The key used to determine the section order */
     static var orderKey = "hostviewmodel.order"
 
     @Published var order: [String] {
         didSet {
-            UserDefaults.standard.set(order, forKey: Self.orderKey)
+            defaults.set(order, forKey: Self.orderKey)
         }
     }
 
-    @Published var hidden: [String] {
+    @Published var disabledTools: [String] {
         didSet {
-            print("did set \(hidden.count) v \(sections.count)")
-            UserDefaults.standard.set(hidden, forKey: Self.hiddenKey)
-            objectWillChange.send()
-            generateVisibleSections()
+            defaults.set(disabledTools, forKey: Self.disabledToolsKey)
+            generateEnabledSections()
         }
     }
 
-    init() {
-        order = UserDefaults.standard.object(forKey: HostViewModel.orderKey) as? [String] ?? []
-        hidden = UserDefaults.standard.object(forKey: HostViewModel.hiddenKey) as? [String] ?? []
+    /// Presentation only; hidden tools remain enabled for lookups and history.
+    @Published var hiddenTools: [String] {
+        didSet {
+            defaults.set(hiddenTools, forKey: Self.hiddenToolsKey)
+        }
+    }
+
+    var visibleSections: [HostViewSection] {
+        sections.filter { !hiddenTools.contains($0.sectionModel.service.name) }
+    }
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        order = defaults.object(forKey: Self.orderKey) as? [String] ?? []
+        disabledTools = defaults.object(forKey: Self.disabledToolsKey) as? [String] ?? []
+        hiddenTools = defaults.object(forKey: Self.hiddenToolsKey) as? [String] ?? []
         sections = []
-        generateVisibleSections()
+        generateEnabledSections()
     }
 
     static var shared: HostViewModel = .init()
 
-    private func generateVisibleSections() {
+    func setToolVisibility(_ name: String, isVisible: Bool) {
+        if isVisible {
+            hiddenTools.removeAll { $0 == name }
+        } else if !hiddenTools.contains(name) {
+            hiddenTools.append(name)
+        }
+    }
+
+    func setToolEnabled(_ name: String, isEnabled: Bool) {
+        if isEnabled {
+            disabledTools.removeAll { $0 == name }
+        } else if !disabledTools.contains(name) {
+            disabledTools.append(name)
+        }
+    }
+
+    private func generateEnabledSections() {
         var all_sections = [
             LocalDnsModel(),
             WhoisXmlWhoisSectionModel(),
@@ -51,7 +82,7 @@ class HostViewModel: ObservableObject {
             CloudflareFamilyDNSSectionModel(),
             UrlParsedModel(),
         ]
-        all_sections.removeAll(where: { self.hidden.contains($0.service.name) })
+        all_sections.removeAll(where: { self.disabledTools.contains($0.service.name) })
 
         var ordered_sections = [HostSectionModel]()
 
