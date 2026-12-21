@@ -1,113 +1,53 @@
 import CoreData
+import SimpleCommon
 import SwiftUI
 
+/// App storage and migration policy around the shared, independent tab/grid layout.
 struct PageLayout: Equatable, RawRepresentable {
     static let defaultsKey = "pageLayout"
+    var shared: SimplePageLayout<ScreenId>
 
-    private(set) var order = ScreenId.allPages
-    private var visible: Set<ScreenId> = [.host, .connectivity, .ping, .scanner, .pages]
-    private(set) var tiles = ScreenId.featurePages
+    private static var defaults: SimplePageLayout<ScreenId> {
+        SimplePageLayout(tabOrder: ScreenId.allPages,
+                         visibleTabs: [.host, .connectivity, .ping, .scanner, .pages],
+                         gridPages: ScreenId.featurePages,
+                         navigationPages: [.pages, .settings])
+    }
 
-    init() {}
+    init() { shared = Self.defaults }
 
     init(rawValue: String) {
-        guard !rawValue.isEmpty else { return }
-        let sections = rawValue.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
-        guard let tabs = sections.first else { return }
-        var restored: [ScreenId] = []
-        for token in tabs.split(separator: ",") {
-            let hidden = token.hasPrefix("-")
-            let id = hidden ? String(token.dropFirst()) : String(token)
-            guard let page = ScreenId.allPages.first(where: { $0.pageID == id }),
-                  !restored.contains(page) else { continue }
-            restored.append(page)
-            if hidden { visible.remove(page) } else { visible.insert(page) }
-        }
-        order = restored + order.filter { !restored.contains($0) }
-        // Preserve explicit tab choices made before Scanner was introduced.
-        if !restored.contains(.scanner) { visible.remove(.scanner) }
-        if !visible.contains(.settings) { visible.insert(.pages) }
-
-        if sections.count == 2 {
-            var restoredTiles: [ScreenId] = []
-            for id in sections[1].split(separator: ",") {
-                guard let page = ScreenId.featurePages.first(where: { $0.pageID == id }),
-                      !restoredTiles.contains(page) else { continue }
-                restoredTiles.append(page)
-            }
-            tiles = restoredTiles + tiles.filter { !restoredTiles.contains($0) }
-        }
+        guard !rawValue.isEmpty else { shared = Self.defaults; return }
+        shared = SimplePageLayout(legacyRawValue: rawValue, defaults: Self.defaults,
+                                  pageForID: { id in ScreenId.allPages.first { $0.pageID == id } },
+                                  isLauncherPage: ScreenId.featurePages.contains)
+        // Existing tab choices predate Scanner; add its grid card without pinning a new tab.
+        let savedTabs = rawValue.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+        let hadScanner = savedTabs.split(separator: ",").contains { $0 == "scanner" || $0 == "-scanner" }
+        if !hadScanner { shared.setTabVisible(false, for: .scanner) }
     }
 
     var rawValue: String {
-        order.map { (isVisible($0) ? "" : "-") + $0.pageID }.joined(separator: ",")
-            + "|" + tiles.map(\.pageID).joined(separator: ",")
+        // ScreenId.pageID values are fixed, delimiter-free identifiers.
+        try! shared.legacyRawValue { $0.pageID }
     }
 
-    var navigationPage: ScreenId {
-        isVisible(.pages) ? .pages : .settings
-    }
-
-    var tabs: [ScreenId] {
-        order.filter(isVisible)
-    }
-
-    func tabs(limit: Int) -> [ScreenId] {
-        var tabs = tabs
-        // Overflow reserves the last slot for More. Keep the launcher accessible.
-        if tabs.count > limit, limit > 1,
-           let index = tabs.firstIndex(of: navigationPage), index >= limit - 1 {
-            tabs.swapAt(limit - 2, index)
-        }
-        return tabs
-    }
-
-    func overflowPages(limit: Int) -> [ScreenId] {
-        let tabs = tabs(limit: limit)
-        return tabs.count > limit ? Array(tabs.dropFirst(max(0, limit - 1))) : []
-    }
-
-    var hiddenPages: [ScreenId] {
-        order.filter { !isVisible($0) }
-    }
-
-    func isVisible(_ page: ScreenId) -> Bool {
-        visible.contains(page)
-    }
-
-    func canHide(_ page: ScreenId) -> Bool {
-        switch page {
-        case .pages: return isVisible(.settings)
-        case .settings: return isVisible(.pages)
-        default: return true
-        }
-    }
-
-    mutating func setVisible(_ show: Bool, for page: ScreenId) {
-        if show {
-            visible.insert(page)
-        } else if canHide(page) {
-            visible.remove(page)
-        }
-    }
-
-    mutating func setTabs(_ pages: [ScreenId]) {
-        let pages = pages.filter { ScreenId.allPages.contains($0) }
-        visible = Set(pages)
-        if !visible.contains(.settings) { visible.insert(.pages) }
-        order = pages + order.filter { !pages.contains($0) }
-    }
-
+    var order: [ScreenId] { shared.tabOrder }
+    var tiles: [ScreenId] { shared.gridPages }
+    var tabs: [ScreenId] { shared.visibleTabs }
+    var hiddenPages: [ScreenId] { shared.tabOrder.filter { !shared.isTabVisible($0) } }
+    var navigationPage: ScreenId { shared.navigationPage ?? .pages }
+    func tabs(limit: Int) -> [ScreenId] { shared.presentation(tabLimit: limit).tabs }
+    func overflowPages(limit: Int) -> [ScreenId] { shared.presentation(tabLimit: limit).overflow }
+    func isVisible(_ page: ScreenId) -> Bool { shared.isTabVisible(page) }
+    func canHide(_ page: ScreenId) -> Bool { shared.canHideTab(page) }
+    mutating func setVisible(_ show: Bool, for page: ScreenId) { shared.setTabVisible(show, for: page) }
+    mutating func setTabs(_ pages: [ScreenId]) { shared.setTabs(pages) }
     mutating func moveTabs(from offsets: IndexSet, to destination: Int) {
-        order.move(fromOffsets: offsets, toOffset: destination)
+        shared.moveTabs(from: offsets, to: destination, in: shared.presentation())
     }
 
-    mutating func moveTile(_ page: ScreenId, to target: ScreenId) {
-        guard let source = tiles.firstIndex(of: page),
-              let destination = tiles.firstIndex(of: target) else { return }
-        tiles.remove(at: source)
-        tiles.insert(page, at: destination)
-    }
+    mutating func moveTile(_ page: ScreenId, to target: ScreenId) { shared.moveGridPage(page, to: target) }
 }
 
 private struct PageLayoutKey: EnvironmentKey {
@@ -122,6 +62,13 @@ private struct PageTabLimitKey: EnvironmentKey {
     static let defaultValue = 5
 }
 
+/// Routes shared grid buttons through the NavigationStack that actually owns the Pages screen.
+struct PageNavigation {
+    let path: Binding<NavigationPath>
+
+    func open(_ page: ScreenId) { path.wrappedValue.append(PageRoute.page(page)) }
+}
+
 struct SettingsNavigation {
     var path = NavigationPath()
     var editMode: EditMode = .inactive
@@ -133,6 +80,7 @@ private struct SettingsNavigationKey: EnvironmentKey {
 
 extension EnvironmentValues {
     @Entry var pageSession: PageSession?
+    @Entry var pageNavigation: PageNavigation?
 
     var pageTabLimit: Int {
         get { self[PageTabLimitKey.self] }

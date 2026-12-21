@@ -20,7 +20,7 @@ struct ContentView: View {
         let screen = data.flatMap { try? JSONDecoder().decode(ScreenId.self, from: $0) }
         let layout = UserDefaults.standard.string(forKey: PageLayout.defaultsKey).map(PageLayout.init(rawValue:)) ?? PageLayout()
         let restored = screen ?? .host
-        _selectedScreen = State(initialValue: layout.isVisible(restored) ? restored : layout.navigationPage)
+        _selectedScreen = State(initialValue: layout.shared.resolvedSelection(restored) ?? layout.navigationPage)
     }
 
     var body: some View {
@@ -98,6 +98,7 @@ struct ContentView: View {
                             PageRouteDestination(route: route)
                         }
                 }
+                .environment(\.pageNavigation, PageNavigation(path: Bindable(session).path))
             }
         }
         .environment(\.pageSession, session)
@@ -128,9 +129,7 @@ struct ContentView: View {
     }
 
     private func updateNavigation(_ layout: PageLayout) {
-        if !layout.isVisible(selectedScreen) {
-            selectedScreen = layout.navigationPage
-        }
+        selectedScreen = layout.shared.resolvedSelection(selectedScreen) ?? layout.navigationPage
     }
 
     private func setScreen(_ value: ScreenId) {

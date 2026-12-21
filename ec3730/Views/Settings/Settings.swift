@@ -49,6 +49,7 @@ struct Settings: View {
                     }
                 }
         }
+        .environment(\.pageNavigation, PageNavigation(path: navigation.path))
         .environment(\.editMode, navigation.editMode)
     }
 
