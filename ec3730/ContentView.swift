@@ -45,6 +45,7 @@ struct ContentView: View {
                     .environment(\.pageLayout, $pageLayout)
                     .environment(\.settingsNavigation, $settingsSheetNavigation)
             }
+            .scrollDismissesKeyboard(.interactively)
             .environment(\.pageLayout, $pageLayout)
             .environment(\.pageTabLimit, tabLimit)
             .environment(\.openSettings) { showingSettings = true }

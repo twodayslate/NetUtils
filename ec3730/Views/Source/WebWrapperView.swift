@@ -8,6 +8,7 @@ struct WebWrapperView: UIViewRepresentable {
     func makeUIView(context _: Context) -> WKWebView {
         let webView = draft.webView
         webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.scrollView.keyboardDismissMode = .interactive
         updateInsets(webView)
         return webView
     }
