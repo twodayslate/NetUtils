@@ -3,12 +3,13 @@ import WebKit
 
 struct WebWrapperView: UIViewRepresentable {
     let draft: SourcePageState
-    let bottomContentInset: CGFloat
+    let obscuredInsets: UIEdgeInsets
 
     func makeUIView(context _: Context) -> WKWebView {
-        let view = draft.webView
-        updateInsets(view)
-        return view
+        let webView = draft.webView
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        updateInsets(webView)
+        return webView
     }
 
     func updateUIView(_ webView: WKWebView, context _: Context) {
@@ -16,11 +17,11 @@ struct WebWrapperView: UIViewRepresentable {
     }
 
     private func updateInsets(_ webView: WKWebView) {
-        // Keep the page behind the glass while allowing its last controls to clear it.
-        if webView.scrollView.contentInset.bottom != bottomContentInset {
-            webView.scrollView.contentInset.bottom = bottomContentInset
-            webView.scrollView.verticalScrollIndicatorInsets.bottom = bottomContentInset
-        }
+        // Keep the scrolling surface behind the glass. WebKit adjusts fixed/sticky elements
+        // within the unobscured viewport, while scroll insets make both endpoints reachable.
+        webView.obscuredContentInsets = obscuredInsets
+        webView.scrollView.contentInset = obscuredInsets
+        webView.scrollView.verticalScrollIndicatorInsets = obscuredInsets
     }
 }
 

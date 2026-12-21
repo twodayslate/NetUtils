@@ -28,13 +28,10 @@ class EC3730UITests: XCTestCase {
         app.launchArguments += ["UI-Testing"]
         setupSnapshot(app)
         app.resetAuthorizationStatus(for: .location)
-        app.launch()
         XCUIDevice.shared.orientation = .portrait
-        let portrait = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            let frame = self.app.windows.firstMatch.frame
-            return frame.height > frame.width
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [portrait], timeout: 5), .completed)
+        app.launch()
+        // An open Duo display can be wider than tall even in the portrait device orientation.
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
 
         // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
     }
@@ -1078,6 +1075,26 @@ extension EC3730UITests {
         loadSourceURL(server.url(path: "/bottom"))
 
         let web = app.webViews.firstMatch
+        let top = web.buttons["Top action"]
+        XCTAssertTrue(top.waitForExistence(timeout: 10))
+        // The real webpage, rather than a mirrored background, extends beneath the bars.
+        XCTAssertTrue(web.frame.contains(app.buttons["source-go"].frame))
+        if app.tabBars.firstMatch.exists {
+            let tabBar = app.tabBars.firstMatch.frame
+            XCTAssertTrue(web.frame.contains(CGPoint(x: web.frame.midX, y: tabBar.midY)))
+        }
+        let back = app.buttons["BackButton"]
+        // Duo puts this action beside the page; phones keep it in the top navigation bar.
+        if back.exists, back.frame.minX > web.frame.midX {
+            XCTAssertLessThanOrEqual(web.frame.maxX, back.frame.minX)
+        }
+        let navigationBar = app.navigationBars["View Source"]
+        if navigationBar.exists {
+            XCTAssertGreaterThanOrEqual(top.frame.minY, navigationBar.frame.maxY)
+        }
+        top.tap()
+        XCTAssertTrue(web.buttons["Top action tapped"].waitForExistence(timeout: 5))
+
         let bottom = web.buttons["Bottom action"]
         XCTAssertTrue(bottom.waitForExistence(timeout: 10))
         for _ in 0 ..< 5 { web.swipeUp() }
@@ -1087,6 +1104,55 @@ extension EC3730UITests {
         XCTAssertEqual(XCTWaiter.wait(for: [abovePanel], timeout: 5), .completed)
         bottom.tap()
         XCTAssertTrue(web.buttons["Bottom action tapped"].waitForExistence(timeout: 5))
+    }
+
+    func testSourceKeepsFixedWebpageControlsClearOfChrome() throws {
+        let ready = expectation(description: "Source fixture is listening")
+        let server = try SourcePageTestServer(ready: ready)
+        server.start()
+        defer { server.stop() }
+        wait(for: [ready], timeout: 5)
+
+        openVC("View Source")
+        let handle = app.buttons["source-panel-handle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 10))
+        handle.tap()
+        waitForSourcePanel("Collapsed")
+        defer { XCUIDevice.shared.orientation = .portrait }
+
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            loadSourceURL(server.url(path: "/fixed"))
+            let web = app.webViews.firstMatch
+            XCTAssertTrue(web.buttons["Pinned left"].waitForExistence(timeout: 10))
+
+            for scrolled in [false, true] {
+                if scrolled { web.swipeUp() }
+                attachScreenshot("Fixed controls \(orientation), scrolled: \(scrolled)")
+                for title in ["Pinned left", "Pinned right", "Pinned footer"] {
+                    let control = web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+                    XCTAssertTrue(control.isHittable, title)
+                    // WebKit can report subpixel offsets while a scroll finishes bouncing.
+                    XCTAssertGreaterThanOrEqual(control.frame.minX, web.frame.minX - 1, title)
+                    XCTAssertLessThanOrEqual(control.frame.maxX, web.frame.maxX + 1, title)
+                    XCTAssertGreaterThanOrEqual(control.frame.minY, web.frame.minY - 1, title)
+                    XCTAssertLessThanOrEqual(control.frame.maxY, handle.frame.minY, title)
+                    // Duo can retain the navigation bar's old bounds after hiding its title on scroll.
+                    let chrome = app.navigationBars.buttons.allElementsBoundByIndex
+                        + app.navigationBars.staticTexts.allElementsBoundByIndex
+                        + app.statusBars.allElementsBoundByIndex
+                    for item in chrome where item.isHittable {
+                        XCTAssertFalse(control.frame.insetBy(dx: 1, dy: 1).intersects(item.frame), "\(title) overlaps \(item)")
+                    }
+                    for action in [app.buttons["BackButton"], app.buttons["Refresh"]] where action.exists {
+                        XCTAssertFalse(control.frame.intersects(action.frame), "\(title) overlaps \(action.label)")
+                    }
+                    control.tap()
+                    XCTAssertTrue(web.buttons["\(title) tapped"].waitForExistence(timeout: 5))
+                }
+            }
+            attachScreenshot("Fixed webpage controls \(orientation)")
+        }
     }
 
     func testSourceLoadCompletesAfterReopeningThePage() throws {
@@ -1183,8 +1249,8 @@ extension EC3730UITests {
         waitForSourcePanel("Collapsed")
         XCTAssertTrue(address.isHittable)
         XCTAssertEqual(address.value as? String, originalURL)
-        XCTAssertLessThan(app.buttons["source-go"].frame.maxX, app.frame.maxX - 16)
-        XCTAssertLessThan(app.buttons["source-go"].frame.maxY, app.frame.maxY - 16)
+        XCTAssertTrue(app.buttons["source-go"].isHittable)
+        XCTAssertEqual(app.buttons["source-go"].frame.maxY, controlsBottom, accuracy: 2)
     }
 
     private func waitForSourcePanel(_ value: String) {
@@ -1255,15 +1321,36 @@ private final class SourcePageTestServer {
                 resourceRequested?.fulfill()
                 if finishedLoading { respond(connection, body: image, type: "image/png") } else { pendingImages.append(connection) }
             } else {
-                let content = path == "/slow"
-                    ? "<h1>Loading source fixture</h1><img src='/delayed-image'>"
-                    : """
+                let content: String
+                if path == "/slow" {
+                    content = "<h1>Loading source fixture</h1><img src='/delayed-image'>"
+                } else if path == "/fixed" {
+                    content = """
+                    <style>
+                    body { background:#b9e3ff; }
+                    button { height:44px; width:120px; }
+                    header { position:fixed; top:0; left:0; right:0; display:flex;
+                             justify-content:space-between; background:#b9e3ff; }
+                    footer { position:fixed; bottom:0; left:0; right:0; text-align:center; }
+                    </style>
+                    <header>
+                      <button onclick="this.innerText='Pinned left tapped'">Pinned left</button>
+                      <button onclick="this.innerText='Pinned right tapped'">Pinned right</button>
+                    </header>
+                    <div style='height:1500px;padding-top:60px'>Scroll with fixed controls</div>
+                    <footer><button onclick="this.innerText='Pinned footer tapped'">Pinned footer</button></footer>
+                    """
+                } else {
+                    content = """
+                    <button style='display:block;height:44px;width:180px;margin:0 auto'
+                        onclick="this.innerText='Top action tapped'">Top action</button>
                     <div style='height:1500px'>Scroll down</div>
                     <button style='display:block;height:44px;width:180px;margin:0 auto'
                         onclick="this.innerText='Bottom action tapped'">Bottom action</button>
                     """
+                }
                 let html = """
-                <html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>
+                <html><head><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'></head>
                 <body style='margin:0'>\(content)</body></html>
                 """
                 respond(connection, body: Data(html.utf8), type: "text/html")

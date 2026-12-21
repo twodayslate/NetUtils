@@ -1,3 +1,4 @@
+import Combine
 import Runestone
 import SwiftUI
 import TreeSitterCSSRunestone
@@ -29,12 +30,21 @@ struct SourceCardView: View {
     }
 
     @State var showShareSheet = false
+    @State private var pageBackgroundColor = UIColor.systemGroupedBackground
+    @State private var pageColorScheme: ColorScheme?
     @FocusState private var isURLFocused: Bool
 
     var body: some View {
         GeometryReader { reader in
             ZStack(alignment: .bottom) {
-                WebWrapperView(draft: draft, bottomContentInset: collapsedPanelHeight + 2 * panelSpacing)
+                WebWrapperView(draft: draft, obscuredInsets: UIEdgeInsets(
+                    top: reader.safeAreaInsets.top,
+                    left: 0,
+                    bottom: reader.safeAreaInsets.bottom + collapsedPanelHeight + 2 * panelSpacing,
+                    right: 0
+                ))
+                // Underlap the floating bars while respecting Duo's sidebar and landscape notch.
+                .ignoresSafeArea(.container, edges: .vertical)
 
                 GlassEffectContainer(spacing: 8) {
                     SnapDrawer(snaps: [
@@ -60,6 +70,7 @@ struct SourceCardView: View {
             }
         }
         .navigationBarTitle("View Source", displayMode: .inline)
+        .toolbarColorScheme(pageColorScheme, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
@@ -69,7 +80,21 @@ struct SourceCardView: View {
                 }
             }
         }
-        .background(Color(UIColor.systemGroupedBackground))
+        .background {
+            Color(uiColor: pageBackgroundColor).ignoresSafeArea(.container, edges: .vertical)
+        }
+        .onReceive(draft.webView.publisher(for: \.underPageBackgroundColor)) { color in
+            pageBackgroundColor = color ?? .systemGroupedBackground
+            var red: CGFloat = 0
+            var green: CGFloat = 0
+            var blue: CGFloat = 0
+            guard let color, color.getRed(&red, green: &green, blue: &blue, alpha: nil) else {
+                pageColorScheme = nil
+                return
+            }
+            let brightness = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+            pageColorScheme = brightness < 0.5 ? .dark : .light
+        }
         .onChange(of: draft.url) {
             if !isURLFocused { draft.urlText = draft.url.absoluteString }
         }
