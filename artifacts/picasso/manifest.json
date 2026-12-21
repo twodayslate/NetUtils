@@ -35,7 +35,7 @@
       "capturedAt": "2026-12-21"
     }
   ],
-  "note": "Five editable iPhone drafts use real iOS 27.3 simulator captures. Ping was refreshed at 075e184; View Source and dark appearance were refreshed at cf16ad3. Saved results use example.com; Ping uses loopback; View Source uses a local HTML fixture. The Before variant preserves all seven published iPhone and seven iPad screenshots as flattened images. No App Store Connect upload was performed.",
+  "note": "Five editable iPhone drafts use real iOS 27.3 simulator captures. Ping was refreshed at 075e184; View Source and dark appearance were refreshed at cf16ad3. Saved results use example.com; Ping uses loopback; View Source uses a local HTML fixture. The Before variant preserves all seven published iPhone and seven iPad screenshots as flattened images. The five designs were uploaded to version 27.3.0 English (US) as one 6.5-inch iPhone set, verified in Helm. The version remains Prepare for Submission.",
   "pingRefresh": {
     "revision": "075e184",
     "device": "NetUtils Glass Phone",
@@ -59,5 +59,37 @@
     ],
     "statusBarTime": "9:41",
     "result": "Loaded HTML and live preview with floating bars and safe-area background fixes."
+  },
+  "appStoreExport": {
+    "updatedAt": "2026-12-21",
+    "version": "27.3.0",
+    "locale": "en-US",
+    "status": "Prepare for Submission",
+    "variant": "After - Blue",
+    "iPhone": {
+      "group": "6.5-inch",
+      "pixels": [
+        1284,
+        2778
+      ],
+      "screenshots": 5,
+      "removedOverrides": [
+        "6.9-inch",
+        "6.3-inch",
+        "5.5-inch",
+        "4.7-inch"
+      ],
+      "verifiedIn": "Helm"
+    },
+    "iPad": {
+      "group": "13-inch",
+      "screenshots": 7,
+      "content": "Existing published designs retained; new iPad designs remain future work.",
+      "removedOverrides": [
+        "12.9-inch"
+      ],
+      "verifiedInheritanceIn": "Helm"
+    },
+    "historicalAssets": "Approved historical images remain in the Asset Library."
   }
 }

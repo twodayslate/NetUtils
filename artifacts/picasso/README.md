@@ -2,10 +2,10 @@
 
 Open [NetUtils.pco](../../NetUtils.pco) in Picasso 4.1.2 or later. The document is linked to NetUtils (`com.twodayslate.ec3730`, App Store ID 1434360325).
 
-- **After - Blue:** five editable iPhone designs for lookup history, Ping, Connectivity, View Source, and dark appearance. Text, backgrounds, and device frames are separate layers; original simulator captures are embedded.
+- **After - Blue:** five editable 6.5-inch iPhone designs for lookup history, Ping, Connectivity, View Source, and dark appearance. Text, backgrounds, and device frames are separate layers; original simulator captures are embedded.
 - **Before - Live App Store:** all seven published iPhone and seven iPad screenshots, preserved as flattened image layers. These are reference images, not editable recreations.
 
-Open `index.html` for the feature comparison and complete galleries. `after/` contains the five actual Picasso JPEG exports, each 1179 × 2556. `before/` contains full-resolution images from Apple's image CDN, with their URLs recorded in `before/sources.json`. `app-store-listing.json` records the US public listing retrieved on December 20, 2026, which reported version 26.0.0.
+Open `index.html` for the feature comparison and complete galleries. `after/` contains the five actual Picasso JPEG exports, each 1284 × 2778. `before/` contains full-resolution images from Apple's image CDN, with their URLs recorded in `before/sources.json`. `app-store-listing.json` records the US public listing retrieved on December 20, 2026, which reported version 26.0.0.
 
 | Feature | Published App Store | Picasso draft |
 | --- | --- | --- |
@@ -21,4 +21,6 @@ The View Source and dark appearance designs were refreshed on December 21, 2026 
 
 Lookup history and Connectivity reuse the existing iOS 27.3 captures in `../glass-bars/` from the Liquid Glass work now merged into master. Saved lookups use example.com. This is an initial iPhone design draft. A release capture pass should add populated DNS/WHOIS results, consistent status bars across the remaining designs, and new iPad designs.
 
-No screenshots were uploaded to App Store Connect. Fastlane's raw screenshot capture workflow is unchanged.
+On December 21, 2026, the five designs were uploaded to the English (US) product page for version 27.3.0, which remains Prepare for Submission. The active After variant contains only the 6.5-inch iPhone group (1284 × 2778). Helm verified five current images; the redundant 6.9-inch, 6.3-inch, 5.5-inch, and 4.7-inch uploads were removed so the other iPhone sizes can use scaled images.
+
+The app still supports iPad, so its required 13-inch set remains the existing seven images. The redundant 12.9-inch override was removed, and Helm confirms it uses the 13-inch set. Historical approved assets remain in Helm's Asset Library. Future screenshot refreshes need one iPhone set and one iPad set. Fastlane's raw screenshot capture workflow is unchanged.
