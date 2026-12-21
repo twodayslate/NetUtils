@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>NetUtils — Before & After</title>
+  <style>
+    :root { color-scheme: light; font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:#122842; background:#f3f6fa; }
+    * { box-sizing:border-box; }
+    body { margin:0; }
+    main { max-width:1240px; margin:auto; padding:40px 40px 70px; }
+    a { color:#1764a5; text-underline-offset:4px; }
+    .eyebrow { font-size:11px; font-weight:750; letter-spacing:2px; text-transform:uppercase; color:#52718e; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:20px; margin-bottom:27px; }
+    h1 { margin:8px 0; font-size:clamp(28px,4vw,48px); letter-spacing:-1.8px; line-height:1.12; }
+    .sub { color:#54708b; font-size:15px; line-height:1.5; margin:0; }
+    .download { display:inline-flex; gap:8px; align-items:center; padding:13px 18px; border-radius:12px; background:#102f50; color:#fff; text-decoration:none; white-space:nowrap; font-size:13px; font-weight:600; }
+    .tabs { display:flex; flex-wrap:wrap; gap:7px; margin:22px 0; }
+    button { font:inherit; cursor:pointer; }
+    .tabs button { border:1px solid #d9e2ec; background:#fff; color:#46617d; padding:10px 16px; border-radius:100px; font-size:13px; font-weight:650; }
+    .tabs button[aria-pressed="true"] { color:#fff; background:#1764a5; border-color:#1764a5; }
+    button:focus-visible,a:focus-visible { outline:3px solid #6baee8; outline-offset:4px; }
+    .comparison { display:grid; grid-template-columns:1fr 1fr; gap:24px; }
+    .panel { background:#fff; border:1px solid #dde5ee; border-radius:19px; overflow:hidden; }
+    .panel-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:17px 22px; border-bottom:1px solid #e5ebf1; }
+    .label { font-size:12px; font-weight:750; letter-spacing:1.4px; }
+    .tag { color:#63809b; font-size:11px; }
+    .after .panel-head { background:#102f50; color:#fff; border:0; }
+    .after .tag { color:#b5d3ed; }
+    .stage { height:clamp(320px,calc(100svh - 390px),660px); display:flex; align-items:center; justify-content:center; padding:18px; background:#eaf0f6; }
+    .after .stage { background:#e4edf7; }
+    .stage a { height:100%; display:flex; justify-content:center; align-items:center; max-width:100%; }
+    .stage img { height:100%; width:auto; max-width:100%; object-fit:contain; box-shadow:0 10px 25px #102f501c; }
+    .caption { padding:16px 22px; margin:0; font-size:13px; line-height:1.55; color:#58728c; min-height:73px; }
+    .note { margin:18px 0 42px; font-size:12px; color:#668097; line-height:1.6; }
+    .section-head { display:flex; align-items:baseline; justify-content:space-between; gap:14px; margin:34px 0 16px; }
+    h2 { margin:0; font-size:22px; letter-spacing:-.5px; }
+    .section-head span { font-size:12px; color:#668097; }
+    .gallery { display:grid; grid-template-columns:repeat(5,1fr); gap:14px; }
+    .gallery a { display:block; text-decoration:none; color:inherit; }
+    .gallery img { width:100%; border-radius:9px; display:block; }
+    .gallery small { display:block; font-size:11px; color:#668097; margin-top:10px; }
+    .changes { width:100%; border-collapse:collapse; margin:32px 0; font-size:13px; line-height:1.6; }
+    .changes th,.changes td { text-align:left; padding:13px 14px; border-bottom:1px solid #dbe4ed; vertical-align:top; }
+    .changes th { color:#54708b; font-size:11px; text-transform:uppercase; letter-spacing:1px; }
+    details { margin:26px 0; }
+    summary { cursor:pointer; font-size:14px; font-weight:650; padding:15px 0; }
+    .originals { display:grid; grid-template-columns:repeat(7,1fr); gap:12px; margin-top:12px; }
+    .originals img { display:block; width:100%; border-radius:6px; }
+    footer { padding-top:24px; border-top:1px solid #dbe4ed; font-size:12px; line-height:1.8; color:#668097; }
+    @media(max-width:760px) { main { padding:24px 17px 40px; } header { align-items:flex-start; flex-direction:column; } .comparison { gap:10px; } .panel-head { padding:12px; display:block; } .tag { display:block; margin-top:5px; } .stage { height:440px; padding:10px; } .caption { padding:12px; font-size:11px; } .gallery { grid-template-columns:repeat(3,1fr); } .originals { grid-template-columns:repeat(4,1fr); } }
+    @media(max-width:420px) { .stage { height:330px; padding:6px; } .tabs button { padding:8px 11px; font-size:11px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div><div class="eyebrow">NetUtils / Screenshot design review</div><h1>Before & after.</h1><p class="sub">The published App Store set beside the new Picasso designs.</p></div>
+    <a class="download" href="README.md">Picasso project details <span aria-hidden="true">↗</span></a>
+  </header>
+  <nav class="tabs" aria-label="Compare a feature">
+    <button data-key="ping" aria-pressed="true">Ping</button>
+    <button data-key="history" aria-pressed="false">Host / History</button>
+    <button data-key="connectivity" aria-pressed="false">Connectivity</button>
+    <button data-key="source" aria-pressed="false">View Source</button>
+    <button data-key="dark" aria-pressed="false">Dark Mode</button>
+  </nav>
+  <div class="comparison" aria-live="polite">
+    <section class="panel before">
+      <div class="panel-head"><span class="label">BEFORE</span><span class="tag">Live App Store · v26.0.0</span></div>
+      <div class="stage"><a id="before-link" href="before/iphone/06.jpg" target="_blank"><img id="before-image" src="before/iphone/06.jpg" alt="Published App Store Ping screenshot"></a></div>
+      <p class="caption" id="before-caption">Long headline, older home-button frame, and a small view of Ping output.</p>
+    </section>
+    <section class="panel after">
+      <div class="panel-head"><span class="label">AFTER</span><span class="tag">Picasso · iPhone draft</span></div>
+      <div class="stage"><a id="after-link" href="after/02-ping.jpg" target="_blank"><img id="after-image" src="after/02-ping.jpg" alt="New Picasso Ping screenshot"></a></div>
+      <p class="caption" id="after-caption">Refreshed from master 075e184: black safe areas, current controls, and real Ping results at 9:41.</p>
+    </section>
+  </div>
+  <p class="note">Images keep their original aspect ratios and are shown at equal height. Select an image to inspect it at full resolution.</p>
+  <div class="section-head"><h2>The new set</h2><span>Five editable iPhone designs</span></div>
+  <div class="gallery">
+    <a href="after/01-lookup-history.jpg" target="_blank"><img src="after/01-lookup-history.jpg" alt="Every lookup. Remembered." loading="lazy"><small>01 / Lookup history</small></a>
+    <a href="after/02-ping.jpg" target="_blank"><img src="after/02-ping.jpg" alt="See every response." loading="lazy"><small>02 / Ping</small></a>
+    <a href="after/03-connectivity.jpg" target="_blank"><img src="after/03-connectivity.jpg" alt="Know your connection." loading="lazy"><small>03 / Connectivity</small></a>
+    <a href="after/04-source.jpg" target="_blank"><img src="after/04-source.jpg" alt="Look beneath the page." loading="lazy"><small>04 / View Source</small></a>
+    <a href="after/05-dark-mode.jpg" target="_blank"><img src="after/05-dark-mode.jpg" alt="A clear view. Day or night." loading="lazy"><small>05 / Dark Mode</small></a>
+  </div>
+  <table class="changes">
+    <thead><tr><th>Design choice</th><th>Published set</th><th>Picasso draft</th></tr></thead>
+    <tbody>
+      <tr><td>Visual style</td><td>Pale blue backgrounds; varied angles and placement</td><td>One navy-to-blue palette; consistent front-facing frames</td></tr>
+      <tr><td>Headlines</td><td>Long feature descriptions; “#1 app” badge on the first image</td><td>One short headline per image; feature label above</td></tr>
+      <tr><td>App interface</td><td>Older tab layout and home-button device frames</td><td>Existing iOS 27.3 captures of the current Liquid Glass UI</td></tr>
+      <tr><td>History</td><td>Two images focus on Host data</td><td>Saved lookup timeline introduces the history feature</td></tr>
+      <tr><td>Coverage</td><td>Seven iPhone and seven iPad images</td><td>Five iPhone drafts; the original iPad set is preserved below and in Picasso</td></tr>
+    </tbody>
+  </table>
+  <details><summary>All seven published iPhone screenshots</summary><div class="originals" id="iphone-originals"></div></details>
+  <details><summary>All seven published iPad screenshots</summary><div class="originals" id="ipad-originals"></div></details>
+  <footer>
+    <a href="https://apps.apple.com/us/app/netutils-network-utilities/id1434360325" target="_blank" rel="noreferrer">US App Store listing</a> · Baseline retrieved December 20, 2026. Draft exported from Picasso 4.1.2 on December 21, 2026.<br>
+    The After variant contains editable text, backgrounds, and device layers. The Before variant preserves the published images as flattened originals.<br>
+    Ping was rebuilt and recaptured from master 075e184; View Source and dark appearance were refreshed from master cf16ad3 on December 21, 2026. Current captures use example.com for saved results, loopback for Ping, and a local sample page for View Source. Before release: capture populated DNS/WHOIS results, normalize the status bars, and prepare the new iPad set. Nothing has been uploaded.
+  </footer>
+</main>
+<script>
+  const comparisons = {
+    ping:{before:'06',after:'02-ping',label:'Ping',old:'Long headline, older home-button frame, and a small view of Ping output.',fresh:'Refreshed from master 075e184: black safe areas, current controls, and real Ping results at 9:41.'},
+    history:{before:'01',after:'01-lookup-history',label:'Host and lookup history',old:'Domain and IP information leads the set, with angled devices and a “#1 app” badge.',fresh:'A saved lookup timeline introduces history. A populated DNS/WHOIS capture is still needed for the release set.'},
+    connectivity:{before:'04',after:'03-connectivity',label:'Connectivity',old:'The published Interfaces screen in an older device frame.',fresh:'The current Interfaces screen, larger and framed consistently with the rest of the set.'},
+    source:{before:'05',after:'04-source',label:'View Source',old:'The old source drawer and browser UI, with the caption below the device.',fresh:'Refreshed from master cf16ad3: live preview beneath floating bars, syntax highlighting, and a 9:41 status bar.'},
+    dark:{before:'07',after:'05-dark-mode',label:'Dark Mode',old:'Two cropped Device screens share one image to introduce dark mode.',fresh:'Refreshed from master cf16ad3: View Source in dark appearance, with the same live page and a 9:41 status bar.'}
+  };
+  const buttons=[...document.querySelectorAll('.tabs button')];
+  buttons.forEach(button=>button.addEventListener('click',()=>{
+    const item=comparisons[button.dataset.key];
+    buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+    ['before','after'].forEach(side=>{
+      const src=side==='before'?`before/iphone/${item.before}.jpg`:`after/${item.after}.jpg`;
+      const img=document.getElementById(`${side}-image`);
+      img.src=src;img.alt=`${side==='before'?'Published App Store':'New Picasso'} ${item.label} screenshot`;
+      document.getElementById(`${side}-link`).href=src;
+    });
+    document.getElementById('before-caption').textContent=item.old;
+    document.getElementById('after-caption').textContent=item.fresh;
+  }));
+  ['iphone','ipad'].forEach(platform=>{
+    const container=document.getElementById(`${platform}-originals`);
+    for(let i=1;i<=7;i++){
+      const src=`before/${platform}/${String(i).padStart(2,'0')}.jpg`;
+      const link=document.createElement('a');link.href=src;link.target='_blank';
+      const image=document.createElement('img');image.src=src;image.loading='lazy';image.alt=`Published ${platform} screenshot ${i}`;
+      link.append(image);container.append(link);
+    }
+  });
+</script>
+</body>
+</html>
