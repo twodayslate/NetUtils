@@ -908,8 +908,9 @@ extension EC3730UITests {
             return
         }
         openVC("Pages")
-        if !app.buttons["pages-toolbar-settings"].isHittable, app.navigationBars["View Source"].exists {
-            app.navigationBars["View Source"].buttons.firstMatch.tap()
+        let backToPages = app.navigationBars.buttons["Pages"].firstMatch
+        if !app.buttons["pages-toolbar-settings"].isHittable, backToPages.exists {
+            backToPages.tap()
         }
         if key == "Settings" {
             app.buttons["pages-toolbar-settings"].tap()
