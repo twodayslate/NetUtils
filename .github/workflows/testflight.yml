@@ -10,6 +10,7 @@ permissions:
 
 concurrency:
   group: testflight-${{ github.ref }}
+  queue: max
   cancel-in-progress: false
 
 env:
@@ -24,7 +25,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Validate workflow and shell scripts
         run: |
-          docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+          # actionlint 1.7.12 predates concurrency.queue (rhysd/actionlint#657).
+          docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color \
+            -ignore '^unexpected key "queue" for "concurrency" section\.'
           bash -n Scripts/CI/prepare-xcode.sh
       - name: Validate export options
         run: python3 -c 'import plistlib; plistlib.load(open("Configuration/TestFlightExportOptions.plist", "rb"))'
@@ -39,6 +42,7 @@ jobs:
     timeout-minutes: 60
     environment: testflight
     env:
+      APPSTORE_APP_ID: "1434360325"
       APPSTORE_API_KEY_ID: ${{ vars.APPSTORE_API_KEY_ID }}
       APPSTORE_ISSUER_ID: ${{ vars.APPSTORE_ISSUER_ID }}
 
@@ -86,16 +90,33 @@ jobs:
           api-key-id: ${{ env.APPSTORE_API_KEY_ID }}
           api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
 
+      - name: Install App Store Connect CLI
+        uses: rudrankriyam/setup-asc@5358c70a27a3f0d1517604b0f1fdc43e70c1cc4d # v1
+        with:
+          version: 7.17.0
+
       - name: Set TestFlight build number and release notes
         id: release
+        timeout-minutes: 5
+        env:
+          ASC_BYPASS_KEYCHAIN: "1"
+          ASC_NO_UPDATE: "1"
+          ASC_KEY_ID: ${{ env.APPSTORE_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ env.APPSTORE_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+          ASC_TIMEOUT: 4m
         run: |
-          # Start above existing manually uploaded builds. A rerun gets a new suffix.
-          number=$((1000 + GITHUB_RUN_NUMBER))
-          if ((number > 9999 || GITHUB_RUN_ATTEMPT > 99)); then
-            echo "::error::TestFlight build number range exhausted; update the build number offset."
+          # Include processed and in-flight uploads, even when retrying an older run.
+          # Advance the first component to keep a whole-number build above either.
+          number="$(
+            asc builds next-build-number --app "$APPSTORE_APP_ID" --platform IOS --output json |
+              python3 -c 'import json, sys; latest = json.load(sys.stdin)["latestObservedBuildNumber"]; print(max(1000, int(latest.split(".")[0]) if latest else 0) + 1)'
+          )"
+          if ((number > 9999)); then
+            echo "::error::TestFlight build number range exhausted; update the build numbering strategy."
             exit 1
           fi
-          echo "build_number=$number.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "build_number=$number" >> "$GITHUB_OUTPUT"
           {
             echo 'notes<<NETUTILS_RELEASE_NOTES'
             git log -1 --format='%h %s'

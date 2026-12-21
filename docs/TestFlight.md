@@ -6,7 +6,8 @@ do not trigger this workflow.
 
 Publishing uses GitHub's `xcode-27` hosted Mac with Xcode 27.3. No self-hosted
 runner is required. Concurrent releases are serialized so an upload is not
-canceled by a newer push.
+canceled by a newer push. Up to 100 pending releases can queue without replacing
+one another; GitHub cancels additional runs when that queue is full.
 
 Preparation builds the Mac formatter and downloads SwiftLint before archiving,
 so the project's build phases find their tools without inheriting the iOS SDK
@@ -39,11 +40,13 @@ with the Production CloudKit environment.
 
 ## Versions and testers
 
-The release version remains the project's `MARKETING_VERSION`. The workflow
-overrides the build number with `1000 + github.run_number`, followed by the
-run attempt (for example, `1001.1`). This starts above the existing manual
-builds and gives a rerun a fresh build number. The workflow fails explicitly
-before exceeding Apple's numeric component limits.
+The release version remains the project's `MARKETING_VERSION`. Like
+ChainOfCustody, publishing installs the App Store Connect CLI. Inside the
+serialized release, the CLI checks processed builds and in-flight uploads for
+this app's iOS builds. The workflow chooses the next whole number above the
+highest observed build, with a minimum of `1001`. For example, an existing
+`1011.1` yields `1012`, even when retrying an older Actions run. The workflow
+fails if the lookup fails or the next number exceeds `9999`.
 
 The upload waits for processing, attaches the commit subject and Actions run
 link as What to Test, and adds the build to the existing **App Store Connect
@@ -58,7 +61,7 @@ artifact; artifact storage limits do not prevent an upload.
 ## Local validation
 
 ```sh
-actionlint
+actionlint -ignore '^unexpected key "queue" for "concurrency" section\.'
 shellcheck Scripts/CI/prepare-xcode.sh
 bash -n Scripts/CI/prepare-xcode.sh
 plutil -lint Configuration/TestFlightExportOptions.plist
@@ -66,3 +69,6 @@ xcodebuild -showBuildSettings -workspace ec3730.xcworkspace -scheme ec3730 \
   -configuration Release -sdk iphoneos \
   -xcconfig Configuration/TestFlightSigning.xcconfig
 ```
+
+The narrow actionlint exception is required because 1.7.12 does not recognize
+GitHub's `concurrency.queue` setting (rhysd/actionlint#657).
