@@ -3,45 +3,15 @@ import SwiftUI
 
 struct PageSettingsSection: View {
     @Environment(\.pageLayout) private var layout
-    @Environment(\.settingsNavigation) private var navigation
     @Environment(\.pageTabLimit) private var tabLimit
 
     var body: some View {
-        let editing = navigation.wrappedValue.editMode.isEditing
-        let overflow = layout.wrappedValue.overflowPages(limit: tabLimit)
-        Section {
-            ForEach(layout.wrappedValue.order, id: \.pageID) { page in
-                NavigationLink(value: page) {
-                    HStack {
-                        SimpleIconLabel(image: page.tabImage, text: page.title)
-                        if editing {
-                            Spacer()
-                            if !layout.wrappedValue.isVisible(page) {
-                                Text("Hidden").foregroundStyle(.secondary)
-                            } else if overflow.contains(page) {
-                                Text("More").foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                .accessibilityIdentifier("\(page.pageID)-settings-link")
+        SimplePageSettingsSection(layout: layout.shared, tabLimit: tabLimit) { page in
+            NavigationLink(value: page) {
+                SimpleIconLabel(image: page.tabImage, text: page.title)
             }
-            .onMove(perform: editing ? { offsets, destination in
-                layout.wrappedValue.moveTabs(from: offsets, to: destination)
-            } : nil)
-        } header: {
-            HStack {
-                Text(editing ? "Tab Order" : "Pages")
-                Spacer()
-                Button(editing ? "Done" : "Edit") {
-                    withAnimation {
-                        navigation.wrappedValue.editMode = editing ? .inactive : .active
-                    }
-                }
-                .buttonStyle(.borderless)
-                .accessibilityIdentifier("edit-page-order")
-            }
-        } footer: {
+            .accessibilityIdentifier("\(page.pageID)-settings-link")
+        } footer: { _, editing in
             if editing {
                 if tabLimit >= ScreenId.allPages.count {
                     Text("All pages fit in the tab bar.")
@@ -50,6 +20,7 @@ struct PageSettingsSection: View {
                 }
             }
         }
+        .pageSettingsEditButtonHidden()
     }
 }
 
@@ -59,18 +30,12 @@ struct PageSettings: View {
 
     var body: some View {
         List {
-            Section {
-                Toggle("Show in tab bar", isOn: Binding(
-                    get: { layout.wrappedValue.isVisible(page) },
-                    set: { layout.wrappedValue.setVisible($0, for: page) }
-                ))
-                .disabled(!layout.wrappedValue.canHide(page))
+            SimplePageTabVisibilitySection(page, layout: layout.shared) { Text($0.title) }
                 .accessibilityIdentifier("show-page-\(page.pageID)")
-            } footer: {
-                if !layout.wrappedValue.canHide(page) {
-                    Text(page == .pages
-                        ? "Show Settings in the tab bar to hide Pages."
-                        : "Show Pages in the tab bar to hide Settings.")
+            if ScreenId.featurePages.contains(page) {
+                Section {
+                    SimplePageGridVisibilityToggle(page, layout: layout.shared)
+                        .accessibilityIdentifier("show-grid-page-\(page.pageID)")
                 }
             }
 

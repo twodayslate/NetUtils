@@ -403,6 +403,60 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(tabs["More"].exists)
     }
 
+    func testGridHandleOrderPersistsWithoutReorderingTabs() {
+        openVC("Pages")
+        let host = app.buttons["launch-page-host"]
+        let connectivity = app.buttons["launch-page-connectivity"]
+        XCTAssertTrue(host.waitForExistence(timeout: 5))
+        let hostCell = app.collectionViews.cells.containing(.button, identifier: "launch-page-host").firstMatch
+        let connectivityCell = app.collectionViews.cells.containing(.button, identifier: "launch-page-connectivity").firstMatch
+        hostCell.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0)).withOffset(CGVector(dx: -22, dy: 22))
+            .press(forDuration: 0.5, thenDragTo: connectivityCell.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0))
+                .withOffset(CGVector(dx: -22, dy: 22)))
+        let reordered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            connectivity.frame.minX < host.frame.minX
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [reordered], timeout: 5), .completed)
+        XCTAssertLessThan(tabButtons["Host"].frame.minX, tabButtons["Connectivity"].frame.minX)
+
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        openVC("Pages")
+        XCTAssertTrue(host.waitForExistence(timeout: 5))
+        XCTAssertLessThan(connectivity.frame.minX, host.frame.minX)
+        XCTAssertLessThan(tabButtons["Host"].frame.minX, tabButtons["Connectivity"].frame.minX)
+    }
+
+    func testGridVisibilityPersistsWithoutHidingTab() {
+        openVC("Pages")
+        app.buttons["pages-toolbar-settings"].tap()
+        openPageSettings("host")
+        let tabToggle = app.switches["show-page-host"]
+        let gridToggle = app.switches["show-grid-page-host"]
+        XCTAssertEqual(tabToggle.value as? String, "1")
+        XCTAssertEqual(gridToggle.value as? String, "1")
+        toggleSwitch(gridToggle)
+        XCTAssertEqual(gridToggle.value as? String, "0")
+        XCTAssertEqual(tabToggle.value as? String, "1")
+        backToSettings()
+        app.buttons["close-pages-settings"].tap()
+        XCTAssertFalse(app.buttons["launch-page-host"].exists)
+        XCTAssertTrue(tabButtons["Host"].exists)
+        XCTAssertTrue(app.buttons["launch-page-connectivity"].exists)
+
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        openVC("Pages")
+        XCTAssertFalse(app.buttons["launch-page-host"].exists)
+        XCTAssertTrue(tabButtons["Host"].exists)
+        app.buttons["pages-toolbar-settings"].tap()
+        openPageSettings("host")
+        XCTAssertEqual(app.switches["show-grid-page-host"].value as? String, "0")
+        XCTAssertEqual(app.switches["show-page-host"].value as? String, "1")
+    }
+
     func testHiddenPagesRemainReachableFromSettings() {
         let tabs = tabButtons
         tabs["Pages"].firstMatch.tap()
@@ -756,7 +810,10 @@ extension EC3730UITests {
     }
 
     private func togglePage(_ page: String) {
-        let toggle = app.switches["show-page-\(page)"]
+        toggleSwitch(app.switches["show-page-\(page)"])
+    }
+
+    private func toggleSwitch(_ toggle: XCUIElement) {
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         let expectedValue = toggle.value as? String == "1" ? "0" : "1"
         let control = toggle.switches.firstMatch

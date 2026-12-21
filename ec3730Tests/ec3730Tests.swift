@@ -1,5 +1,6 @@
 import Combine
 import CoreLocation
+import SimpleCommon
 import StoreKit
 import StoreKitTest
 import XCTest
@@ -222,29 +223,30 @@ final class StoreKitModelTests: XCTestCase {
     }
 }
 
-final class BookLayoutRegionsTests: XCTestCase {
-    func testUsesLocalAsymmetricWidthsWithoutAddingMarginsAgain() throws {
-        let regions = try XCTUnwrap(BookLayoutRegions(
-            size: CGSize(width: 760, height: 600),
-            divisionFrames: [CGRect(x: 320, y: -50, width: 60, height: 800)]
-        ))
-        XCTAssertEqual(regions.leadingWidth, 320)
-        XCTAssertEqual(regions.trailingWidth, 380)
-        XCTAssertEqual(regions.gap, 60)
+final class PagesGridGeometryTests: XCTestCase {
+    func testSharedGridKeepsAsymmetricFoldWidthsAndRecommendedMargins() {
+        let viewport = CGSize(width: 760, height: 600)
+        let division = CGRect(x: 320, y: -50, width: 60, height: 800)
+        for accessibility in [false, true] {
+            let result = SimplePageGridGeometry().frames(itemHeights: [108, 108, 108, 108],
+                                                         viewport: viewport, reservedRegions: [division],
+                                                         accessibilitySize: accessibility)
+            XCTAssertEqual(result.items[0].minX, 16)
+            XCTAssertEqual(result.items[0].maxX, division.minX)
+            XCTAssertEqual(result.items[1].minX, division.maxX)
+            XCTAssertEqual(result.items[1].maxX, viewport.width - 16)
+            XCTAssertTrue(result.items.allSatisfy { !$0.intersects(division) })
+        }
     }
 
-    func testIgnoresMissingHorizontalAndNonintersectingDivisions() {
-        let size = CGSize(width: 760, height: 600)
-        for frames: [CGRect] in [
-            [],
-            [CGRect(x: 0, y: 280, width: 760, height: 40)],
-            [CGRect(x: -10, y: 0, width: 40, height: 600)],
-            [CGRect(x: 740, y: 0, width: 40, height: 600)],
-            [CGRect(x: 320, y: 700, width: 60, height: 800)],
-            [CGRect(x: 320, y: -800, width: 60, height: 700)],
-            [CGRect(x: 320, y: 0, width: 0, height: 600)],
-        ] {
-            XCTAssertNil(BookLayoutRegions(size: size, divisionFrames: frames))
+    func testSharedGridAvoidsHorizontalAndEdgeOcclusions() {
+        let viewport = CGSize(width: 760, height: 600)
+        for region in [CGRect(x: 0, y: 280, width: 760, height: 40),
+                       CGRect(x: -10, y: 0, width: 40, height: 600)] {
+            let result = SimplePageGridGeometry().frames(itemHeights: Array(repeating: 108, count: 8),
+                                                         viewport: viewport, reservedRegions: [region])
+            XCTAssertEqual(result.items.count, 8)
+            XCTAssertTrue(result.items.allSatisfy { !$0.intersects(region) })
         }
     }
 }
@@ -255,6 +257,37 @@ final class PageLayoutTests: XCTestCase {
         XCTAssertEqual(layout.tabs, [.host, .connectivity, .ping, .device, .pages])
         XCTAssertFalse(layout.isVisible(.scanner))
         XCTAssertTrue(layout.tiles.contains(.scanner))
+        XCTAssertEqual(PageLayout(rawValue: layout.rawValue), layout)
+    }
+
+    func testGridVisibilityPersistsIndependentlyFromTabVisibility() {
+        var layout = PageLayout()
+        let tabs = layout.tabs
+        let order = layout.order
+        layout.shared.setGridVisible(false, for: .host)
+        let restored = PageLayout(rawValue: layout.rawValue)
+        XCTAssertEqual(restored, layout)
+        XCTAssertEqual(restored.tabs, tabs)
+        XCTAssertEqual(restored.order, order)
+        XCTAssertFalse(restored.tiles.contains(.host))
+        XCTAssertTrue(restored.isVisible(.host))
+        layout.setVisible(true, for: .viewSource)
+        XCTAssertFalse(layout.tiles.contains(.host))
+        XCTAssertTrue(layout.tiles.contains(.viewSource))
+    }
+
+    func testSharedCompactSettingsMovesPreserveNavigationAndRejectStaleRows() throws {
+        var layout = PageLayout()
+        layout.setVisible(true, for: .viewSource)
+        let rows = layout.shared.presentation(tabLimit: 5)
+        XCTAssertTrue(rows.tabs.prefix(4).contains(.pages))
+        let pagesIndex = try XCTUnwrap(rows.pages.firstIndex(of: .pages))
+        XCTAssertFalse(layout.shared.moveTabs(from: IndexSet(integer: pagesIndex), to: rows.pages.count, in: rows))
+        let tiles = layout.tiles
+        XCTAssertTrue(layout.shared.moveTabs(from: [1], to: 0, in: rows))
+        XCTAssertEqual(layout.tiles, tiles)
+        XCTAssertEqual(layout.tabs.first, .connectivity)
+        XCTAssertFalse(layout.shared.moveTabs(from: [1], to: 0, in: rows))
         XCTAssertEqual(PageLayout(rawValue: layout.rawValue), layout)
     }
 
@@ -286,8 +319,9 @@ final class PageLayoutTests: XCTestCase {
         XCTAssertEqual(Set(layout.order), Set(ScreenId.allPages))
         XCTAssertEqual(layout.order.count, ScreenId.allPages.count)
         XCTAssertEqual(layout.order.first, .ping)
-        XCTAssertEqual(Set(layout.tiles), Set(ScreenId.featurePages))
-        XCTAssertEqual(layout.tiles.count, ScreenId.featurePages.count)
+        // A known page omitted from an explicit grid section is intentionally hidden.
+        XCTAssertEqual(Set(layout.tiles), Set(ScreenId.featurePages.filter { $0 != .ping }))
+        XCTAssertEqual(layout.tiles.count, ScreenId.featurePages.count - 1)
         XCTAssertEqual(layout.tiles.first, .viewSource)
         XCTAssertTrue(layout.isVisible(.pages))
     }
