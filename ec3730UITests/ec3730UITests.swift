@@ -1000,6 +1000,10 @@ extension EC3730UITests {
         XCTAssertTrue(share.isHittable)
         language.tap()
         XCTAssertTrue(app.buttons["CSS"].waitForExistence(timeout: 5))
+        app.buttons["CSS"].tap()
+        XCTAssertTrue(app.buttons["JSON5"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(language.label.contains("CSS"), language.debugDescription)
+        attachScreenshot("SourceLanguageSelection")
     }
 
     func testSourcePanelAllowsTappingTheLastWebpageControl() throws {

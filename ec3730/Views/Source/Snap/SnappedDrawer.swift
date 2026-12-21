@@ -20,7 +20,7 @@ struct SnapDrawer<StateType: SnapState, Footer: View, Content: View>: View {
         let isContentVisible = panelHeight > collapsedHeight + 1
         let cornerRadius = max(28, 44 - (panelHeight - collapsedHeight) * 0.1)
 
-        VStack(spacing: 0) {
+        let panel = VStack(spacing: 0) {
             Button(action: toggleExpanded) {
                 Capsule()
                     .fill(.secondary.opacity(0.5))
@@ -62,7 +62,14 @@ struct SnapDrawer<StateType: SnapState, Footer: View, Content: View>: View {
         }
         .frame(height: panelHeight, alignment: .top)
         .clipShape(.rect(cornerRadius: cornerRadius))
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
+
+        // Isolate the material from the controls so it cannot blur or intercept them.
+        GlassEffectContainer(spacing: 8) {
+            Color.clear
+                .frame(height: panelHeight)
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
+        }
+        .overlay(alignment: .top) { panel }
         .animation(dragTranslation == 0 ? snapAnimation : nil, value: panelHeight)
         .frame(maxHeight: .infinity, alignment: .bottom)
     }
