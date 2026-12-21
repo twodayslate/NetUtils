@@ -17,6 +17,7 @@ struct SnapDrawer<StateType: SnapState, Footer: View, Content: View>: View {
         let current = calculator(state: state)
         let offset = resistedOffset(current.offset + dragTranslation, calculator: calculator)
         let panelHeight = max(collapsedHeight, height - offset)
+        let isContentVisible = panelHeight > collapsedHeight + 1
         let cornerRadius = max(28, 44 - (panelHeight - collapsedHeight) * 0.1)
 
         VStack(spacing: 0) {
@@ -53,7 +54,8 @@ struct SnapDrawer<StateType: SnapState, Footer: View, Content: View>: View {
             content
                 .frame(height: max(0, panelHeight - collapsedHeight), alignment: .top)
                 .clipped()
-                .accessibilityHidden(panelHeight <= collapsedHeight + 1)
+                .allowsHitTesting(isContentVisible)
+                .accessibilityHidden(!isContentVisible)
 
             footer
                 .frame(height: collapsedHeight - 24)

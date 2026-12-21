@@ -961,6 +961,47 @@ private extension XCUIElement {
 }
 
 extension EC3730UITests {
+    func testCollapsedSourceHeaderDoesNotReceiveTaps() {
+        openVC("View Source")
+        let share = app.buttons["Share source"]
+        XCTAssertTrue(share.waitForExistence(timeout: 10))
+        loadSourceURL("about:blank")
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: share)
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 10), .completed)
+
+        let language = app.buttons["source-language"]
+        let languageX = language.frame.midX
+        let handle = app.buttons["source-panel-handle"]
+        handle.tap()
+        waitForSourcePanel("Collapsed")
+
+        let address = app.textFields["source-url"]
+        let go = app.buttons["source-go"]
+        // The clipped header used to receive these taps through the URL row.
+        for x in [go.frame.midX, languageX] {
+            if handle.value as? String != "Collapsed" {
+                handle.tap()
+                waitForSourcePanel("Collapsed")
+            }
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: x, dy: handle.frame.maxY + 3))
+                .tap()
+            XCTAssertTrue(address.isHittable)
+            XCTAssertTrue(go.isHittable)
+            XCTAssertFalse(app.buttons["CSS"].exists)
+        }
+
+        if app.keyboards.firstMatch.exists {
+            go.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        }
+        if handle.value as? String == "Collapsed" { handle.tap() }
+        waitForSourcePanel("Expanded")
+        XCTAssertTrue(share.isHittable)
+        language.tap()
+        XCTAssertTrue(app.buttons["CSS"].waitForExistence(timeout: 5))
+    }
+
     func testSourcePanelAllowsTappingTheLastWebpageControl() throws {
         let ready = expectation(description: "Source fixture is listening")
         let server = try SourcePageTestServer(ready: ready)
