@@ -42,7 +42,9 @@ Open `ec3730.xcworkspace` and run the `ec3730` scheme to test purchases locally 
 
 ### Releasing
 
-[fastlane](https://fastlane.tools/) is used for screenshots. 
+[Successful pushes to `master` publish to TestFlight](docs/TestFlight.md) using
+the `testflight` GitHub environment. [fastlane](https://fastlane.tools/) is used
+for screenshots.
 
 ## Credits
 
