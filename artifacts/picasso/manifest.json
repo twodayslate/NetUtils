@@ -35,7 +35,7 @@
       "capturedAt": "2026-12-21"
     }
   ],
-  "note": "Five editable iPhone drafts use real iOS 27.3 simulator captures. Ping was refreshed at 075e184; View Source and dark appearance were refreshed at cf16ad3. Saved results use example.com; Ping uses loopback; View Source uses a local HTML fixture. The Before variant preserves all seven published iPhone and seven iPad screenshots as flattened images. The five designs were uploaded to version 27.3.0 English (US) as one 6.5-inch iPhone set, verified in Helm. The version remains Prepare for Submission.",
+  "note": "Five editable iPhone drafts use real iOS 27.3 simulator captures. Ping was refreshed at 075e184; View Source and dark appearance were refreshed at cf16ad3. Saved results use example.com; Ping uses loopback; View Source uses a local HTML fixture. The Before variant preserves all seven published iPhone and seven iPad screenshots as flattened images. The five designs were uploaded to version 27.3.0 English (US) as one 6.5-inch iPhone set, verified in Helm. The version remains Prepare for Submission. Five native iPad designs were added from master 3a0fb07, exported at 2064 \u00d7 2752, and uploaded to version 27.3.0 English (US), using one 13-inch group verified in Helm. Existing iPhone and Before groups are unchanged.",
   "pingRefresh": {
     "revision": "075e184",
     "device": "NetUtils Glass Phone",
@@ -83,13 +83,76 @@
     },
     "iPad": {
       "group": "13-inch",
-      "screenshots": 7,
-      "content": "Existing published designs retained; new iPad designs remain future work.",
+      "screenshots": 5,
+      "content": "Five native iPad Picasso designs: lookup history, Ping, Connectivity, View Source, and dark appearance.",
       "removedOverrides": [
         "12.9-inch"
       ],
-      "verifiedInheritanceIn": "Helm"
+      "verifiedInheritanceIn": "Helm",
+      "pixels": [
+        2064,
+        2752
+      ],
+      "verifiedIn": "Helm"
     },
     "historicalAssets": "Approved historical images remain in the Asset Library."
+  },
+  "ipadDrafts": [
+    {
+      "name": "01-lookup-history",
+      "headline": "Every lookup.\nRemembered.",
+      "source": "artifacts/picasso/captures/ipad/lookup-history.png",
+      "export": "artifacts/picasso/after/ipad/01-lookup-history.jpg",
+      "revision": "3a0fb0732305ce2a8145d197e8ee8d1762c3a277",
+      "capturedAt": "2026-12-21"
+    },
+    {
+      "name": "02-ping",
+      "headline": "See every\nresponse.",
+      "source": "artifacts/picasso/captures/ipad/ping-light.png",
+      "export": "artifacts/picasso/after/ipad/02-ping.jpg",
+      "revision": "3a0fb0732305ce2a8145d197e8ee8d1762c3a277",
+      "capturedAt": "2026-12-21"
+    },
+    {
+      "name": "03-connectivity",
+      "headline": "Know your\nconnection.",
+      "source": "artifacts/picasso/captures/ipad/connectivity.png",
+      "export": "artifacts/picasso/after/ipad/03-connectivity.jpg",
+      "revision": "3a0fb0732305ce2a8145d197e8ee8d1762c3a277",
+      "capturedAt": "2026-12-21"
+    },
+    {
+      "name": "04-source",
+      "headline": "Look beneath\nthe page.",
+      "source": "artifacts/picasso/captures/ipad/source-light.png",
+      "export": "artifacts/picasso/after/ipad/04-source.jpg",
+      "revision": "3a0fb0732305ce2a8145d197e8ee8d1762c3a277",
+      "capturedAt": "2026-12-21"
+    },
+    {
+      "name": "05-dark-mode",
+      "headline": "A clear view.\nDay or night.",
+      "source": "artifacts/picasso/captures/ipad/source-dark.png",
+      "export": "artifacts/picasso/after/ipad/05-dark-mode.jpg",
+      "revision": "3a0fb0732305ce2a8145d197e8ee8d1762c3a277",
+      "capturedAt": "2026-12-21"
+    }
+  ],
+  "ipadRefresh": {
+    "revision": "3a0fb0732305ce2a8145d197e8ee8d1762c3a277",
+    "version": "27.3.0",
+    "build": "27",
+    "device": "iPad Pro 13-inch (M5)",
+    "runtime": "iOS 27.3",
+    "pixels": [
+      2064,
+      2752
+    ],
+    "statusBarTime": "9:41",
+    "picassoFrame": "iPad Pro 13-inch (M4)",
+    "result": "Five native iPad captures and editable designs; three saved lookups; five Ping responses with 0% packet loss; loopback interface; light and dark View Source.",
+    "exportedWith": "Picasso 4.1.2",
+    "appStoreUpload": "Uploaded to version 27.3.0 English (US); five images verified in Helm; 12.9-inch inherits the 13-inch set."
   }
 }
