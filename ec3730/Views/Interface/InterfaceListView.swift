@@ -54,6 +54,8 @@ struct InterfaceListView: View {
             }
             .padding(.top, 0.15)
             .layoutPriority(1.0)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             InterfaceConnectionBarView(model: model)
         }
         .background(Color(UIColor.systemGroupedBackground))

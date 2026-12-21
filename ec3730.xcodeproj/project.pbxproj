@@ -36,6 +36,9 @@
 		A6B7C8D90000000000000001 /* PageLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6B7C8D90000000000000002 /* PageLayout.swift */; };
 		A6B7C8D90000000000000003 /* PagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6B7C8D90000000000000004 /* PagesView.swift */; };
 		A6B7C8D90000000000000005 /* PageSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6B7C8D90000000000000006 /* PageSettings.swift */; };
+		C46A55B12026122000000001 /* GlassCapsuleBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C46A55B12026122000000002 /* GlassCapsuleBar.swift */; };
+		C46A55B12026122000000003 /* HostLookupBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C46A55B12026122000000004 /* HostLookupBarView.swift */; };
+		C46A55B12026122000000005 /* PingControlBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C46A55B12026122000000006 /* PingControlBarView.swift */; };
 		2E07167328FEA629009C3844 /* WhoIsXmlContactsSectionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E07167228FEA629009C3844 /* WhoIsXmlContactsSectionModel.swift */; };
 		2E07167528FEB055009C3844 /* WhoIsXmlContactsResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E07167428FEB055009C3844 /* WhoIsXmlContactsResult.swift */; };
 		2E07167F28FEB837009C3844 /* WhoIsXmlContactsSectionModel.json in Resources */ = {isa = PBXBuildFile; fileRef = 2E07167E28FEB837009C3844 /* WhoIsXmlContactsSectionModel.json */; };
@@ -280,6 +283,9 @@
 		A6B7C8D90000000000000002 /* PageLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageLayout.swift; sourceTree = "<group>"; };
 		A6B7C8D90000000000000004 /* PagesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PagesView.swift; sourceTree = "<group>"; };
 		A6B7C8D90000000000000006 /* PageSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageSettings.swift; sourceTree = "<group>"; };
+		C46A55B12026122000000002 /* GlassCapsuleBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassCapsuleBar.swift; sourceTree = "<group>"; };
+		C46A55B12026122000000004 /* HostLookupBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostLookupBarView.swift; sourceTree = "<group>"; };
+		C46A55B12026122000000006 /* PingControlBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PingControlBarView.swift; sourceTree = "<group>"; };
 		2E07167228FEA629009C3844 /* WhoIsXmlContactsSectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhoIsXmlContactsSectionModel.swift; sourceTree = "<group>"; };
 		2E07167428FEB055009C3844 /* WhoIsXmlContactsResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhoIsXmlContactsResult.swift; sourceTree = "<group>"; };
 		2E07167E28FEB837009C3844 /* WhoIsXmlContactsSectionModel.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = WhoIsXmlContactsSectionModel.json; sourceTree = "<group>"; };
@@ -595,6 +601,8 @@
 			isa = PBXGroup;
 			children = (
 				A6B7C8D90000000000000004 /* PagesView.swift */,
+				C46A55B12026122000000002 /* GlassCapsuleBar.swift */,
+				C46A55B12026122000000006 /* PingControlBarView.swift */,
 				F6659ECA287A298300038ECA /* Source */,
 				F6659EC92870CA9C00038ECA /* Host */,
 				F6E53FC728701D490041A3DA /* Interface */,
@@ -687,6 +695,7 @@
 				566EF98669CC4FC4906B7FED /* HostQueryThreadView.swift */,
 				CFBD4E8E20C54FC88BE65E33 /* HostQueryTimeMachine.swift */,
 				F6A6410B2844235D00E00F7F /* HostBarView.swift */,
+				C46A55B12026122000000004 /* HostLookupBarView.swift */,
 				F63B9229279C8EE5007E845F /* HostResultSection.swift */,
 				F644A0F727925CF60061C98B /* HostModelWrapperView.swift */,
 				F66643B426F02A8F000F17BC /* HostViewSection.swift */,
@@ -1277,6 +1286,9 @@
 				F660FDE8286903DC0027C759 /* JavaScriptInfoModel.swift in Sources */,
 				F644A0FD279283300061C98B /* LocalDnsModel.swift in Sources */,
 				F6A6410C2844235D00E00F7F /* HostBarView.swift in Sources */,
+				C46A55B12026122000000001 /* GlassCapsuleBar.swift in Sources */,
+				C46A55B12026122000000003 /* HostLookupBarView.swift in Sources */,
+				C46A55B12026122000000005 /* PingControlBarView.swift in Sources */,
 				F6E53FBA286FB09F0041A3DA /* ScreenId.swift in Sources */,
 				A6B7C8D90000000000000001 /* PageLayout.swift in Sources */,
 				A6B7C8D90000000000000003 /* PagesView.swift in Sources */,

@@ -187,7 +187,7 @@ class EC3730UITests: XCTestCase {
 
     func testPingCompletesAndSavesLoopbackResult() {
         openVC("Ping")
-        let field = app.textFields["google.com"]
+        let field = app.textFields["ping-host"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("127.0.0.1")
@@ -957,5 +957,265 @@ private extension XCUIElement {
             typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
         }
         typeText(text)
+    }
+}
+
+extension EC3730UITests {
+    func testCollapsedSourceHeaderDoesNotReceiveTaps() {
+        openVC("View Source")
+        let share = app.buttons["Share source"]
+        XCTAssertTrue(share.waitForExistence(timeout: 10))
+        loadSourceURL("about:blank")
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: share)
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 10), .completed)
+
+        let language = app.buttons["source-language"]
+        let languageX = language.frame.midX
+        let handle = app.buttons["source-panel-handle"]
+        handle.tap()
+        waitForSourcePanel("Collapsed")
+
+        let address = app.textFields["source-url"]
+        let go = app.buttons["source-go"]
+        // The clipped header used to receive these taps through the URL row.
+        for x in [go.frame.midX, languageX] {
+            if handle.value as? String != "Collapsed" {
+                handle.tap()
+                waitForSourcePanel("Collapsed")
+            }
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: x, dy: handle.frame.maxY + 3))
+                .tap()
+            XCTAssertTrue(address.isHittable)
+            XCTAssertTrue(go.isHittable)
+            XCTAssertFalse(app.buttons["CSS"].exists)
+        }
+
+        if app.keyboards.firstMatch.exists {
+            go.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        }
+        if handle.value as? String == "Collapsed" { handle.tap() }
+        waitForSourcePanel("Expanded")
+        XCTAssertTrue(share.isHittable)
+        language.tap()
+        XCTAssertTrue(app.buttons["CSS"].waitForExistence(timeout: 5))
+        app.buttons["CSS"].tap()
+        XCTAssertTrue(app.buttons["JSON5"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(language.label.contains("CSS"), language.debugDescription)
+        attachScreenshot("SourceLanguageSelection")
+    }
+
+    func testSourcePanelAllowsTappingTheLastWebpageControl() throws {
+        let ready = expectation(description: "Source fixture is listening")
+        let server = try SourcePageTestServer(ready: ready)
+        server.start()
+        defer { server.stop() }
+        wait(for: [ready], timeout: 5)
+
+        openVC("View Source")
+        let handle = app.buttons["source-panel-handle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 10))
+        handle.tap()
+        waitForSourcePanel("Collapsed")
+        loadSourceURL(server.url(path: "/bottom"))
+
+        let web = app.webViews.firstMatch
+        let bottom = web.buttons["Bottom action"]
+        XCTAssertTrue(bottom.waitForExistence(timeout: 10))
+        for _ in 0 ..< 5 { web.swipeUp() }
+        let abovePanel = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            bottom.frame.maxY <= handle.frame.minY
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [abovePanel], timeout: 5), .completed)
+        bottom.tap()
+        XCTAssertTrue(web.buttons["Bottom action tapped"].waitForExistence(timeout: 5))
+    }
+
+    func testSourceLoadCompletesAfterReopeningThePage() throws {
+        let ready = expectation(description: "Source fixture is listening")
+        let resourceRequested = expectation(description: "Page is waiting for its image")
+        let server = try SourcePageTestServer(ready: ready, resourceRequested: resourceRequested)
+        server.start()
+        defer { server.stop() }
+        wait(for: [ready], timeout: 5)
+
+        openVC("View Source")
+        XCTAssertTrue(app.buttons["Share source"].waitForExistence(timeout: 10))
+        loadSourceURL(server.url(path: "/slow"))
+        wait(for: [resourceRequested], timeout: 10)
+        XCTAssertTrue(app.buttons["Stop loading"].exists)
+        XCTAssertFalse(app.buttons["Share source"].isEnabled)
+
+        let inlineBack = app.navigationBars["View Source"].buttons["Pages"]
+        if inlineBack.exists {
+            inlineBack.tap()
+        } else {
+            // Duo places navigation actions in its side toolbar.
+            app.buttons["BackButton"].tap()
+        }
+        XCTAssertTrue(app.buttons["launch-page-viewSource"].waitForExistence(timeout: 5))
+        app.buttons["launch-page-viewSource"].tap()
+        XCTAssertTrue(app.buttons["Share source"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Share source"].isEnabled)
+        server.finishLoading()
+
+        let completed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "enabled == true"), object: app.buttons["Share source"]
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 10), .completed)
+        XCTAssertFalse(app.buttons["Stop loading"].exists)
+    }
+
+    private func loadSourceURL(_ url: String) {
+        let address = app.textFields["source-url"]
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        address.tap()
+        app.buttons["Clear URL"].tap()
+        address.typeText(url)
+        app.buttons["source-go"].tap()
+    }
+
+    func testSourcePanelKeepsControlsUsableWhenResizing() {
+        openVC("View Source")
+        let handle = app.buttons["source-panel-handle"]
+        let address = app.textFields["source-url"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 10))
+        XCTAssertTrue(address.exists)
+        address.tap()
+        app.buttons["Clear URL"].tap()
+        address.typeText("about:blank")
+        app.buttons["source-go"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(address.value as? String, "about:blank")
+        let expandedY = handle.frame.minY
+        let controlsBottom = app.buttons["source-go"].frame.maxY
+        let originalURL = "about:blank"
+
+        handle.tap()
+        waitForSourcePanel("Collapsed")
+        XCTAssertGreaterThan(handle.frame.minY, expandedY)
+        XCTAssertEqual(app.buttons["source-go"].frame.maxY, controlsBottom, accuracy: 2)
+        XCTAssertTrue(address.isHittable)
+        attachScreenshot("SourceCollapsed")
+
+        address.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["source-go"].isHittable)
+        app.buttons["source-go"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(address.value as? String, originalURL)
+        waitForSourcePanel("Collapsed")
+
+        handle.tap()
+        waitForSourcePanel("Expanded")
+        XCTAssertEqual(handle.frame.minY, expandedY, accuracy: 2)
+        XCTAssertTrue(app.buttons["source-language"].isHittable)
+        attachScreenshot("SourceExpanded")
+
+        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 50 - start.screenPoint.y)))
+        waitForSourcePanel("Expanded")
+        XCTAssertLessThan(handle.frame.minY, expandedY - 30)
+        XCTAssertEqual(app.buttons["source-go"].frame.maxY, controlsBottom, accuracy: 2)
+        XCTAssertTrue(address.isHittable)
+        attachScreenshot("SourceFull")
+
+        let full = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        full.press(forDuration: 0.1, thenDragTo: full.withOffset(CGVector(dx: 0, dy: app.frame.maxY - 60 - full.screenPoint.y)))
+        waitForSourcePanel("Collapsed")
+        XCTAssertTrue(address.isHittable)
+        XCTAssertEqual(address.value as? String, originalURL)
+        XCTAssertLessThan(app.buttons["source-go"].frame.maxX, app.frame.maxX - 16)
+        XCTAssertLessThan(app.buttons["source-go"].frame.maxY, app.frame.maxY - 16)
+    }
+
+    private func waitForSourcePanel(_ value: String) {
+        let settled = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", value),
+            object: app.buttons["source-panel-handle"]
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
+    }
+}
+
+/// Local HTTP responses keep the page loading until the test has reopened it.
+private final class SourcePageTestServer {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "netutils.ui-tests.source")
+    private var pendingImages: [NWConnection] = []
+    private var finishedLoading = false
+    private let resourceRequested: XCTestExpectation?
+    private let image = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=")!
+
+    init(ready: XCTestExpectation, resourceRequested: XCTestExpectation? = nil) throws {
+        listener = try NWListener(using: .tcp, on: .any)
+        self.resourceRequested = resourceRequested
+        listener.stateUpdateHandler = { state in
+            if case .ready = state { ready.fulfill() }
+        }
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return }
+            connection.start(queue: queue)
+            receiveRequest(connection)
+        }
+    }
+
+    func start() {
+        listener.start(queue: queue)
+    }
+
+    func stop() {
+        listener.cancel()
+        queue.async { [self] in
+            pendingImages.forEach { $0.cancel() }
+            pendingImages.removeAll()
+        }
+    }
+
+    func url(path: String) -> String {
+        "http://127.0.0.1:\(listener.port!.rawValue)\(path)"
+    }
+
+    func finishLoading() {
+        queue.async { [self] in
+            finishedLoading = true
+            pendingImages.forEach { respond($0, body: image, type: "image/png") }
+            pendingImages.removeAll()
+        }
+    }
+
+    private func receiveRequest(_ connection: NWConnection, buffered: Data = Data()) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, complete, error in
+            guard let self else { return }
+            let request = buffered + (data ?? Data())
+            guard let text = String(data: request, encoding: .utf8), text.contains("\r\n\r\n") else {
+                if complete || error != nil { connection.cancel() } else { receiveRequest(connection, buffered: request) }
+                return
+            }
+            let path = text.split(separator: " ").dropFirst().first
+            if path == "/delayed-image" {
+                resourceRequested?.fulfill()
+                if finishedLoading { respond(connection, body: image, type: "image/png") } else { pendingImages.append(connection) }
+            } else {
+                let content = path == "/slow"
+                    ? "<h1>Loading source fixture</h1><img src='/delayed-image'>"
+                    : """
+                    <div style='height:1500px'>Scroll down</div>
+                    <button style='display:block;height:44px;width:180px;margin:0 auto'
+                        onclick="this.innerText='Bottom action tapped'">Bottom action</button>
+                    """
+                let html = """
+                <html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>
+                <body style='margin:0'>\(content)</body></html>
+                """
+                respond(connection, body: Data(html.utf8), type: "text/html")
+            }
+        }
+    }
+
+    private func respond(_ connection: NWConnection, body: Data, type: String) {
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        connection.send(content: Data(header.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
     }
 }

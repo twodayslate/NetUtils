@@ -1,88 +1,66 @@
 import SwiftUI
 
+/// Address controls share the source panel's glass, including in its compact state.
 struct SourceUrlBarView: View {
     @Binding var text: String
-    var refresh: (() -> Void)?
+    var isLoading: Bool
+    var reload: () -> Void
+    var stop: () -> Void
     var go: () -> Void
-    var defaultText = "https://google.com"
-    var goText = "Go"
-    @Binding var isQuerying: Bool
-    var cancel: (() -> Void)?
+    var focus: FocusState<Bool>.Binding
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0.0) {
-            Divider()
-                .ignoresSafeArea()
-            HStack(alignment: .center) {
-                if let refresh = refresh {
-                    Button {
-                        refresh()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                }
-
-                HStack {
-                    // it would be great if this could be a .bottomBar toolbar but it is too buggy
-                    TextField(defaultText, text: $text)
-                        .keyboardType(.URL)
-                        .disableAutocorrection(true)
-                        .autocapitalization(.none)
-                        .onSubmit {
-                            go()
-                        }
-
-                    if !text.isEmpty {
-                        Button(
-                            action: { text = "" },
-                            label: {
-                                Image(systemName: "xmark.circle")
-                                    .foregroundColor(Color(UIColor.opaqueSeparator))
-                            }
-                        )
-                    }
-                }
-                .padding(.vertical, 6)
-                .padding(.horizontal, 8)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color(uiColor: .opaqueSeparator), lineWidth: 1)
-                )
-                .background(Color(uiColor: .systemBackground).cornerRadius(6))
-
-                Button {
-                    go()
-                } label: {
-                    Text(goText)
-                }
-                .disabled(isQuerying)
-                .overlay {
-                    if isQuerying {
+        HStack(spacing: 4) {
+            Button {
+                focus.wrappedValue = false
+                if isLoading { stop() } else { reload() }
+            } label: {
+                ZStack {
+                    Image(systemName: isLoading ? "xmark" : "arrow.clockwise")
+                        .font(.body.weight(.medium))
+                    if isLoading {
                         ProgressView()
-                            .progressViewStyle(.circular)
-                            .tint(.accentColor)
+                            .controlSize(.small)
+                            .scaleEffect(1.35)
                     }
                 }
+                .frame(width: 44, height: 44)
             }
-            .padding(.horizontal)
-            .padding(.vertical, 6)
+            .buttonStyle(.plain)
+            .accessibilityLabel(isLoading ? "Stop loading" : "Reload page")
+
+            TextField("https://example.com", text: $text)
+                .textFieldStyle(.plain)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .disableAutocorrection(true)
+                .submitLabel(.go)
+                .focused(focus)
+                .onSubmit(submit)
+                .accessibilityLabel("URL")
+                .accessibilityIdentifier("source-url")
+
+            if focus.wrappedValue, !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear URL")
+            }
+
+            GlassBarButton(title: "Go", systemImage: "arrow.right", action: submit)
+                .accessibilityIdentifier("source-go")
         }
-        .background(
-            VisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
-                .ignoresSafeArea()
-        )
+        .padding(.horizontal, 10)
+        .padding(.bottom, 8)
+    }
+
+    private func submit() {
+        focus.wrappedValue = false
+        go()
     }
 }
-
-#if DEBUG
-    struct SourceUrlBarViewPreview: PreviewProvider {
-        static var previews: some View {
-            Group {
-                var isQuerying = false
-                SourceUrlBarView(text: .constant(""), refresh: {}, go: {
-                    sleep(1)
-                }, isQuerying: .init(get: { isQuerying }, set: { isQuerying = $0 }))
-            }
-        }
-    }
-#endif

@@ -34,7 +34,7 @@ final class RunestoneDefaultTheme: Theme {
     let textColor: UIColor = .label
     let font = UIFont(name: "Menlo-Regular", size: 14)!
 
-    let gutterBackgroundColor: UIColor = .secondarySystemBackground
+    let gutterBackgroundColor: UIColor = .clear
     let gutterHairlineColor: UIColor = .opaqueSeparator
 
     let lineNumberColor: UIColor = .secondaryLabel
@@ -60,7 +60,7 @@ final class RunestoneDefaultTheme: Theme {
         case .punctuationBracket, .punctuationDelimiter:
             return .secondaryLabel
         case .operator:
-            return .lightGray
+            return .label
         case .comment:
             return .secondaryLabel
         case .variable:
@@ -68,7 +68,9 @@ final class RunestoneDefaultTheme: Theme {
         case .keyword:
             return .systemPurple
         case .string:
-            return .systemGreen
+            return UIColor { traits in
+                traits.userInterfaceStyle == .dark ? .systemGreen : UIColor(red: 0.12, green: 0.42, blue: 0.2, alpha: 1)
+            }
         case .number:
             return .systemOrange
         case .property:
@@ -78,17 +80,9 @@ final class RunestoneDefaultTheme: Theme {
         case .constantBuiltin:
             return .systemRed
         case .attribute:
-            return .systemGray
-        case .constructor:
-            return .systemGray2
-        case .delimiter:
-            return .systemGray3
-        case .escape:
-            return .systemGray4
-        case .field:
-            return .systemGray5
-        case .function:
-            return .systemGray6
+            return .label
+        case .constructor, .delimiter, .escape, .field, .function:
+            return .label
         case .functionBuiltin:
             return .systemCyan
         case .functionMethod:
@@ -98,7 +92,7 @@ final class RunestoneDefaultTheme: Theme {
         case .stringSpecial:
             return .systemMint.withAlphaComponent(0.8)
         case .tag:
-            return .darkGray
+            return .label
         case .type:
             return .systemRed
         case .typeBuiltin:

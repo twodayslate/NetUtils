@@ -54,26 +54,11 @@ struct HostView: View {
             // See !92 for more information
             .padding(.top, 0.15)
             .environmentObject(demoSheetModel)
-
-            SourceUrlBarView(
-                text: $draft.text,
-                refresh: nil,
-                go: {
-                    Task {
-                        await query { errors in
-                            guard errors.isEmpty else {
-                                self.errors = errors
-                                showErrors = true
-                                return
-                            }
-                        }
-                    }
-                },
-                defaultText: defaultUrl,
-                goText: "Lookup",
-                isQuerying: $model.isQuerying,
-                cancel: cancel
-            )
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HostLookupBarView(text: $draft.text, defaultText: defaultUrl, isQuerying: model.isQuerying) {
+                Task { await lookup() }
+            }
         }
         .background(Color(UIColor.systemGroupedBackground))
         .navigationBarTitle("Host Information", displayMode: .inline)
