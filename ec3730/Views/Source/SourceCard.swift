@@ -20,6 +20,8 @@ extension TreeSitterLanguage: @retroactive Hashable {
 }
 
 struct SourceCardView: View {
+    private let collapsedPanelHeight: CGFloat = 88
+    private let panelSpacing: CGFloat = 8
     @Bindable var draft: SourcePageState
 
     init(draft: SourcePageState? = nil) {
@@ -32,16 +34,16 @@ struct SourceCardView: View {
     var body: some View {
         GeometryReader { reader in
             ZStack(alignment: .bottom) {
-                WebWrapperView(webView: $draft.webView, source: $draft.source,
-                               url: $draft.url, isLoading: $draft.isLoading)
+                WebWrapperView(draft: draft, bottomContentInset: collapsedPanelHeight + 2 * panelSpacing)
 
                 GlassEffectContainer(spacing: 8) {
                     SnapDrawer(snaps: [
                         .init(state: NetUtilsSnapState.full, point: .fraction(1)),
                         .init(state: .large, point: .fraction(0.75)),
                         .init(state: .medium, point: .fraction(0.5)),
-                        .init(state: .tiny, point: .height(88)),
-                    ], height: max(88, reader.size.height - 16), collapsedHeight: 88,
+                        .init(state: .tiny, point: .height(collapsedPanelHeight)),
+                    ], height: max(collapsedPanelHeight, reader.size.height - 2 * panelSpacing),
+                    collapsedHeight: collapsedPanelHeight,
                     state: $draft.drawerState) {
                         SourceUrlBarView(text: $draft.urlText, isLoading: draft.isLoading,
                                          reload: { draft.webView.reload() },
@@ -54,7 +56,7 @@ struct SourceCardView: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .padding(.vertical, panelSpacing)
             }
         }
         .navigationBarTitle("View Source", displayMode: .inline)
@@ -195,8 +197,14 @@ final class SourcePageState {
     var isLoading = false
     var urlText = ""
     var textView = TextView()
-    var webView = WKWebView()
+    @ObservationIgnored let webView: WKWebView
+    @ObservationIgnored private(set) lazy var navigationDelegate = SourceNavigationDelegate(draft: self)
     var language: TreeSitterLanguage = .html
     var errorParsingUrl = false
     var drawerState: NetUtilsSnapState = .largeState
+
+    init(webView: WKWebView = WKWebView()) {
+        self.webView = webView
+        webView.navigationDelegate = navigationDelegate
+    }
 }
