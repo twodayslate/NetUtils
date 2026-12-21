@@ -30,14 +30,17 @@ struct SourceCardView: View {
     }
 
     @State var showShareSheet = false
+    @State private var pageBackgroundColor = UIColor.systemGroupedBackground
     @State private var pageColorScheme: ColorScheme?
     @FocusState private var isURLFocused: Bool
 
     var body: some View {
         GeometryReader { reader in
             ZStack(alignment: .bottom) {
-                WebWrapperView(draft: draft, bottomContentInset: collapsedPanelHeight + 2 * panelSpacing)
-                    .ignoresSafeArea(.container)
+                WebWrapperView(draft: draft)
+                    .backgroundExtensionEffect()
+                    // Reserve actual viewport space so fixed webpage controls also clear the drawer.
+                    .padding(.bottom, collapsedPanelHeight + 2 * panelSpacing)
 
                 GlassEffectContainer(spacing: 8) {
                     SnapDrawer(snaps: [
@@ -73,8 +76,11 @@ struct SourceCardView: View {
                 }
             }
         }
-        .background(Color(UIColor.systemGroupedBackground))
+        .background {
+            Color(uiColor: pageBackgroundColor).ignoresSafeArea()
+        }
         .onReceive(draft.webView.publisher(for: \.underPageBackgroundColor)) { color in
+            pageBackgroundColor = color ?? .systemGroupedBackground
             var red: CGFloat = 0
             var green: CGFloat = 0
             var blue: CGFloat = 0
