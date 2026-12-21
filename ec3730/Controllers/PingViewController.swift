@@ -337,7 +337,6 @@ struct PingSwiftUIViewController: View {
                         }
                     }.padding()
                 }
-                .background(Color.black.ignoresSafeArea(.all, edges: .horizontal))
                 // Fix for the content going above the navigation
                 // See !92 for more information
                 .padding(.top, 0.15)
@@ -357,6 +356,7 @@ struct PingSwiftUIViewController: View {
             )
         }
         .navigationBarTitle("Ping", displayMode: .inline)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar(content: {
             ToolbarItem(placement: .navigationBarLeading, content: {
                 Button(action: { showSettings.toggle() }, label: {
@@ -382,7 +382,9 @@ struct PingSwiftUIViewController: View {
             Alert(title: Text("Error"), message: Text("\(alertMessage ?? "")"), dismissButton: .none)
         }) // GeometryReader
         .onDisappear(perform: cancel)
-        .background(Color(UIColor.systemGroupedBackground))
+        .background {
+            Color.black.ignoresSafeArea()
+        }
         .navigationViewStyle(StackNavigationViewStyle())
         .environment(\.managedObjectContext, persistenceController.container.viewContext) // NavigationView
     }
