@@ -37,10 +37,14 @@ struct SourceCardView: View {
     var body: some View {
         GeometryReader { reader in
             ZStack(alignment: .bottom) {
-                WebWrapperView(draft: draft)
-                    .backgroundExtensionEffect()
-                    // Reserve actual viewport space so fixed webpage controls also clear the drawer.
-                    .padding(.bottom, collapsedPanelHeight + 2 * panelSpacing)
+                WebWrapperView(draft: draft, obscuredInsets: UIEdgeInsets(
+                    top: reader.safeAreaInsets.top,
+                    left: 0,
+                    bottom: reader.safeAreaInsets.bottom + collapsedPanelHeight + 2 * panelSpacing,
+                    right: 0
+                ))
+                // Underlap the floating bars while respecting Duo's sidebar and landscape notch.
+                .ignoresSafeArea(.container, edges: .vertical)
 
                 GlassEffectContainer(spacing: 8) {
                     SnapDrawer(snaps: [
@@ -77,7 +81,7 @@ struct SourceCardView: View {
             }
         }
         .background {
-            Color(uiColor: pageBackgroundColor).ignoresSafeArea()
+            Color(uiColor: pageBackgroundColor).ignoresSafeArea(.container, edges: .vertical)
         }
         .onReceive(draft.webView.publisher(for: \.underPageBackgroundColor)) { color in
             pageBackgroundColor = color ?? .systemGroupedBackground

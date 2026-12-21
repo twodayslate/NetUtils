@@ -1020,6 +1020,15 @@ extension EC3730UITests {
         let web = app.webViews.firstMatch
         let top = web.buttons["Top action"]
         XCTAssertTrue(top.waitForExistence(timeout: 10))
+        // The real webpage, rather than a mirrored background, extends beneath the bars.
+        XCTAssertTrue(web.frame.contains(app.buttons["source-go"].frame))
+        if app.tabBars.firstMatch.exists {
+            let tabBar = app.tabBars.firstMatch.frame
+            XCTAssertTrue(web.frame.contains(CGPoint(x: web.frame.midX, y: tabBar.midY)))
+        }
+        if app.buttons["BackButton"].exists {
+            XCTAssertLessThanOrEqual(web.frame.maxX, app.buttons["BackButton"].frame.minX)
+        }
         let navigationBar = app.navigationBars["View Source"]
         if navigationBar.exists {
             XCTAssertGreaterThanOrEqual(top.frame.minY, navigationBar.frame.maxY)
