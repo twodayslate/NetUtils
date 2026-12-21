@@ -28,18 +28,6 @@ struct HostQueryThreadView: View {
                             .accessibilityIdentifier("queryChanges")
                             .accessibilityHint("Compare with the previous saved lookup")
                         }
-                        ToolbarItem(placement: .bottomBar) {
-                            NavigationLink {
-                                HostQueryTimeTravelView(url: address)
-                            } label: {
-                                HStack {
-                                    Image(systemName: "clock.arrow.circlepath")
-                                    Text("Time Machine")
-                                }
-                            }
-                            .accessibilityIdentifier("queryTimeMachine")
-                            .accessibilityHint("Browse the saved lookups for this URL")
-                        }
                     }
             } else {
                 ContentUnavailableView("No Saved Lookups", systemImage: "clock")
@@ -50,7 +38,7 @@ struct HostQueryThreadView: View {
     }
 }
 
-private struct HostQueryTimeTravelView: View {
+struct HostQueryTimeTravelView: View {
     let address: URL
     @FetchRequest private var lookups: FetchedResults<HostDataGroup>
     @State private var selectedID: NSManagedObjectID?

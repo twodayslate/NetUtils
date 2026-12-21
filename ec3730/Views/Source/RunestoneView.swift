@@ -9,11 +9,15 @@ struct RunestoneView: UIViewRepresentable {
         let view = textView
         view.backgroundColor = .clear
         view.isEditable = false
-        view.contentInset = .init(top: 0, left: 8, bottom: 0, right: 8)
+        view.contentInset = .init(top: 12, left: 16, bottom: 16, right: 16)
+        view.keyboardDismissMode = .onDrag
+        view.accessibilityLabel = "Source code"
         return view
     }
 
     func updateUIView(_ uiView: TextView, context _: Context) {
-        uiView.text = text
+        if uiView.text != text {
+            uiView.text = text
+        }
     }
 }

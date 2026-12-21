@@ -424,3 +424,44 @@ private class PermissionLocationManager: CLLocationManager {
         requestCount += 1
     }
 }
+
+final class SourcePanelSnapTests: XCTestCase {
+    private func calculator(height: CGFloat = 800) -> SnapPointCalculator<NetUtilsSnapState> {
+        SnapPointCalculator(snaps: [
+            .init(state: .full, point: .fraction(1)),
+            .init(state: .large, point: .fraction(0.75)),
+            .init(state: .medium, point: .fraction(0.5)),
+            .init(state: .tiny, point: .height(88)),
+        ], height: height)
+    }
+
+    func testSmallDragsReturnToCurrentPosition() {
+        let calculator = calculator()
+        let current = calculator(state: .medium)
+        XCTAssertEqual(calculator(current: current, translation: -20, predictedTranslation: -20).state, .medium)
+        XCTAssertEqual(calculator(current: current, translation: 20, predictedTranslation: 20).state, .medium)
+    }
+
+    func testFlickMomentumCanAdvanceToNextPosition() {
+        let calculator = calculator()
+        let current = calculator(state: .medium)
+        XCTAssertEqual(calculator(current: current, translation: -60, predictedTranslation: -260).state, .large)
+        XCTAssertEqual(calculator(current: current, translation: 100, predictedTranslation: 300).state, .tiny)
+    }
+
+    func testDraggingPastBoundsSettlesAtEndPositions() {
+        let calculator = calculator()
+        let current = calculator(state: .large)
+        XCTAssertEqual(calculator(current: current, translation: -2000, predictedTranslation: -3000).state, .full)
+        XCTAssertEqual(calculator(current: current, translation: 2000, predictedTranslation: 3000).state, .tiny)
+    }
+
+    func testResizingPreservesSelectedPositionAndCompactControlsHeight() {
+        for height: CGFloat in [400, 800, 1000] {
+            let calculator = calculator(height: height)
+            XCTAssertEqual(calculator(state: .medium).contentHeight, height * 0.5)
+            XCTAssertEqual(calculator(state: .tiny).contentHeight, 88)
+            XCTAssertEqual(calculator(state: .full).contentHeight, height)
+        }
+    }
+}

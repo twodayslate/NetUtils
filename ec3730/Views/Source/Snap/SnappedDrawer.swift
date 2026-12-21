@@ -1,121 +1,99 @@
 import SwiftUI
 
-let handleVerticalPadding: CGFloat = 8
-let handleThickness: CGFloat = 5
-let spacerSize = 50.0
+/// A single, persistent surface. Only its height changes between resting positions.
+struct SnapDrawer<StateType: SnapState, Footer: View, Content: View>: View {
+    let snaps: [SnapPointCalculator<StateType>.Input]
+    let height: CGFloat
+    let collapsedHeight: CGFloat
+    @Binding var state: StateType
+    @ViewBuilder var footer: Footer
+    @ViewBuilder var content: Content
 
-struct SnapDrawer<StateType: SnapState, Background: View, Content: View>: View {
-    private let calculator: SnapPointCalculator<StateType>
-
-    private var state: Binding<StateType>?
-
-    private let background: (StateType.Visible) -> Background
-    private let content: (StateType.Visible) -> Content
-
-    @State
-    private var currentResult: SnapPointCalculator<StateType>.SnapResult {
-        didSet {
-            state?.wrappedValue = currentResult.state
-        }
-    }
-
-    @GestureState
-    private var dragState = DragState.inactive
-
-    private var minDrag: CGFloat
-    private var maxDrag: CGFloat
-    private let height: CGFloat
-
-    init(snaps: [SnapPointCalculator<StateType>.Input],
-         height: CGFloat,
-         state: Binding<StateType>?,
-         background: @escaping (StateType.Visible) -> Background,
-         content: @escaping (StateType.Visible) -> Content) {
-        self.height = height
-        calculator = SnapPointCalculator(snaps: snaps, height: height)
-        self.state = state
-        self.background = background
-        self.content = content
-        _currentResult = State(initialValue: calculator(state: .largeState))
-        minDrag = calculator.results.first?.offset ?? 0
-        maxDrag = calculator.results.last?.offset ?? 0
-    }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var dragTranslation: CGFloat = 0
 
     var body: some View {
-        if let state = state, currentResult.state != state.wrappedValue {
-            DispatchQueue.main.async {
-                currentResult = calculator(state: state.wrappedValue)
+        let calculator = SnapPointCalculator(snaps: snaps, height: height)
+        let current = calculator(state: state)
+        let offset = resistedOffset(current.offset + dragTranslation, calculator: calculator)
+        let panelHeight = max(collapsedHeight, height - offset)
+        let cornerRadius = max(28, 44 - (panelHeight - collapsedHeight) * 0.1)
+
+        VStack(spacing: 0) {
+            Button(action: toggleExpanded) {
+                Capsule()
+                    .fill(.secondary.opacity(0.5))
+                    .frame(width: 36, height: 5)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 24)
+                    .contentShape(.rect)
             }
-        }
-
-        let drag = DragGesture()
-            .updating($dragState) { drag, state, _ in
-                state = .dragging(translation: drag.translation)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Source panel")
+            .accessibilityValue(state == calculator.results.last?.state ? "Collapsed" : "Expanded")
+            .accessibilityHint("Tap to expand or collapse, or drag to resize")
+            .accessibilityIdentifier("source-panel-handle")
+            .accessibilityAdjustableAction { direction in
+                adjust(direction, calculator: calculator)
             }
-            .onEnded(onDragEnded)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                    .updating($dragTranslation) { value, translation, transaction in
+                        transaction.animation = nil
+                        translation = value.translation.height
+                    }
+                    .onEnded { value in
+                        let result = calculator(current: current,
+                                                translation: value.translation.height,
+                                                predictedTranslation: value.predictedEndTranslation.height)
+                        withAnimation(snapAnimation) { state = result.state }
+                    }
+            )
 
-        // let offset = min(maxDrag + 8, max(minDrag - 8, self.currentResult.offset + self.dragState.translation.height))
+            content
+                .frame(height: max(0, panelHeight - collapsedHeight), alignment: .top)
+                .clipped()
+                .accessibilityHidden(panelHeight <= collapsedHeight + 1)
 
-        let offset = min(maxDrag + 8, max(minDrag - 8, currentResult.offset + dragState.translation.height))
-        // let offset = min(maxDrag + 8, self.dragState.translation.height) + spacerSize
-        return ZStack {
-            currentResult.state.visible.map { background($0).edgesIgnoringSafeArea(.all) }
-
-            VStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    currentResult.state.visible != nil ? Handle() : nil
-                    currentResult.state.visible.map { content($0) }
-                }
-                .frame(height: currentResult.contentHeight)
-
-                // this spacer is necessary so we don't see the bottom corners
-                Spacer(minLength: height)
-            }
-
-//            Text("min: \(minDrag) max: \(maxDrag) height: \(height) conOff: \(self.currentResult.offset) conHeight: \(currentResult.contentHeight) trans: \(self.dragState.translation.height) offset: \(offset)")
-//                .foregroundColor(.red)
-//                .background(.black)
+            footer
+                .frame(height: collapsedHeight - 24)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .shadow(color: Color(.sRGBLinear, white: 0, opacity: 0.6), radius: 10.0)
-        .offset(y: offset)
-        .animation(.interpolatingSpring(stiffness: 300.0, damping: 30.0, initialVelocity: 10.0), value: dragState.translation.height)
-        .gesture(drag)
+        .frame(height: panelHeight, alignment: .top)
+        .clipShape(.rect(cornerRadius: cornerRadius))
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: cornerRadius))
+        .animation(dragTranslation == 0 ? snapAnimation : nil, value: panelHeight)
+        .frame(maxHeight: .infinity, alignment: .bottom)
     }
 
-    private func onDragEnded(drag: DragGesture.Value) {
-        currentResult = calculator(current: currentResult, drag: drag)
+    private var snapAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.86)
     }
-}
 
-struct Handle: View {
-    var body: some View {
-        RoundedRectangle(cornerRadius: handleThickness / 2.0)
-            .frame(width: 40, height: handleThickness)
-            .foregroundColor(Color(UIColor.opaqueSeparator))
-            .padding(.vertical, handleVerticalPadding)
+    private func resistedOffset(_ offset: CGFloat, calculator: SnapPointCalculator<StateType>) -> CGFloat {
+        let minimum = calculator.results.first?.offset ?? 0
+        let maximum = calculator.results.last?.offset ?? 0
+        if offset < minimum {
+            return minimum - min(20, (minimum - offset) * 0.15)
+        }
+        if offset > maximum {
+            return maximum + min(20, (offset - maximum) * 0.15)
+        }
+        return offset
     }
-}
 
-enum DragState {
-    case inactive
-    case dragging(translation: CGSize)
-
-    var translation: CGSize {
-        switch self {
-        case .inactive:
-            return .zero
-        case let .dragging(translation):
-            return translation
+    private func toggleExpanded() {
+        let calculator = SnapPointCalculator(snaps: snaps, height: height)
+        guard let collapsed = calculator.results.last else { return }
+        withAnimation(snapAnimation) {
+            state = state == collapsed.state ? .largeState : collapsed.state
         }
     }
 
-    var isDragging: Bool {
-        switch self {
-        case .inactive:
-            return false
-        case .dragging:
-            return true
-        }
+    private func adjust(
+        _ direction: AccessibilityAdjustmentDirection, calculator: SnapPointCalculator<StateType>
+    ) {
+        guard let index = calculator.results.firstIndex(where: { $0.state == state }) else { return }
+        let next = direction == .increment ? max(0, index - 1) : min(calculator.results.count - 1, index + 1)
+        withAnimation(snapAnimation) { state = calculator.results[next].state }
     }
 }

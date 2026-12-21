@@ -187,7 +187,7 @@ class EC3730UITests: XCTestCase {
 
     func testPingCompletesAndSavesLoopbackResult() {
         openVC("Ping")
-        let field = app.textFields["google.com"]
+        let field = app.textFields["ping-host"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("127.0.0.1")
@@ -957,5 +957,69 @@ private extension XCUIElement {
             typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
         }
         typeText(text)
+    }
+}
+
+extension EC3730UITests {
+    func testSourcePanelKeepsControlsUsableWhenResizing() {
+        openVC("View Source")
+        let handle = app.buttons["source-panel-handle"]
+        let address = app.textFields["source-url"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 10))
+        XCTAssertTrue(address.exists)
+        address.tap()
+        app.buttons["Clear URL"].tap()
+        address.typeText("about:blank")
+        app.buttons["source-go"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(address.value as? String, "about:blank")
+        let expandedY = handle.frame.minY
+        let controlsBottom = app.buttons["source-go"].frame.maxY
+        let originalURL = "about:blank"
+
+        handle.tap()
+        waitForSourcePanel("Collapsed")
+        XCTAssertGreaterThan(handle.frame.minY, expandedY)
+        XCTAssertEqual(app.buttons["source-go"].frame.maxY, controlsBottom, accuracy: 2)
+        XCTAssertTrue(address.isHittable)
+        attachScreenshot("SourceCollapsed")
+
+        address.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["source-go"].isHittable)
+        app.buttons["source-go"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(address.value as? String, originalURL)
+        waitForSourcePanel("Collapsed")
+
+        handle.tap()
+        waitForSourcePanel("Expanded")
+        XCTAssertEqual(handle.frame.minY, expandedY, accuracy: 2)
+        XCTAssertTrue(app.buttons["source-language"].isHittable)
+        attachScreenshot("SourceExpanded")
+
+        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 50 - start.screenPoint.y)))
+        waitForSourcePanel("Expanded")
+        XCTAssertLessThan(handle.frame.minY, expandedY - 30)
+        XCTAssertEqual(app.buttons["source-go"].frame.maxY, controlsBottom, accuracy: 2)
+        XCTAssertTrue(address.isHittable)
+        attachScreenshot("SourceFull")
+
+        let full = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        full.press(forDuration: 0.1, thenDragTo: full.withOffset(CGVector(dx: 0, dy: app.frame.maxY - 60 - full.screenPoint.y)))
+        waitForSourcePanel("Collapsed")
+        XCTAssertTrue(address.isHittable)
+        XCTAssertEqual(address.value as? String, originalURL)
+        XCTAssertLessThan(app.buttons["source-go"].frame.maxX, app.frame.maxX - 16)
+        XCTAssertLessThan(app.buttons["source-go"].frame.maxY, app.frame.maxY - 16)
+    }
+
+    private func waitForSourcePanel(_ value: String) {
+        let settled = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", value),
+            object: app.buttons["source-panel-handle"]
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
     }
 }

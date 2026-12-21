@@ -13,61 +13,49 @@ struct WebWrapperView: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_: WKWebView, context _: Context) {
-        // no-op
+    func updateUIView(_: WKWebView, context: Context) {
+        context.coordinator.wrapper = self
     }
 
-    func makeCoordinator() -> Coordintor {
-        Coordintor(self)
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
     }
 
-    class Coordintor: NSObject, WKNavigationDelegate {
+    class Coordinator: NSObject, WKNavigationDelegate {
         var wrapper: WebWrapperView
-        var webView: WKWebView?
+        private var activeNavigation: WKNavigation?
 
         init(_ wrapper: WebWrapperView) {
             self.wrapper = wrapper
             super.init()
         }
 
-        private func setJavascript(completion block: (() -> Void)? = nil) {
-            webView?.evaluateJavaScript("document.documentElement.outerHTML", completionHandler: { [self] source, error in
-                guard error == nil, let source = source as? String else {
-                    block?()
-                    return
-                }
-                Task { @MainActor in
-                    self.wrapper.source = source
-                    block?()
-                }
-            })
-        }
-
-        func webView(_ webView: WKWebView, didFinish _: WKNavigation!) {
-            if let url = webView.url {
-                wrapper.url = url
-            }
-            self.webView = webView
-            setJavascript {
-                self.wrapper.isLoading = false
+        private func finish(_ webView: WKWebView, navigation: WKNavigation) {
+            guard navigation === activeNavigation else { return }
+            if let address = webView.url { wrapper.url = address }
+            webView.evaluateJavaScript("document.documentElement.outerHTML") { [weak self] source, _ in
+                guard let self, navigation === activeNavigation else { return }
+                if let source = source as? String { wrapper.source = source }
+                wrapper.isLoading = false
             }
         }
 
-        func webView(_ webView: WKWebView, didFail _: WKNavigation!, withError _: Error) {
-            if let url = webView.url {
-                wrapper.url = url
-            }
-            self.webView = webView
-            setJavascript {
-                self.wrapper.isLoading = false
-            }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            finish(webView, navigation: navigation)
         }
 
-        func webView(_ webView: WKWebView, didStartProvisionalNavigation _: WKNavigation!) {
-            DispatchQueue.main.async {
-                self.wrapper.source.removeAll()
-            }
-            self.webView = webView
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            guard (error as NSError).code != NSURLErrorCancelled else { return }
+            finish(webView, navigation: navigation)
+        }
+
+        func webView(_: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            guard navigation === activeNavigation, (error as NSError).code != NSURLErrorCancelled else { return }
+            wrapper.isLoading = false
+        }
+
+        func webView(_: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            activeNavigation = navigation
             wrapper.isLoading = true
             wrapper.source = ""
         }
