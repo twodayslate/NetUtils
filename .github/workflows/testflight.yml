@@ -3,12 +3,6 @@ name: TestFlight
 on:
   push:
     branches: [master]
-  pull_request:
-    paths:
-      - .github/workflows/testflight.yml
-      - .github/actionlint.yaml
-      - Configuration/TestFlight*
-      - Scripts/CI/**
   workflow_dispatch:
 
 permissions:
