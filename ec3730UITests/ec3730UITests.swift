@@ -438,7 +438,7 @@ class EC3730UITests: XCTestCase {
         let gridToggle = app.switches["show-grid-page-host"]
         XCTAssertEqual(tabToggle.value as? String, "1")
         XCTAssertEqual(gridToggle.value as? String, "1")
-        gridToggle.tap()
+        toggleSwitch(gridToggle)
         XCTAssertEqual(gridToggle.value as? String, "0")
         XCTAssertEqual(tabToggle.value as? String, "1")
         backToSettings()
@@ -809,7 +809,10 @@ extension EC3730UITests {
     }
 
     private func togglePage(_ page: String) {
-        let toggle = app.switches["show-page-\(page)"]
+        toggleSwitch(app.switches["show-page-\(page)"])
+    }
+
+    private func toggleSwitch(_ toggle: XCUIElement) {
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         let expectedValue = toggle.value as? String == "1" ? "0" : "1"
         let control = toggle.switches.firstMatch
@@ -882,8 +885,10 @@ extension EC3730UITests {
             return
         }
         openVC("Pages")
-        if !app.buttons["pages-toolbar-settings"].isHittable, app.navigationBars["View Source"].exists {
-            app.navigationBars["View Source"].buttons.firstMatch.tap()
+        let featureTitles = ["Host Information", "Interfaces", "Ping", "Scanner", "Device", "View Source"]
+        if !app.buttons["pages-toolbar-settings"].isHittable,
+           let bar = featureTitles.map({ app.navigationBars[$0] }).first(where: { $0.exists && $0.isHittable }) {
+            bar.buttons.firstMatch.tap()
         }
         if key == "Settings" {
             app.buttons["pages-toolbar-settings"].tap()

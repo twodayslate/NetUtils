@@ -129,7 +129,8 @@ struct ContentView: View {
     }
 
     private func updateNavigation(_ layout: PageLayout) {
-        selectedScreen = layout.shared.resolvedSelection(selectedScreen) ?? layout.navigationPage
+        let selection = layout.shared.resolvedSelection(selectedScreen) ?? layout.navigationPage
+        if selection != selectedScreen { selectedScreen = selection }
     }
 
     private func setScreen(_ value: ScreenId) {

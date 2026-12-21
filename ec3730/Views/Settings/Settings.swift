@@ -41,6 +41,16 @@ struct Settings: View {
                     PageRouteDestination(route: route)
                 }
                 .toolbar {
+                    if navigation.wrappedValue.path.isEmpty {
+                        ToolbarItem(placement: .navigationBarLeading) {
+                            Button(navigation.wrappedValue.editMode.isEditing ? "Done" : "Edit") {
+                                withAnimation {
+                                    navigation.wrappedValue.editMode = navigation.wrappedValue.editMode.isEditing ? .inactive : .active
+                                }
+                            }
+                            .accessibilityIdentifier("edit-page-order")
+                        }
+                    }
                     if showsCloseButton {
                         ToolbarItem(placement: .navigationBarTrailing) {
                             Button("Done") { dismiss() }

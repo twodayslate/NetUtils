@@ -3,7 +3,6 @@ import SwiftUI
 
 struct PageSettingsSection: View {
     @Environment(\.pageLayout) private var layout
-    @Environment(\.settingsNavigation) private var navigation
     @Environment(\.pageTabLimit) private var tabLimit
 
     var body: some View {
@@ -22,16 +21,6 @@ struct PageSettingsSection: View {
             }
         }
         .pageSettingsEditButtonHidden()
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button(navigation.wrappedValue.editMode.isEditing ? "Done" : "Edit") {
-                    withAnimation {
-                        navigation.wrappedValue.editMode = navigation.wrappedValue.editMode.isEditing ? .inactive : .active
-                    }
-                }
-                .accessibilityIdentifier("edit-page-order")
-            }
-        }
     }
 }
 
