@@ -1021,6 +1021,16 @@ extension EC3730UITests {
         loadSourceURL(server.url(path: "/bottom"))
 
         let web = app.webViews.firstMatch
+        let top = web.buttons["Top action"]
+        XCTAssertTrue(top.waitForExistence(timeout: 10))
+        let window = app.windows.firstMatch.frame
+        XCTAssertEqual(web.frame.minY, window.minY, accuracy: 1)
+        XCTAssertEqual(web.frame.maxY, window.maxY, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(top.frame.minY, app.navigationBars["View Source"].frame.maxY)
+        top.tap()
+        XCTAssertTrue(web.buttons["Top action tapped"].waitForExistence(timeout: 5))
+        attachScreenshot("Webpage extends behind system bars")
+
         let bottom = web.buttons["Bottom action"]
         XCTAssertTrue(bottom.waitForExistence(timeout: 10))
         for _ in 0 ..< 5 { web.swipeUp() }
@@ -1201,6 +1211,8 @@ private final class SourcePageTestServer {
                 let content = path == "/slow"
                     ? "<h1>Loading source fixture</h1><img src='/delayed-image'>"
                     : """
+                    <button style='display:block;height:44px;width:180px;margin:0 auto'
+                        onclick="this.innerText='Top action tapped'">Top action</button>
                     <div style='height:1500px'>Scroll down</div>
                     <button style='display:block;height:44px;width:180px;margin:0 auto'
                         onclick="this.innerText='Bottom action tapped'">Bottom action</button>
