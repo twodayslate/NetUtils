@@ -27,6 +27,7 @@ class EC3730UITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments += ["UI-Testing"]
         setupSnapshot(app)
+        app.resetAuthorizationStatus(for: .location)
         app.launch()
         XCUIDevice.shared.orientation = .portrait
         let portrait = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -34,12 +35,6 @@ class EC3730UITests: XCTestCase {
             return frame.height > frame.width
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [portrait], timeout: 5), .completed)
-
-        let locationPermission = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-            .alerts.buttons["Allow While Using App"]
-        if locationPermission.waitForExistence(timeout: 5) {
-            locationPermission.tap()
-        }
 
         // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
     }
@@ -180,6 +175,9 @@ class EC3730UITests: XCTestCase {
         snapshot("Ping")
 
         openVC("Connectivity")
+        if app.buttons["Not Now"].waitForExistence(timeout: 2) {
+            app.buttons["Not Now"].tap()
+        }
         snapshot("Connectivity")
 
         openVC("View Source")
@@ -612,6 +610,9 @@ class EC3730UITests: XCTestCase {
             ("View Source", "View Source"), ("Settings", "Settings"),
         ] {
             openVC(tab)
+            if tab == "Connectivity", app.buttons["Not Now"].waitForExistence(timeout: 2) {
+                app.buttons["Not Now"].tap()
+            }
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
         }
         XCTAssertFalse(app.navigationBars["Navigation"].exists)
@@ -783,6 +784,85 @@ extension EC3730UITests {
             let toggle = app.buttons["ToggleSideBar"]
             if toggle.exists { toggle.tap() }
         }
+    }
+
+    func testWiFiPermissionIsExplainedBeforeRequestAndAfterDenial() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let permissionAlert = springboard.alerts.firstMatch
+        XCTAssertFalse(permissionAlert.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.staticTexts["See your Wi-Fi details"].exists)
+
+        openVC("Connectivity")
+        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 5))
+        attachScreenshot("Wi-Fi permission onboarding")
+        XCTAssertFalse(permissionAlert.exists)
+        app.buttons["Not Now"].tap()
+        XCTAssertFalse(permissionAlert.exists)
+
+        openVC("Host")
+        openVC("Connectivity")
+        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 5))
+        app.buttons["Continue"].tap()
+        XCTAssertTrue(permissionAlert.waitForExistence(timeout: 5))
+        permissionAlert.buttons["Don’t Allow"].tap()
+        XCTAssertFalse(app.buttons["Open Settings"].exists)
+
+        openVC("Host")
+        XCTAssertFalse(app.staticTexts["See your Wi-Fi details"].exists)
+        openVC("Connectivity")
+        XCTAssertTrue(app.buttons["Open Settings"].waitForExistence(timeout: 5))
+        attachScreenshot("Wi-Fi permission denied")
+        app.buttons["Not Now"].tap()
+        app.buttons["Reload"].tap()
+        XCTAssertFalse(app.buttons["Open Settings"].exists)
+
+        openVC("Host")
+        openVC("Connectivity")
+        XCTAssertTrue(app.buttons["Open Settings"].waitForExistence(timeout: 5))
+        app.buttons["Open Settings"].tap()
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 5))
+        app.activate()
+        XCTAssertFalse(app.buttons["Open Settings"].exists)
+    }
+
+    func testHiddenConnectivityExplainsPermissionOnEachVisit() {
+        openVC("Pages")
+        let connectivity = app.buttons["launch-page-connectivity"]
+        XCTAssertTrue(connectivity.waitForExistence(timeout: 5))
+        connectivity.press(forDuration: 1)
+        app.buttons["Remove from Tab Bar"].tap()
+        connectivity.tap()
+        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 5))
+        app.buttons["Not Now"].tap()
+
+        let permissionAlert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        XCTAssertFalse(permissionAlert.exists)
+        app.navigationBars["Interfaces"].buttons["Pages"].tap()
+        connectivity.tap()
+        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 5))
+        app.buttons["Continue"].tap()
+        XCTAssertTrue(permissionAlert.waitForExistence(timeout: 5))
+        permissionAlert.buttons["Don’t Allow"].tap()
+
+        app.navigationBars["Interfaces"].buttons["Pages"].tap()
+        connectivity.tap()
+        XCTAssertTrue(app.buttons["Open Settings"].waitForExistence(timeout: 5))
+    }
+
+    func testAllowingWiFiAccessStopsExplanations() {
+        openVC("Connectivity")
+        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 5))
+        app.buttons["Continue"].tap()
+
+        let permissionAlert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        XCTAssertTrue(permissionAlert.waitForExistence(timeout: 5))
+        permissionAlert.buttons["Allow While Using App"].tap()
+
+        openVC("Host")
+        openVC("Connectivity")
+        XCTAssertFalse(app.staticTexts["See your Wi-Fi details"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Reload"].isHittable)
     }
 
     private func openVC(_ key: String) {

@@ -6,11 +6,38 @@ import SwiftUI
 import SystemConfiguration.CaptiveNetwork
 import UIKit
 
+enum WiFiPermissionExplanation: String, Identifiable {
+    case request
+    case denied
+    case restricted
+    case preciseLocation
+
+    var id: String { rawValue }
+
+    init?(authorization: CLAuthorizationStatus, accuracy: CLAccuracyAuthorization) {
+        switch authorization {
+        case .notDetermined:
+            self = .request
+        case .denied:
+            self = .denied
+        case .restricted:
+            self = .restricted
+        case .authorizedWhenInUse, .authorizedAlways:
+            guard accuracy == .reducedAccuracy else { return nil }
+            self = .preciseLocation
+        @unknown default:
+            return nil
+        }
+    }
+}
+
+@MainActor
 class ReachabilityModel: NSObject, ObservableObject {
     var reachability = Reachability.shared
 
     @Published var connection: Reachability.Connection = .unavailable
-    @Published var authorization: CLAuthorizationStatus = .notDetermined
+    @Published private(set) var authorization: CLAuthorizationStatus = .notDetermined
+    @Published private(set) var accuracyAuthorization: CLAccuracyAuthorization = .fullAccuracy
 
     @Published var ssid: String?
     @Published var wifiInterface: String?
@@ -18,30 +45,38 @@ class ReachabilityModel: NSObject, ObservableObject {
 
     @Published var interfaces = [Interface]()
 
-    let locationManager = CLLocationManager()
+    private let locationManager: CLLocationManager
+
+    var permissionExplanation: WiFiPermissionExplanation? {
+        WiFiPermissionExplanation(authorization: authorization, accuracy: accuracyAuthorization)
+    }
 
     var connectionAvailable: Bool {
         connection == .wifi || connection == .cellular
     }
 
-    override init() {
+    init(locationManager: CLLocationManager = CLLocationManager()) {
+        self.locationManager = locationManager
         super.init()
+        locationManager.delegate = self
         NotificationCenter.default.addObserver(self, selector: #selector(reachabilityChanged(note:)), name: .reachabilityChanged, object: Reachability.shared)
         do {
             try Reachability.shared.startNotifier()
         } catch {
             print("could not start reachability notifier")
         }
+        update()
     }
 
-    @objc private func reachabilityChanged(note _: Notification) {
-        DispatchQueue.main.async {
-            self.update()
+    @objc private nonisolated func reachabilityChanged(note _: Notification) {
+        Task { @MainActor [weak self] in
+            self?.update()
         }
     }
 
-    @objc @MainActor private func update() {
-        objectWillChange.send()
+    private func update() {
+        authorization = locationManager.authorizationStatus
+        accuracyAuthorization = locationManager.accuracyAuthorization
         interfaces = Interface.allInterfaces()
         connection = reachability.connection
         ssid = nil
@@ -50,37 +85,32 @@ class ReachabilityModel: NSObject, ObservableObject {
 
         switch connection {
         case .wifi:
-            let status = locationManager.authorizationStatus
-            if status == .authorizedWhenInUse || status == .authorizedAlways {
+            if permissionExplanation == nil {
                 if let (optionalInterface, optionalSsid, optionalInfo) = WiFi.ssidInfo() {
                     ssid = optionalSsid
                     wifiInterface = optionalInterface
                     wifiInterfaceInfo = optionalInfo
                 }
-            } else {
-                // XXX: add information prompt before the actual request
-                locationManager.requestWhenInUseAuthorization()
-                // XXX: This goes away after a second or two?... why?
             }
         default:
             break
         }
     }
 
-    @MainActor func reload() {
+    func reload() {
         update()
+    }
+
+    func requestWiFiInformationAccess() {
+        guard locationManager.authorizationStatus == .notDetermined else { return }
+        locationManager.requestWhenInUseAuthorization()
     }
 }
 
 extension ReachabilityModel: CLLocationManagerDelegate {
-    func locationManager(_: CLLocationManager, didChangeAuthorization auth: CLAuthorizationStatus) {
-        switch auth {
-        case .authorized, .authorizedAlways, .authorizedWhenInUse:
-            Task {
-                await update()
-            }
-        default:
-            break
+    nonisolated func locationManagerDidChangeAuthorization(_: CLLocationManager) {
+        Task { @MainActor [weak self] in
+            self?.update()
         }
     }
 }

@@ -34,7 +34,7 @@
 		<true/>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Location is needed to fetch network information.</string>
+	<string>NetUtils uses location access to show your Wi-Fi network name (SSID) and access point (BSSID) in Connectivity. iOS requires Precise Location access to read these details.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Discover devices and Bonjour services, and check TCP and UDP ports on your local network.</string>
 	<key>NSBonjourServices</key>
