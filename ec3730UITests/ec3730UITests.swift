@@ -279,6 +279,128 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["127.0.0.1"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testCompactInterfaceListDetailsFlagsAndFilters() {
+        openVC("Connectivity")
+        let notNow = app.buttons["Not Now"]
+        if notNow.waitForExistence(timeout: 3) { notNow.tap() }
+        XCTAssertTrue(app.buttons["interface-display-mode"].waitForExistence(timeout: 5))
+        let firstDetails = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "interface-details-")).firstMatch
+        XCTAssertTrue(firstDetails.waitForExistence(timeout: 5))
+        let detailsButton = firstDetails.identifier
+        let interfaceName = detailsButton.replacingOccurrences(of: "interface-details-", with: "")
+        let flagsButton = "interface-flags-\(interfaceName)"
+        let linkSpeed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Link Speed")).firstMatch
+        XCTAssertFalse(linkSpeed.exists)
+        XCTAssertFalse(app.buttons[flagsButton].exists)
+        attachScreenshot("Interfaces compact after")
+        app.buttons["interface-display-mode"].tap()
+        app.buttons["Disabled (Down)"].tap()
+        XCTAssertFalse(app.buttons[detailsButton].exists)
+        app.buttons["interface-display-mode"].tap()
+        app.buttons["All Interfaces"].tap()
+        XCTAssertTrue(app.buttons[detailsButton].waitForExistence(timeout: 5))
+        app.buttons["Reload"].tap()
+        XCTAssertTrue(app.buttons[detailsButton].waitForExistence(timeout: 5))
+        app.buttons[detailsButton].tap()
+        XCTAssertTrue(app.navigationBars[interfaceName].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["IPv4"].exists)
+        XCTAssertTrue(linkSpeed.exists)
+        attachScreenshot("Interface details after")
+        for _ in 0 ..< 4 where !app.buttons[flagsButton].isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(app.buttons[flagsButton].isHittable)
+        app.buttons[flagsButton].tap()
+        XCTAssertTrue(app.navigationBars.matching(NSPredicate(format: "identifier BEGINSWITH %@", "Interface Flags (")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["BRC"].exists)
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts["SPX"].exists)
+        attachScreenshot("Interface flags after")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons[flagsButton].waitForExistence(timeout: 5))
+        app.navigationBars[interfaceName].buttons.firstMatch.tap()
+        if notNow.waitForExistence(timeout: 1) { notNow.tap() }
+        XCTAssertTrue(app.buttons[detailsButton].waitForExistence(timeout: 5))
+        XCTAssertFalse(linkSpeed.exists)
+        XCTAssertFalse(app.buttons[flagsButton].exists)
+    }
+
+    func testInterfaceAddressesReturnToScrolledCard() {
+        openVC("Connectivity")
+        let notNow = app.buttons["Not Now"]
+        if notNow.waitForExistence(timeout: 3) { notNow.tap() }
+        let card = app.buttons["interface-details-lo0"]
+        let screen = app.windows.firstMatch
+        for _ in 0 ..< 5 where !card.isHittable || card.frame.midY > screen.frame.height * 0.65 {
+            let start = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            let end = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(card.isHittable)
+        XCTAssertTrue(card.label.contains("127.0.0.1"))
+        XCTAssertTrue(card.label.contains("::1"))
+        let originalFrame = card.frame
+        attachScreenshot("Interface scrolled card before opening")
+        card.tap()
+        XCTAssertTrue(app.navigationBars["lo0"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["127.0.0.1"].exists)
+        XCTAssertTrue(app.staticTexts["::1"].exists)
+        attachScreenshot("Interface shared addresses detail")
+        app.buttons["interface-back"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertEqual(card.frame.minY, originalFrame.minY, accuracy: 2)
+        attachScreenshot("Interface returned to scrolled card")
+
+        card.tap()
+        XCTAssertTrue(app.buttons["interface-back"].waitForExistence(timeout: 5))
+        // The metadata section repeats the address; track the primary address at the top.
+        let primaryAddress = app.staticTexts["127.0.0.1"].firstMatch
+        let addressFrame = primaryAddress.frame
+        let edge = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.4))
+        let shortDrag = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.4))
+        edge.press(forDuration: 0.1, thenDragTo: shortDrag, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(app.navigationBars["lo0"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["interface-back"].exists)
+        XCTAssertFalse(card.exists)
+        XCTAssertEqual(primaryAddress.frame.minY, addressFrame.minY, accuracy: 2)
+        attachScreenshot("Interface cancelled interactive return")
+
+        let fullDrag = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.4))
+        edge.press(forDuration: 0.1, thenDragTo: fullDrag, withVelocity: .slow, thenHoldForDuration: 0.15)
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertEqual(card.frame.minY, originalFrame.minY, accuracy: 2)
+    }
+
+    func testInterfaceAddressDetailsKeepMasksWithTheirAddresses() {
+        openVC("Connectivity")
+        let notNow = app.buttons["Not Now"]
+        if notNow.waitForExistence(timeout: 3) { notNow.tap() }
+        let card = app.buttons["interface-details-lo0"]
+        for _ in 0 ..< 5 where !card.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(card.isHittable)
+        card.tap()
+        XCTAssertTrue(app.navigationBars["lo0"].waitForExistence(timeout: 5))
+
+        let loopback = app.otherElements["interface-address-details-lo0-::1"]
+        let linkLocal = app.otherElements["interface-address-details-lo0-fe80::1"]
+        for _ in 0 ..< 8 where !loopback.staticTexts["::1"].isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(loopback.staticTexts["::1"].isHittable)
+        XCTAssertTrue(loopback.staticTexts["IPv6"].exists)
+        XCTAssertTrue(loopback.staticTexts["Netmask"].exists)
+        XCTAssertTrue(loopback.staticTexts["ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"].exists)
+        XCTAssertFalse(loopback.staticTexts["ffff:ffff:ffff:ffff::"].exists)
+        XCTAssertTrue(linkLocal.staticTexts["fe80::1"].exists)
+        XCTAssertTrue(linkLocal.staticTexts["IPv6"].exists)
+        XCTAssertTrue(linkLocal.staticTexts["Netmask"].exists)
+        XCTAssertTrue(linkLocal.staticTexts["ffff:ffff:ffff:ffff::"].exists)
+        XCTAssertFalse(linkLocal.staticTexts["ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"].exists)
+        attachScreenshot("Interface address metadata grouped by IP")
+    }
+
     func testScannerTabAndBonjourControls() {
         openVC("Scanner")
         XCTAssertTrue(app.navigationBars["Scanner"].waitForExistence(timeout: 5))

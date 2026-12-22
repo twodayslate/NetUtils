@@ -118,12 +118,7 @@ private struct ScreenContent: View {
 
 struct PageRouteDestination: View {
     let route: PageRoute
-    @Environment(\.pageSession) private var providedSession
     @Environment(\.managedObjectContext) private var context
-    @State private var fallbackSession = PageSession()
-    private var session: PageSession {
-        providedSession ?? fallbackSession
-    }
 
     var body: some View {
         switch route {
@@ -134,14 +129,6 @@ struct PageRouteDestination: View {
                 PingSetView(ping: entry)
             } else {
                 Text("Ping result is no longer available.")
-            }
-        case let .interface(name, address, family):
-            if let interface = session.interfaces.model.interfaces.first(where: {
-                $0.name == name && $0.address == address && $0.family.rawValue == family
-            }) {
-                InterfaceView(model: session.interfaces.model, interface: interface)
-            } else {
-                Text("Interface is no longer available.")
             }
         case .hostSectionOrder: HostModelWrapperView(view: HostSectionOrganizerView())
         case .appIcon: AppIconChooser()
