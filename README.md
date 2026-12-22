@@ -32,6 +32,8 @@ Comparisons use saved results, so they need no new requests. A service recorded 
 
 ## Requirements
 
+Use Xcode 27 or later to open `ec3730.xcworkspace`. The project uses the [JSON project format](https://developer.apple.com/documentation/xcode/updating-your-xcode-project-configuration-file-format).
+
 ### In-app purchases
 
 NetUtils requires iOS 26 or later and uses StoreKit 2. StoreKit verifies purchases on the device. Building the app requires no App Store shared secret.
