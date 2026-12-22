@@ -54,6 +54,10 @@ Users** internal group. Export compliance uses the app's existing
 `ITSAppUsesNonExemptEncryption = false` declaration. External Beta App Review
 and production App Store submission remain manual.
 
+The upload action leaves its optional `uses-non-exempt-encryption` input unset.
+Apple reads compliance from the uploaded app's `Info.plist` and rejects an API
+update when that value is already set.
+
 When a credential is missing, publishing fails with the missing setting's name
 without printing its value. Build logs are saved as a best-effort failure
 artifact; artifact storage limits do not prevent an upload.
