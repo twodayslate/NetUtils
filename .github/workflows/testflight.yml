@@ -148,7 +148,7 @@ jobs:
           api-key-id: ${{ env.APPSTORE_API_KEY_ID }}
           api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
           release-notes: ${{ steps.release.outputs.notes }}
-          uses-non-exempt-encryption: "false"
+          # Info.plist declares encryption compliance; a duplicate API update fails.
           wait-for-processing: "true"
           backend: appstore-api
           groups: App Store Connect Users
