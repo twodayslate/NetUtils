@@ -11,10 +11,13 @@ NetUtils is a Network Utility application that can do a whole lot, including:
 - WHOIS information from WhoisXML API
 - DNS information from WhoisXML API
 - Google Web Risk Information
+- PhishTank phishing URL checks, with optional user API key
 - Free NSFW host check using Cloudflare 1.1.1.1 for Families (adult content and malware filtering)
 - Ping utility
 - TCP/UDP port scanner and Bonjour service discovery ([capabilities](docs/Scanner.md))
 - View page source
+
+PhishTank runs with Host lookups and checks the complete HTTP or HTTPS URL using the [PhishTank API](https://phishtank.org/api_info.php). Results distinguish verified phishing, pending reports, reports verified as not phishing, and unlisted URLs. An unlisted URL is not guaranteed safe. Results can be copied, shared, and restored from History. Under **Settings → Data Feeds → PhishTank**, you can add an optional API key; keyless requests have lower limits. Access failures and rate limits appear as lookup errors. Use **Manage Tools** in Host to disable the check.
 
 ## Query history and changes
 

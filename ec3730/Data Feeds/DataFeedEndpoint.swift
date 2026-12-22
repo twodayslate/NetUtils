@@ -33,7 +33,7 @@ open class DataFeedEndpoint {
         components.scheme = schema
         components.host = host
         components.path = path
-        components.queryItems = queryItems
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
         return components.url
     }
 }

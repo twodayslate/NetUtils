@@ -59,6 +59,8 @@ class InputTableViewCell: UITableViewCell {
         input.translatesAutoresizingMaskIntoConstraints = false
         selectionStyle = .none
         input.autocorrectionType = .no
+        input.autocapitalizationType = .none
+        input.spellCheckingType = .no
         input.clearButtonMode = .whileEditing
 
         contentView.addConstraints(NSLayoutConstraint.constraints(withVisualFormat: "V:|-[scrollview]-|", options: .alignAllCenterY, metrics: nil, views: ["scrollview": input]))
@@ -121,6 +123,7 @@ class DataFeedUserApiKeyTableViewController: UITableViewController {
     }
 
     @objc func save(_: Any?) {
+        view.endEditing(true)
         dismiss(animated: true)
     }
 

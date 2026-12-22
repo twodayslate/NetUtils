@@ -72,6 +72,7 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
             WhoIsXmlCategorizationSectionModel(),
             GoogleWebRiskSectionModel(),
             CloudflareFamilyDNSSectionModel(),
+            PhishTankSectionModel(),
             UrlParsedModel(),
         ]
 

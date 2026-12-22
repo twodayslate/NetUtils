@@ -91,6 +91,7 @@ class HostViewModel: ObservableObject {
             WhoIsXmlCategorizationSectionModel(),
             GoogleWebRiskSectionModel(),
             CloudflareFamilyDNSSectionModel(),
+            PhishTankSectionModel(),
             UrlParsedModel(),
         ]
         all_sections.removeAll(where: { self.disabledTools.contains($0.service.name) })

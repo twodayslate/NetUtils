@@ -234,10 +234,15 @@
 		F6FDDFDC230B2BB900FBF75E /* WhoisDnsResults.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6FDDFDB230B2BB900FBF75E /* WhoisDnsResults.swift */; };
 		F6FDDFDE230C36DC00FBF75E /* SnapshotHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6FDDFDD230C36DC00FBF75E /* SnapshotHelper.swift */; };
 		E16400000000000000000002 /* CloudflareFamilyDNS.swift in Sources */ = {isa = PBXBuildFile; fileRef = E16400000000000000000001 /* CloudflareFamilyDNS.swift */; };
+		E01900000000000000000002 /* PhishTank.swift in Sources */ = {isa = PBXBuildFile; fileRef = E01900000000000000000001 /* PhishTank.swift */; };
 		E16400000000000000000004 /* CloudflareFamilyDNSRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = E16400000000000000000003 /* CloudflareFamilyDNSRecord.swift */; };
+		E01900000000000000000004 /* PhishTankRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = E01900000000000000000003 /* PhishTankRecord.swift */; };
 		E16400000000000000000006 /* CloudflareFamilyDNSSectionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E16400000000000000000005 /* CloudflareFamilyDNSSectionModel.swift */; };
+		E01900000000000000000006 /* PhishTankSectionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E01900000000000000000005 /* PhishTankSectionModel.swift */; };
 		E16400000000000000000008 /* CloudflareFamilyDNSSectionModel.json in Resources */ = {isa = PBXBuildFile; fileRef = E16400000000000000000007 /* CloudflareFamilyDNSSectionModel.json */; };
+		E01900000000000000000008 /* PhishTankSectionModel.json in Resources */ = {isa = PBXBuildFile; fileRef = E01900000000000000000007 /* PhishTankSectionModel.json */; };
 		E1640000000000000000000A /* CloudflareFamilyDNSTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E16400000000000000000009 /* CloudflareFamilyDNSTests.swift */; };
+		E0190000000000000000000A /* PhishTankTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E01900000000000000000009 /* PhishTankTests.swift */; };
 		E1640000000000000000000D /* CloudflareFamilyDNSUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1640000000000000000000C /* CloudflareFamilyDNSUITests.swift */; };
 /* End PBXBuildFile section */
 
@@ -452,10 +457,15 @@
 		F6FDDFDB230B2BB900FBF75E /* WhoisDnsResults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhoisDnsResults.swift; sourceTree = "<group>"; };
 		F6FDDFDD230C36DC00FBF75E /* SnapshotHelper.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = SnapshotHelper.swift; path = fastlane/SnapshotHelper.swift; sourceTree = SOURCE_ROOT; };
 		E16400000000000000000001 /* CloudflareFamilyDNS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudflareFamilyDNS.swift; sourceTree = "<group>"; };
+		E01900000000000000000001 /* PhishTank.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhishTank.swift; sourceTree = "<group>"; };
 		E16400000000000000000003 /* CloudflareFamilyDNSRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudflareFamilyDNSRecord.swift; sourceTree = "<group>"; };
+		E01900000000000000000003 /* PhishTankRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhishTankRecord.swift; sourceTree = "<group>"; };
 		E16400000000000000000005 /* CloudflareFamilyDNSSectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudflareFamilyDNSSectionModel.swift; sourceTree = "<group>"; };
+		E01900000000000000000005 /* PhishTankSectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhishTankSectionModel.swift; sourceTree = "<group>"; };
 		E16400000000000000000007 /* CloudflareFamilyDNSSectionModel.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = CloudflareFamilyDNSSectionModel.json; sourceTree = "<group>"; };
+		E01900000000000000000007 /* PhishTankSectionModel.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = PhishTankSectionModel.json; sourceTree = "<group>"; };
 		E16400000000000000000009 /* CloudflareFamilyDNSTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudflareFamilyDNSTests.swift; sourceTree = "<group>"; };
+		E01900000000000000000009 /* PhishTankTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhishTankTests.swift; sourceTree = "<group>"; };
 		E1640000000000000000000C /* CloudflareFamilyDNSUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudflareFamilyDNSUITests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -571,6 +581,7 @@
 			isa = PBXGroup;
 			children = (
 				E16400000000000000000007 /* CloudflareFamilyDNSSectionModel.json */,
+				E01900000000000000000007 /* PhishTankSectionModel.json */,
 				AAC727BB2843AD2A00482D73 /* WhoisXmlWhoisSectionModel.json */,
 				AAC727BC2843AD2A00482D73 /* WhoisXmlDnsSectionModel.json */,
 				AAC727BD2843AD2A00482D73 /* GoogleWebRiskSectionModel.json */,
@@ -639,6 +650,7 @@
 			isa = PBXGroup;
 			children = (
 				E16400000000000000000005 /* CloudflareFamilyDNSSectionModel.swift */,
+				E01900000000000000000005 /* PhishTankSectionModel.swift */,
 				F644A0FC2792832F0061C98B /* LocalDnsModel.swift */,
 				F644A0FE279283640061C98B /* WhoisXmlWhoisSectionModel.swift */,
 				F644A102279284EE0061C98B /* GoogleWebRiskSectionModel.swift */,
@@ -769,6 +781,7 @@
 			isa = PBXGroup;
 			children = (
 				E1640000000000000000000B /* Cloudflare */,
+				E0190000000000000000000B /* PhishTank */,
 				F66573932AA515300043B0C6 /* URL Parse */,
 				F650F748233CF15800BAA609 /* DataFeed.swift */,
 				F6D0B77F235A6C32009E493B /* CoreData */,
@@ -929,6 +942,7 @@
 				D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */,
 				E21900000000000000000006 /* NetworkInterfaceTests.swift */,
 				E16400000000000000000009 /* CloudflareFamilyDNSTests.swift */,
+				E01900000000000000000009 /* PhishTankTests.swift */,
 				F6C8D8BD212E5AEB00309373 /* Info.plist */,
 			);
 			path = ec3730Tests;
@@ -982,6 +996,15 @@
 				E16400000000000000000003 /* CloudflareFamilyDNSRecord.swift */,
 			);
 			path = Cloudflare;
+			sourceTree = "<group>";
+		};
+		E0190000000000000000000B /* PhishTank */ = {
+			isa = PBXGroup;
+			children = (
+				E01900000000000000000001 /* PhishTank.swift */,
+				E01900000000000000000003 /* PhishTankRecord.swift */,
+			);
+			path = PhishTank;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1165,6 +1188,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E16400000000000000000008 /* CloudflareFamilyDNSSectionModel.json in Resources */,
+				E01900000000000000000008 /* PhishTankSectionModel.json in Resources */,
 				F6C8D8B1212E5AEA00309373 /* LaunchScreen.storyboard in Resources */,
 				AAC727C12843AD2A00482D73 /* WhoisXmlWhoisSectionModel.json in Resources */,
 				AAC727C32843AD2A00482D73 /* GoogleWebRiskSectionModel.json in Resources */,
@@ -1260,8 +1284,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				E16400000000000000000002 /* CloudflareFamilyDNS.swift in Sources */,
+				E01900000000000000000002 /* PhishTank.swift in Sources */,
 				E16400000000000000000004 /* CloudflareFamilyDNSRecord.swift in Sources */,
+				E01900000000000000000004 /* PhishTankRecord.swift in Sources */,
 				E16400000000000000000006 /* CloudflareFamilyDNSSectionModel.swift in Sources */,
+				E01900000000000000000006 /* PhishTankSectionModel.swift in Sources */,
 				17CCFAEA78EA54151B15C8E7 /* LANNetwork.swift in Sources */,
 				EDB555EE69FF097A9D4177B1 /* LANPing.swift in Sources */,
 				4FB8077BFE16BA27D145471C /* LANDiscovery.swift in Sources */,
@@ -1430,6 +1457,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E1640000000000000000000A /* CloudflareFamilyDNSTests.swift in Sources */,
+				E0190000000000000000000A /* PhishTankTests.swift in Sources */,
 				1FAF56302E5F182AE780F075 /* LANDiscoveryTests.swift in Sources */,
 				A2D6BA1EAB0501BB73D4653A /* ScannerTests.swift in Sources */,
 				F6C8D8BC212E5AEB00309373 /* ec3730Tests.swift in Sources */,

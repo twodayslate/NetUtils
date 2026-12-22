@@ -73,18 +73,33 @@ final class DataFeedsTableViewController: PurchaseTableViewController {
         reloadStore()
     }
 
-    override func tableView(_: UITableView, numberOfRowsInSection _: Int) -> Int {
-        feeds.count
+    override func numberOfSections(in _: UITableView) -> Int { 2 }
+
+    override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int {
+        section == 0 ? feeds.count : 1
+    }
+
+    override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
+        section == 1 ? String(localized: "Free Data Feeds") : nil
     }
 
     override func tableView(_: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        if indexPath.section == 1 {
+            let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+            cell.textLabel?.text = PhishTank.current.name
+            cell.detailTextLabel?.text = String(localized: "Check URLs for phishing. Optional API key; keyless requests have lower limits.")
+            cell.detailTextLabel?.numberOfLines = 0
+            cell.accessoryType = .disclosureIndicator
+            return cell
+        }
         let (feed, description) = feeds[indexPath.row]
         return DataFeedCell(feed: feed, description: description, store: store) { [weak self] product in
             self?.buy(product)
         }
     }
 
-    override func tableView(_: UITableView, viewForFooterInSection _: Int) -> UIView? {
+    override func tableView(_: UITableView, viewForFooterInSection section: Int) -> UIView? {
+        guard section == 0 else { return nil }
         let footer = IAPFooterView()
         footer.label.delegate = self
         return footer
@@ -92,6 +107,10 @@ final class DataFeedsTableViewController: PurchaseTableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        if indexPath.section == 1 {
+            present(DataFeedUserApiKeyController(subscriber: PhishTank.current), animated: true)
+            return
+        }
         let controller = DataFeedSubscriptionTableViewController(subscriber: feeds[indexPath.row].feed)
         navigationController?.pushViewController(controller, animated: true)
     }
