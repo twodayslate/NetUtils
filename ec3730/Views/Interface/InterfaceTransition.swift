@@ -49,11 +49,9 @@ struct InterfaceAddressAnimation {
 struct InterfaceCardShape: Shape {
     @AnimatableIgnored var source: CGRect
     @AnimatableIgnored var destination: CGRect
-    @AnimatableIgnored var usesFullBounds = false
     var progress: CGFloat
 
-    func path(in rect: CGRect) -> Path {
-        guard !usesFullBounds else { return Path(rect) }
+    func path(in _: CGRect) -> Path {
         let amount = min(max(progress, 0), 1)
         let frame = InterfaceTransitionGeometry.frame(from: source, to: destination, progress: amount)
         return RoundedRectangle(cornerRadius: 18 * (1 - amount), style: .continuous).path(in: frame)

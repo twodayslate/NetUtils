@@ -30,15 +30,22 @@ struct InterfaceListView: View {
 
             if let addressAnimation {
                 InterfaceAnimatedBackground(transition: addressAnimation, progress: transitionProgress)
+                    .clipped()
                     .zIndex(1)
             }
 
             if let name = state.selectedInterface {
                 InterfaceView(model: model, name: name, isAnimatingAddresses: addressAnimation != nil)
                     .modifier(InterfaceDetailReveal(progress: addressAnimation == nil ? 1 : transitionProgress))
-                    .clipShape(InterfaceCardShape(source: addressAnimation?.sourceCard ?? .zero,
-                                                  destination: addressAnimation?.detailCard ?? .zero,
-                                                  usesFullBounds: addressAnimation == nil, progress: transitionProgress))
+                    .mask {
+                        if let addressAnimation {
+                            InterfaceCardShape(source: addressAnimation.sourceCard,
+                                               destination: addressAnimation.detailCard ?? addressAnimation.sourceCard,
+                                               progress: transitionProgress)
+                        } else {
+                            Rectangle().ignoresSafeArea()
+                        }
+                    }
                     .scrollDisabled(addressAnimation != nil)
                     .transition(reduceMotion ? .opacity : .identity)
                     .accessibilityAction(.escape, closeInterface)
@@ -52,6 +59,7 @@ struct InterfaceListView: View {
             if let addressAnimation {
                 InterfaceAnimatedAddresses(transition: addressAnimation, progress: transitionProgress)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .clipped()
                     .zIndex(3)
                     .task(id: addressAnimation.detailCard != nil) {
                         guard addressAnimation.detailCard != nil, !addressAnimation.isInteractive else { return }
@@ -69,7 +77,7 @@ struct InterfaceListView: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
-        .clipped()
+        // Preserve the scroll view's rendering beneath the native navigation and tab bars.
         .background(Color(UIColor.systemGroupedBackground))
         .onAppear {
             isVisible = true
