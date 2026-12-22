@@ -12,6 +12,12 @@ struct NetworkInterfaceSnapshot: Identifiable {
     var id: String { name }
     var isUp: Bool { flags.map { $0 & UInt32(IFF_UP) != 0 } ?? addresses.contains(where: \.isUp) }
 
+    var supportsMulticast: Bool? {
+        if let flags { return flags & UInt32(IFF_MULTICAST) != 0 }
+        guard !addresses.isEmpty else { return nil }
+        return addresses.contains(where: \.supportsMulticast)
+    }
+
     private var displayOrder: Int {
         guard isUp else { return 4 }
         if isEnabled(.loopback) == true { return 1 }

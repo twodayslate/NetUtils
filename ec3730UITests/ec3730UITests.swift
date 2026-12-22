@@ -353,20 +353,52 @@ class EC3730UITests: XCTestCase {
 
         card.tap()
         XCTAssertTrue(app.buttons["interface-back"].waitForExistence(timeout: 5))
-        let addressFrame = app.staticTexts["127.0.0.1"].frame
+        // The metadata section repeats the address; track the primary address at the top.
+        let primaryAddress = app.staticTexts["127.0.0.1"].firstMatch
+        let addressFrame = primaryAddress.frame
         let edge = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.4))
         let shortDrag = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.4))
         edge.press(forDuration: 0.1, thenDragTo: shortDrag, withVelocity: .slow, thenHoldForDuration: 0.3)
         XCTAssertTrue(app.navigationBars["lo0"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["interface-back"].exists)
         XCTAssertFalse(card.exists)
-        XCTAssertEqual(app.staticTexts["127.0.0.1"].frame.minY, addressFrame.minY, accuracy: 2)
+        XCTAssertEqual(primaryAddress.frame.minY, addressFrame.minY, accuracy: 2)
         attachScreenshot("Interface cancelled interactive return")
 
         let fullDrag = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.4))
         edge.press(forDuration: 0.1, thenDragTo: fullDrag, withVelocity: .slow, thenHoldForDuration: 0.15)
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         XCTAssertEqual(card.frame.minY, originalFrame.minY, accuracy: 2)
+    }
+
+    func testInterfaceAddressDetailsKeepMasksWithTheirAddresses() {
+        openVC("Connectivity")
+        let notNow = app.buttons["Not Now"]
+        if notNow.waitForExistence(timeout: 3) { notNow.tap() }
+        let card = app.buttons["interface-details-lo0"]
+        for _ in 0 ..< 5 where !card.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(card.isHittable)
+        card.tap()
+        XCTAssertTrue(app.navigationBars["lo0"].waitForExistence(timeout: 5))
+
+        let loopback = app.otherElements["interface-address-details-lo0-::1"]
+        let linkLocal = app.otherElements["interface-address-details-lo0-fe80::1"]
+        for _ in 0 ..< 8 where !loopback.staticTexts["::1"].isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(loopback.staticTexts["::1"].isHittable)
+        XCTAssertTrue(loopback.staticTexts["IPv6"].exists)
+        XCTAssertTrue(loopback.staticTexts["Netmask"].exists)
+        XCTAssertTrue(loopback.staticTexts["ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"].exists)
+        XCTAssertFalse(loopback.staticTexts["ffff:ffff:ffff:ffff::"].exists)
+        XCTAssertTrue(linkLocal.staticTexts["fe80::1"].exists)
+        XCTAssertTrue(linkLocal.staticTexts["IPv6"].exists)
+        XCTAssertTrue(linkLocal.staticTexts["Netmask"].exists)
+        XCTAssertTrue(linkLocal.staticTexts["ffff:ffff:ffff:ffff::"].exists)
+        XCTAssertFalse(linkLocal.staticTexts["ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"].exists)
+        attachScreenshot("Interface address metadata grouped by IP")
     }
 
     func testScannerTabAndBonjourControls() {

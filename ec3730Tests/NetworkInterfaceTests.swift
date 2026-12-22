@@ -43,6 +43,29 @@ final class NetworkInterfaceTests: XCTestCase {
         XCTAssertNil(NetworkInterfaceSnapshot(name: "unknown").isEnabled(.running))
     }
 
+    func testMulticastCapabilityUsesLinkFlagsWithoutAssignedAddresses() {
+        let enabled = NetworkInterfaceSnapshot(name: "en0", flags: UInt32(IFF_UP | IFF_MULTICAST))
+        let disabled = NetworkInterfaceSnapshot(name: "en1", flags: UInt32(IFF_UP))
+        XCTAssertTrue(enabled.addresses.isEmpty)
+        XCTAssertEqual(enabled.supportsMulticast, true)
+        XCTAssertEqual(disabled.supportsMulticast, false)
+
+        let address = Interface.createTestDummy("en0", family: .ipv4, address: "192.0.2.1",
+                                                multicastSupported: true, broadcastAddress: nil)
+        let flagsOverrideAddress = NetworkInterfaceSnapshot(name: "en0", addresses: [address], flags: UInt32(IFF_UP))
+        XCTAssertEqual(flagsOverrideAddress.supportsMulticast, false)
+    }
+
+    func testMulticastCapabilityFallsBackToAddressesWhenLinkFlagsAreUnavailable() {
+        let address = Interface.createTestDummy("en0", family: .ipv4, address: "192.0.2.1",
+                                                multicastSupported: true, broadcastAddress: nil)
+        let unsupported = Interface.createTestDummy("lo0", family: .ipv4, address: "127.0.0.1",
+                                                    multicastSupported: false, broadcastAddress: nil)
+        XCTAssertEqual(NetworkInterfaceSnapshot(name: "en0", addresses: [address]).supportsMulticast, true)
+        XCTAssertEqual(NetworkInterfaceSnapshot(name: "lo0", addresses: [unsupported]).supportsMulticast, false)
+        XCTAssertNil(NetworkInterfaceSnapshot(name: "unknown").supportsMulticast)
+    }
+
     func testDecodes64BitCountersAndSkipsOtherRoutingMessages() throws {
         var header = if_msghdr2()
         header.ifm_msglen = UInt16(MemoryLayout<if_msghdr2>.size)

@@ -28,10 +28,12 @@ The [previous detail layout](details-after.png) is retained for comparison.
 | --- | --- |
 | ![Interface flag explanations](flags-after.png) | ![Remaining flag explanations](flags-bottom-after.png) |
 
-Interface details retain netmasks, broadcast addresses, multicast support, Wi-Fi information when authorized, and proxy settings. Refresh updates the current interface by name, so address changes do not invalidate its destination.
+Address Details groups each IP address with its own netmask and broadcast address. Multicast support comes from the interface’s link flags, including when it has no assigned IP address; missing capability data displays “Unavailable.” Interface details retain Wi-Fi information when authorized and proxy settings. Refresh updates the current interface by name, so address changes do not invalidate its destination.
+
+![Address-specific netmasks](address-details-after.png)
 
 Statistics use the system’s 64-bit interface counters once per interface. Unreported values display “Unavailable”; zero remains a valid reported counter. The system can reset counters when an interface restarts.
 
-Validation: 14 targeted data and Wi-Fi permission tests passed on iOS 27.3. The two current UI tests cover the compact list, filtering, refreshing, statistics and flags, all loopback addresses, opening and closing, returning to a scrolled card at the same position, and cancellation and completion of the leading-edge swipe. The earlier still screenshots were captured on iOS 26.2; the shared-address animation and current detail capture are from iOS 27.3.
+Validation: 16 targeted data and Wi-Fi tests passed on iOS 27.3. The three current UI tests cover the compact list, filtering, refreshing, statistics and flags, all loopback addresses, keeping each IPv6 address with its distinct netmask, opening and closing, returning to a scrolled card at the same position, and cancellation and completion of the leading-edge swipe. The earlier still screenshots were captured on iOS 26.2; the shared-address animation and current detail captures are from iOS 27.3.
 
 The [original address list](before.png) is retained for comparison with the starting app.

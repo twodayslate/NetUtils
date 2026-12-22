@@ -47,16 +47,13 @@ struct InterfaceView: View {
                         CopyCellType.row(title: "Name", content: name)
                         CopyCellType.row(title: "Type", content: String(localized: interface.kind(wifiInterfaces: model.wifiInterfaceNames)))
                         CopyCellType.row(title: "Up", content: interface.isUp ? "Yes" : "No")
-                        CopyCellType.row(title: "Supports Multicast", content: interface.addresses.contains(where: \.supportsMulticast) ? "Yes" : "No")
+                        CopyCellType.row(title: "Supports Multicast", content: interface.supportsMulticast.map {
+                            $0 ? String(localized: "Yes") : String(localized: "No")
+                        } ?? String(localized: "Unavailable"))
                     }
                     InterfaceDetailSection("Address Details") {
                         ForEach(interface.addresses) { address in
-                            if let netmask = address.netmask {
-                                CopyCellType.row(title: "\(address.family.toString()) Netmask", content: netmask)
-                            }
-                            if let broadcast = address.broadcastAddress {
-                                CopyCellType.row(title: "Broadcast Address", content: broadcast)
-                            }
+                            InterfaceAddressDetailView(interfaceName: name, address: address)
                         }
                     }
                 }
@@ -129,6 +126,29 @@ struct InterfaceView: View {
 
     var proxyInformation: [String: Any?]? {
         WiFi.proxySettings(for: name)
+    }
+}
+
+private struct InterfaceAddressDetailView: View {
+    let interfaceName: String
+    let address: Interface
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CopyCellType.row(title: address.family.toString(), content: address.address ?? String(localized: "Unavailable"))
+                .font(.subheadline.monospaced().weight(.semibold))
+            if let netmask = address.netmask {
+                CopyCellType.row(title: String(localized: "Netmask"), content: netmask)
+                    .padding(.leading, 12)
+            }
+            if let broadcast = address.broadcastAddress {
+                CopyCellType.row(title: String(localized: "Broadcast Address"), content: broadcast)
+                    .padding(.leading, 12)
+            }
+        }
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("interface-address-details-\(interfaceName)-\(address.address ?? String(address.id))")
     }
 }
 
