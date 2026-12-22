@@ -257,8 +257,9 @@ private struct InterfaceCardsView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
+        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         .refreshable { model.reload() }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             InterfaceConnectionBarView(model: model)
         }
     }
