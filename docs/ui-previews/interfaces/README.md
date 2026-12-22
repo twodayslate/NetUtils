@@ -8,6 +8,12 @@ Actual simulator captures from the original and updated app on the same iPhone r
 
 The tab shows each interface’s name and every IPv4/IPv6 address, with long addresses wrapping as needed. The entire row opens the interface’s details. Display Mode filters all, enabled, or disabled interfaces; Share exports their complete information.
 
+The scroll edge comparison uses the same iPhone simulator on iOS 27.3 and the same scroll gesture. The updated list softens content at the top and bottom, including behind the connection status bar.
+
+| Before scroll edge update | Soft top and bottom edges |
+| --- | --- |
+| ![Interface list before soft scroll edges](scroll-edges-before.png) | ![Interface list with soft scroll edges](scroll-edges-after.png) |
+
 Opening and closing an interface uses a custom shared-element transition. Each address moves between its measured position in the summary card and the detail screen. The card background expands and changes its corner radius with the text. The other details fade in within the expanding card’s bounds, near the end of the expansion so labels do not collide with moving addresses. All addresses remain expanded in both layouts, using the same font and text width.
 
 ![Interactive return, cancellation, and completion](interactive-transition.gif)
