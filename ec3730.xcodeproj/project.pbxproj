@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E21900000000000000000007 /* InterfaceTransition.swift in Sources */ = {isa = PBXBuildFile; fileRef = E21900000000000000000008 /* InterfaceTransition.swift */; };
+		E21900000000000000000005 /* NetworkInterfaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E21900000000000000000006 /* NetworkInterfaceTests.swift */; };
+		E21900000000000000000003 /* InterfaceSummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E21900000000000000000004 /* InterfaceSummaryView.swift */; };
+		E21900000000000000000001 /* NetworkInterfaceSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = E21900000000000000000002 /* NetworkInterfaceSnapshot.swift */; };
 		AB8DD3771C154837B68B6499 /* HostQueryTimeMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFBD4E8E20C54FC88BE65E33 /* HostQueryTimeMachine.swift */; };
 		6D1B42FB0E3842BB84A611DE /* HostQueryThreadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 566EF98669CC4FC4906B7FED /* HostQueryThreadView.swift */; };
 		BA971D9C737C4040B4A1FC41 /* HostQueryThread.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C07008D1DC848F2B3F40828 /* HostQueryThread.swift */; };
@@ -255,6 +259,10 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		E21900000000000000000008 /* InterfaceTransition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceTransition.swift; sourceTree = "<group>"; };
+		E21900000000000000000006 /* NetworkInterfaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkInterfaceTests.swift; sourceTree = "<group>"; };
+		E21900000000000000000004 /* InterfaceSummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceSummaryView.swift; sourceTree = "<group>"; };
+		E21900000000000000000002 /* NetworkInterfaceSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkInterfaceSnapshot.swift; sourceTree = "<group>"; };
 		CFBD4E8E20C54FC88BE65E33 /* HostQueryTimeMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryTimeMachine.swift; sourceTree = "<group>"; };
 		566EF98669CC4FC4906B7FED /* HostQueryThreadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryThreadView.swift; sourceTree = "<group>"; };
 		2C07008D1DC848F2B3F40828 /* HostQueryThread.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostQueryThread.swift; sourceTree = "<group>"; };
@@ -745,6 +753,7 @@
 				BCF951634A05417C94606A2B /* HostQueryComparison.swift */,
 				2C07008D1DC848F2B3F40828 /* HostQueryThread.swift */,
 				A9E03A0E0D194A0E9B0722E0 /* PingStatistics.swift */,
+				E21900000000000000000002 /* NetworkInterfaceSnapshot.swift */,
 				F6E53FC1287015530041A3DA /* ReachabilityModel.swift */,
 				F660FDEB28692EB10027C759 /* FingerprintModel.swift */,
 				F660FDD92868EA810027C759 /* Device */,
@@ -918,6 +927,7 @@
 				F6C8D8BB212E5AEB00309373 /* ec3730Tests.swift */,
 				9DE6A29B6D364FC7AE810FF7 /* HostQueryComparisonTests.swift */,
 				D1AAB87E1D324642A7D83BD4 /* PingStatisticsTests.swift */,
+				E21900000000000000000006 /* NetworkInterfaceTests.swift */,
 				E16400000000000000000009 /* CloudflareFamilyDNSTests.swift */,
 				F6C8D8BD212E5AEB00309373 /* Info.plist */,
 			);
@@ -958,6 +968,8 @@
 				F6E53FC32870196E0041A3DA /* InterfaceListView.swift */,
 				F6E53FC828701D630041A3DA /* InterfaceView.swift */,
 				F6E53FCA287024A50041A3DA /* InterfaceConnectionBarView.swift */,
+				E21900000000000000000004 /* InterfaceSummaryView.swift */,
+				E21900000000000000000008 /* InterfaceTransition.swift */,
 				C9B690E1A5214DCFB1DFDC90 /* WiFiPermissionSheet.swift */,
 			);
 			path = Interface;
@@ -1302,6 +1314,7 @@
 				23C0166DD2964B07B9688BBA /* HostQueryComparison.swift in Sources */,
 				BA971D9C737C4040B4A1FC41 /* HostQueryThread.swift in Sources */,
 				4D3FB8507661481DB3741E30 /* PingStatistics.swift in Sources */,
+				E21900000000000000000001 /* NetworkInterfaceSnapshot.swift in Sources */,
 				F63102752130C99D00F34E42 /* PingViewController.swift in Sources */,
 				F6C38E8826FABEFB00BD9A71 /* StoreKitModel.swift in Sources */,
 				F6AF9586295F863B000F09D2 /* CopyCellContentView.swift in Sources */,
@@ -1377,6 +1390,8 @@
 				F644A0FA279268BD0061C98B /* FSDisclosureGroup.swift in Sources */,
 				F6AF958A295F86AB000F09D2 /* CopyCellToggleableItemRowView.swift in Sources */,
 				F6E53FCB287024A50041A3DA /* InterfaceConnectionBarView.swift in Sources */,
+				E21900000000000000000003 /* InterfaceSummaryView.swift in Sources */,
+				E21900000000000000000007 /* InterfaceTransition.swift in Sources */,
 				C9B690E2A5214DCFB1DFDC90 /* WiFiPermissionSheet.swift in Sources */,
 				846CDA8B291CF88B00DDB5AA /* WhoIsXmlGeoLocationResult.swift in Sources */,
 				F6AF958C295F86D0000F09D2 /* CopyCellMultipleTypesView.swift in Sources */,
@@ -1420,6 +1435,7 @@
 				F6C8D8BC212E5AEB00309373 /* ec3730Tests.swift in Sources */,
 				610266050AD44411BC0F525D /* HostQueryComparisonTests.swift in Sources */,
 				C7DBF11CB4BF4F4C9F79B84C /* PingStatisticsTests.swift in Sources */,
+				E21900000000000000000005 /* NetworkInterfaceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

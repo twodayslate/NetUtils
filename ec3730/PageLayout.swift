@@ -118,7 +118,6 @@ enum PageRoute: Hashable {
     case page(ScreenId)
     case pingHistory
     case pingResult(NSManagedObjectID)
-    case interface(name: String, address: String?, family: Int)
     case hostSectionOrder
     case appIcon
     case dataFeeds

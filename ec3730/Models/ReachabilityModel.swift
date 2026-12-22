@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import NetUtils
+import Network
 import Reachability
 import SwiftUI
 import SystemConfiguration.CaptiveNetwork
@@ -42,11 +43,15 @@ class ReachabilityModel: NSObject, ObservableObject {
     @Published var wifiInterfaceInfo: [String: Any?]?
 
     @Published var interfaces = [Interface]()
+    @Published private(set) var networkInterfaces = [NetworkInterfaceSnapshot]()
+    let systemBootDate = UIDevice.current.boottime
+    @Published private(set) var wifiInterfaceNames = Set(CNCopySupportedInterfaces() as? [String] ?? [])
 
     private let locationManager: CLLocationManager
     private let currentConnection: () -> Reachability.Connection
     private let fetchWiFiInformation: (@escaping WiFi.InformationCompletion) -> Void
     private var wifiInformationRequestID = UUID()
+    private let pathMonitor = NWPathMonitor()
 
     var permissionExplanation: WiFiPermissionExplanation? {
         WiFiPermissionExplanation(authorization: authorization, accuracy: accuracyAuthorization)
@@ -73,6 +78,17 @@ class ReachabilityModel: NSObject, ObservableObject {
             print("could not start reachability notifier")
         }
         update()
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let wifiNames = Set(path.availableInterfaces.filter { $0.type == .wifi }.map(\.name))
+            Task { @MainActor [weak self] in
+                self?.wifiInterfaceNames = wifiNames.union(CNCopySupportedInterfaces() as? [String] ?? [])
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "netutils.interface-types"))
+    }
+
+    deinit {
+        pathMonitor.cancel()
     }
 
     @objc private nonisolated func reachabilityChanged(note _: Notification) {
@@ -85,6 +101,7 @@ class ReachabilityModel: NSObject, ObservableObject {
         authorization = locationManager.authorizationStatus
         accuracyAuthorization = locationManager.accuracyAuthorization
         interfaces = Interface.allInterfaces()
+        networkInterfaces = NetworkInterfaceSnapshot.capture(addresses: interfaces)
         connection = currentConnection()
         wifiInformationRequestID = UUID()
         ssid = nil
