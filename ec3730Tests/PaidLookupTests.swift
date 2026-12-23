@@ -41,13 +41,55 @@ final class PaidLookupTests: XCTestCase {
 
     func testFailedResponseDoesNotConsumeCredits() async throws {
         let wallet = try await wallet(credits: 100)
+        let coordinator = PaidLookupCoordinator()
+        let cache = TimedCache(expiresIn: 600)
         do {
-            _ = try await PaidLookupCoordinator().perform(key: "failed", serviceID: "1", personalKey: false, group: .whois) {
+            _ = try await coordinator.perform(key: "failed", serviceID: "1", personalKey: false, group: .whois, cache: cache) {
                 throw DataFeedError.parse
             }
             XCTFail("Expected failure")
         } catch {}
         XCTAssertEqual(wallet.balance, 100)
+        let cached: Data? = cache.value(for: "failed")
+        XCTAssertNil(cached)
+        let result = try await coordinator.perform(key: "failed", serviceID: "1", personalKey: false, group: .whois, cache: cache) {
+            Data("{}".utf8)
+        }
+        XCTAssertEqual(result, Data("{}".utf8))
+        XCTAssertEqual(wallet.balance, 40)
+    }
+
+    func testFailedPreflightDoesNotChargeOrCacheAndCanBeRetried() async throws {
+        let wallet = try await wallet(credits: 100)
+        let coordinator = PaidLookupCoordinator()
+        let cache = TimedCache(expiresIn: 600)
+        var checks = 0
+        var requests = 0
+        let preflight = {
+            checks += 1
+            if checks == 1 { throw DataFeedError.lowBalance(balance: 0) }
+        }
+        let operation = {
+            requests += 1
+            return Data("{}".utf8)
+        }
+        do {
+            _ = try await coordinator.perform(key: "preflight", serviceID: "1", personalKey: false, group: .whois,
+                                              cache: cache, preflight: preflight, operation: operation)
+            XCTFail("Expected preflight failure")
+        } catch {}
+        XCTAssertEqual(requests, 0)
+        XCTAssertEqual(wallet.balance, 100)
+        let cached: Data? = cache.value(for: "preflight")
+        XCTAssertNil(cached)
+        for _ in 0 ..< 2 {
+            let result = try await coordinator.perform(key: "preflight", serviceID: "1", personalKey: false, group: .whois,
+                                                       cache: cache, preflight: preflight, operation: operation)
+            XCTAssertEqual(result, Data("{}".utf8))
+        }
+        XCTAssertEqual(checks, 2)
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(wallet.balance, 40)
     }
 
     func testInsufficientCreditsPreventProviderRequest() async throws {

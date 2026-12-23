@@ -239,6 +239,52 @@ final class WhoisXMLHostTests: XCTestCase {
         XCTAssertEqual(StoreKitModel.shared.creditBalance, before - 116)
     }
 
+    @MainActor
+    func testOverlappingCacheMissesShareBalanceCheckRequestAndCharge() async throws {
+        let balanceStarted = expectation(description: "First provider balance check")
+        let cacheMisses = expectation(description: "Both callers missed the cache")
+        cacheMisses.expectedFulfillmentCount = 2
+        let cache = ObservedWhoisXMLCache(missed: cacheMisses)
+        WhoisXMLService.queue.sync { WhoisXMLService.cache["1"] = cache }
+        let gate = DeferredWhoisXMLBalance(started: balanceStarted)
+        let service = DeferredBalanceWhoisXMLService(gate: gate)
+        let otherService = DeferredBalanceWhoisXMLService(gate: gate)
+        let recorder = WhoisXMLRequestRecorder()
+        WhoisXMLTestProtocol.setHandler { request in
+            recorder.append(request)
+            return (200, Data(#"{"lookup":"same.example"}"#.utf8))
+        }
+        let before = try XCTUnwrap(StoreKitModel.shared.creditBalance)
+        let input: [String: Any?] = ["domain": "same.example", "minimumBalance": 0]
+        let first = Task { () throws -> JSONAny in try await service.query(input) }
+        await fulfillment(of: [balanceStarted], timeout: 5)
+        let second = Task { () throws -> JSONAny in try await otherService.query(input) }
+        await fulfillment(of: [cacheMisses], timeout: 5)
+
+        await gate.releaseFirst()
+        let firstResult = try await first.value
+        // Under the former race, the second caller's balance check would finish
+        // only after the first caller had paid, cached its result, and left the flight.
+        await gate.releaseRemaining()
+        let secondResult = try await second.value
+        let cached: JSONAny = try await otherService.query(input)
+        for result in [firstResult, secondResult, cached] {
+            XCTAssertEqual((result.value as? [String: Any])?["lookup"] as? String, "same.example")
+        }
+        let checks = await gate.calls
+        XCTAssertEqual(checks, 1)
+        XCTAssertEqual(recorder.requests.count, 1)
+        XCTAssertEqual(StoreKitModel.shared.creditBalance, before - 60)
+
+        // Removing the cached result must allow a later explicit lookup to be paid again.
+        WhoisXMLService.queue.sync { WhoisXMLService.cache.removeAll() }
+        let _: JSONAny = try await service.query(input)
+        let checksAfterExpiry = await gate.calls
+        XCTAssertEqual(checksAfterExpiry, 2)
+        XCTAssertEqual(recorder.requests.count, 2)
+        XCTAssertEqual(StoreKitModel.shared.creditBalance, before - 120)
+    }
+
     func testErrorEnvelopesAndHTTPFailuresAreRejected() throws {
         let url = try XCTUnwrap(URL(string: "https://example.com"))
         for (status, body) in [
@@ -502,6 +548,62 @@ private actor DeferredWhoisXMLService: Service {
         let continuation = pending[index]
         pending[index] = nil
         continuation?.resume(returning: data)
+    }
+}
+
+private final class ObservedWhoisXMLCache: TimedCache {
+    private let missed: XCTestExpectation
+    init(missed: XCTestExpectation) {
+        self.missed = missed
+        super.init(expiresIn: 600)
+    }
+
+    override func value<T>(for key: String) -> T? {
+        let result: T? = super.value(for: key)
+        if result == nil { missed.fulfill() }
+        return result
+    }
+}
+
+private final class DeferredBalanceWhoisXMLService: WhoisXMLService {
+    private let gate: DeferredWhoisXMLBalance
+    init(gate: DeferredWhoisXMLBalance) {
+        self.gate = gate
+        super.init(name: "WHOIS", description: "Deferred balance", id: "1")
+    }
+
+    override func balance(for _: String?) async throws -> Int { await gate.balance() }
+}
+
+private actor DeferredWhoisXMLBalance {
+    private let started: XCTestExpectation
+    private var first: CheckedContinuation<Int, Never>?
+    private var remaining = [CheckedContinuation<Int, Never>]()
+    private var remainingReleased = false
+    private(set) var calls = 0
+    init(started: XCTestExpectation) { self.started = started }
+
+    func balance() async -> Int {
+        calls += 1
+        if calls == 1 {
+            return await withCheckedContinuation { continuation in
+                first = continuation
+                started.fulfill()
+            }
+        }
+        if remainingReleased { return 1000 }
+        return await withCheckedContinuation { remaining.append($0) }
+    }
+
+    func releaseFirst() {
+        first?.resume(returning: 1000)
+        first = nil
+    }
+
+    func releaseRemaining() {
+        remainingReleased = true
+        for continuation in remaining { continuation.resume(returning: 1000) }
+        remaining.removeAll()
     }
 }
 

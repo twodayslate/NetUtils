@@ -126,10 +126,6 @@ extension GoogleWebRisk: DataFeedService {
 
             usage += 1
 
-            if let cached: T = cache.value(for: endpoint.cacheKey) {
-                return cached
-            }
-
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .custom {
                 decoder in
@@ -177,15 +173,12 @@ extension GoogleWebRisk: DataFeedService {
 
             let data = try await PaidLookupCoordinator.shared.perform(key: endpoint.cacheKey, serviceID: "webRisk",
                                                                       personalKey: (endpoint as? GatewayDataFeedEndpoint)?.token != nil,
-                                                                      group: .webRisk) {
+                                                                      group: .webRisk, cache: cache) {
                 let data = try await endpoint.data(using: GoogleWebRisk.session)
                 _ = try decoder.decode(T.self, from: data)
                 return data
             }
-            let coordinator = try decoder.decode(T.self, from: data)
-            cache.add(coordinator, for: endpoint.cacheKey)
-
-            return coordinator
+            return try decoder.decode(T.self, from: data)
         }
     }
 }

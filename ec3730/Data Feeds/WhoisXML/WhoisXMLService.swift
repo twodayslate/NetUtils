@@ -75,21 +75,16 @@ class WhoisXMLService: Service {
         try Task.checkCancellation()
         guard let endpoint = endpoint(userData), endpoint.request != nil else { throw DataFeedError.invalidUrl }
         let cacheKey = endpoint.cacheKey
-        if let cached: T = cache.value(for: cacheKey) {
-            usage += 1
-            return cached
-        }
-
+        let key = (endpoint as? GatewayDataFeedEndpoint)?.token
         let minimumBalance = userData?["minimumBalance"] as? Int ?? 50
-        let availableBalance = try await balance(for: WhoisXml.current.userKey)
-        guard availableBalance > minimumBalance else {
-            throw DataFeedError.lowBalance(balance: availableBalance)
-        }
-        try Task.checkCancellation()
-        usage += 1
         let data = try await PaidLookupCoordinator.shared.perform(key: cacheKey, serviceID: id,
-                                                                  personalKey: (endpoint as? GatewayDataFeedEndpoint)?.token != nil,
-                                                                  group: .whois) {
+                                                                  personalKey: key != nil, group: .whois,
+                                                                  cache: cache, preflight: {
+            let availableBalance = try await self.balance(for: key)
+            guard availableBalance > minimumBalance else {
+                throw DataFeedError.lowBalance(balance: availableBalance)
+            }
+        }) {
             let (data, response) = try await endpoint.response(using: WhoisXml.session)
             try Task.checkCancellation()
             try Self.validate(data, response: response)
@@ -98,7 +93,7 @@ class WhoisXMLService: Service {
             return normalized
         }
         let result = try Self.decoder().decode(T.self, from: data)
-        cache.add(result, for: cacheKey)
+        usage += 1
         return result
     }
 
