@@ -39,6 +39,150 @@ final class PaidLookupTests: XCTestCase {
         XCTAssertEqual(wallet.balance, 40)
     }
 
+    func testAlreadyCancelledCallerSkipsPreflightAndProvider() async throws {
+        let wallet = try await wallet(credits: 100)
+        let coordinator = PaidLookupCoordinator()
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await coordinator.perform(key: "cancelled", serviceID: "1", personalKey: false, group: .whois,
+                                                 preflight: { XCTFail("A cancelled caller must not start preflight") }) {
+                XCTFail("A cancelled caller must not start a provider request")
+                return Data()
+            }
+        }
+        do { _ = try await task.value; XCTFail("Expected cancellation") } catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertEqual(wallet.balance, 100)
+    }
+
+    func testCancellingOnePreflightCallerKeepsOtherCallerAndOneCharge() async throws {
+        let wallet = try await wallet(credits: 100)
+        let coordinator = PaidLookupCoordinator()
+        let misses = [expectation(description: "First cache miss"), expectation(description: "Second cache miss")]
+        let cache = ObservedPaidLookupCache(misses: misses)
+        let gate = PaidLookupGate(started: expectation(description: "Provider preflight"))
+        var checks = 0
+        var requests = 0
+        let preflight = { checks += 1; await gate.wait() }
+        let operation = { requests += 1; return Data("{}".utf8) }
+        let first = Task {
+            try await coordinator.perform(key: "shared", serviceID: "1", personalKey: false, group: .whois,
+                                          cache: cache, preflight: preflight, operation: operation)
+        }
+        await fulfillment(of: [gate.started], timeout: 5)
+        let second = Task {
+            try await coordinator.perform(key: "shared", serviceID: "1", personalKey: false, group: .whois,
+                                          cache: cache, preflight: preflight, operation: operation)
+        }
+        await fulfillment(of: misses, timeout: 5)
+        first.cancel()
+        gate.open()
+        do { _ = try await first.value; XCTFail("Expected cancellation") } catch { XCTAssertTrue(error is CancellationError) }
+        let result = try await second.value
+        XCTAssertEqual(result, Data("{}".utf8))
+        XCTAssertEqual(checks, 1)
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(wallet.balance, 40)
+    }
+
+    func testAllPreflightCallersCanCancelAndReplacementStillSharesOneRequest() async throws {
+        let wallet = try await wallet(credits: 200)
+        let coordinator = PaidLookupCoordinator()
+        let misses = (1 ... 4).map { expectation(description: "Caller \($0) missed cache") }
+        let cache = ObservedPaidLookupCache(misses: misses)
+        let oldGate = PaidLookupGate(started: expectation(description: "Abandoned preflight"))
+        let newGate = PaidLookupGate(started: expectation(description: "Replacement preflight"))
+        var checks = 0
+        var requests = 0
+        let operation = { requests += 1; return Data("{}".utf8) }
+        let abandonedPreflight = { checks += 1; await oldGate.wait() }
+        let first = Task {
+            try await coordinator.perform(key: "replacement", serviceID: "1", personalKey: false, group: .whois,
+                                          cache: cache, preflight: abandonedPreflight, operation: operation)
+        }
+        await fulfillment(of: [oldGate.started], timeout: 5)
+        let second = Task {
+            try await coordinator.perform(key: "replacement", serviceID: "1", personalKey: false, group: .whois,
+                                          cache: cache, preflight: abandonedPreflight, operation: operation)
+        }
+        await fulfillment(of: Array(misses.prefix(2)), timeout: 5)
+        first.cancel()
+        second.cancel()
+        let replacement = Task {
+            try await coordinator.perform(key: "replacement", serviceID: "1", personalKey: false, group: .whois,
+                                          cache: cache, preflight: { checks += 1; await newGate.wait() }, operation: operation)
+        }
+        await fulfillment(of: [newGate.started], timeout: 5)
+        // Let the abandoned worker finish after the replacement is registered.
+        oldGate.open()
+        for task in [first, second] {
+            do { _ = try await task.value; XCTFail("Expected cancellation") } catch { XCTAssertTrue(error is CancellationError) }
+        }
+        let joined = Task {
+            try await coordinator.perform(key: "replacement", serviceID: "1", personalKey: false, group: .whois,
+                                          cache: cache, preflight: {
+                XCTFail("The old worker must not remove the replacement's pending request")
+                throw DataFeedError.parse
+            }, operation: operation)
+        }
+        await fulfillment(of: [misses[2], misses[3]], timeout: 5)
+        newGate.open()
+        let results = try await [replacement.value, joined.value]
+        XCTAssertEqual(results, [Data("{}".utf8), Data("{}".utf8)])
+        XCTAssertEqual(checks, 2)
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(wallet.balance, 140)
+    }
+
+    func testCancellationDuringReservationReleasesHoldWithoutProviderRequest() async throws {
+        let storage = DeferredReservationStorage(started: expectation(description: "Credit reservation saved"))
+        _ = try await storage.apply(.grant(id: "fixture", amount: 100, revoked: false, date: .now))
+        let wallet = CreditWallet(storage: storage)
+        StoreKitModel.shared = StoreKitModel(wallet: wallet, defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        await wallet.refresh()
+        let coordinator = PaidLookupCoordinator()
+        let cache = TimedCache(expiresIn: 600)
+        let task = Task {
+            try await coordinator.perform(key: "reserving", serviceID: "1", personalKey: false, group: .whois, cache: cache) {
+                XCTFail("Cancellation before dispatch must skip the provider")
+                return Data("{}".utf8)
+            }
+        }
+        await fulfillment(of: [storage.started], timeout: 5)
+        task.cancel()
+        await storage.confirmReservation()
+        do { _ = try await task.value; XCTFail("Expected cancellation") } catch { XCTAssertTrue(error is CancellationError) }
+        let snapshot = try await storage.snapshot()
+        let cached: Data? = cache.value(for: "reserving")
+        XCTAssertNil(cached)
+        XCTAssertEqual(snapshot.balance, 100)
+        XCTAssertEqual(wallet.balance, 100)
+    }
+
+    func testCancellationAfterDispatchStillChargesAndCachesValidatedSuccess() async throws {
+        let wallet = try await wallet(credits: 100)
+        let coordinator = PaidLookupCoordinator()
+        let gate = PaidLookupGate(started: expectation(description: "Provider request dispatched"))
+        let cache = TimedCache(expiresIn: 600)
+        let expected = Data("{}".utf8)
+        let task = Task {
+            try await coordinator.perform(key: "dispatched", serviceID: "1", personalKey: false, group: .whois, cache: cache) {
+                await gate.wait()
+                return expected
+            }
+        }
+        await fulfillment(of: [gate.started], timeout: 5)
+        task.cancel()
+        gate.open()
+        do { _ = try await task.value; XCTFail("Expected cancellation") } catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertEqual(wallet.balance, 40)
+        let result = try await coordinator.perform(key: "dispatched", serviceID: "1", personalKey: false, group: .whois, cache: cache) {
+            XCTFail("The paid result must remain cached")
+            return Data()
+        }
+        XCTAssertEqual(result, expected)
+        XCTAssertEqual(wallet.balance, 40)
+    }
+
     func testFailedResponseDoesNotConsumeCredits() async throws {
         let wallet = try await wallet(credits: 100)
         let coordinator = PaidLookupCoordinator()
@@ -121,5 +265,63 @@ final class PaidLookupTests: XCTestCase {
             _ = try await PaidLookupCoordinator().perform(key: "unknown", serviceID: "unpriced", personalKey: false, group: .whois) { Data() }
             XCTFail("An unpriced hosted service must not be free")
         } catch { XCTAssertEqual(error as? CreditError, .unknownService) }
+    }
+}
+
+@MainActor
+private final class PaidLookupGate {
+    let started: XCTestExpectation
+    private var continuation: CheckedContinuation<Void, Never>?
+    init(started: XCTestExpectation) { self.started = started }
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            started.fulfill()
+        }
+    }
+
+    func open() {
+        continuation?.resume()
+        continuation = nil
+    }
+}
+
+private final class ObservedPaidLookupCache: TimedCache {
+    private var misses: [XCTestExpectation]
+    init(misses: [XCTestExpectation]) {
+        self.misses = misses
+        super.init(expiresIn: 600)
+    }
+
+    override func value<T>(for key: String) -> T? {
+        let result: T? = super.value(for: key)
+        if result == nil, !misses.isEmpty { misses.removeFirst().fulfill() }
+        return result
+    }
+}
+
+private actor DeferredReservationStorage: CreditLedgerStorage {
+    nonisolated let started: XCTestExpectation
+    private let ledger = MemoryCreditLedgerStorage()
+    private var continuation: CheckedContinuation<Void, Never>?
+    init(started: XCTestExpectation) { self.started = started }
+    func accountToken() async throws -> UUID { await ledger.accountToken() }
+    func snapshot() async throws -> CreditBalanceSnapshot { await ledger.snapshot() }
+
+    func apply(_ mutation: CreditLedgerMutation) async throws -> CreditLedgerResult {
+        let result = try await ledger.apply(mutation)
+        if case .reserve = mutation {
+            await withCheckedContinuation { continuation in
+                self.continuation = continuation
+                started.fulfill()
+            }
+        }
+        return result
+    }
+
+    func confirmReservation() {
+        continuation?.resume()
+        continuation = nil
     }
 }

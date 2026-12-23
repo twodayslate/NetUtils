@@ -285,6 +285,31 @@ final class WhoisXMLHostTests: XCTestCase {
         XCTAssertEqual(StoreKitModel.shared.creditBalance, before - 120)
     }
 
+    @MainActor
+    func testCancellingDuringProviderPreflightDoesNotStartPaidRequest() async throws {
+        let started = expectation(description: "Provider balance check started")
+        let gate = DeferredWhoisXMLBalance(started: started)
+        let service = DeferredBalanceWhoisXMLService(gate: gate)
+        let model = WhoisXMLLookupSectionModel(api: .domainInfo, service: service)
+        let recorder = WhoisXMLRequestRecorder()
+        WhoisXMLTestProtocol.setHandler { request in
+            recorder.append(request)
+            return (200, Data(#"{"lookup":"cancelled.example"}"#.utf8))
+        }
+        let before = try XCTUnwrap(StoreKitModel.shared.creditBalance)
+        let task = Task { try await model.query(url: URL(string: "https://cancelled.example")) }
+        await fulfillment(of: [started], timeout: 5)
+        task.cancel()
+        await gate.releaseFirst()
+        do {
+            _ = try await task.value
+            XCTFail("The cancelled caller must discard its result")
+        } catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertNil(model.latestData)
+        XCTAssertEqual(recorder.requests.count, 0)
+        XCTAssertEqual(StoreKitModel.shared.creditBalance, before)
+    }
+
     func testErrorEnvelopesAndHTTPFailuresAreRejected() throws {
         let url = try XCTUnwrap(URL(string: "https://example.com"))
         for (status, body) in [
