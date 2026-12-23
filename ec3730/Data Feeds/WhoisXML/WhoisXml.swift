@@ -51,27 +51,12 @@ extension WhoisXml {
     /// A URL endpoint
     /// - SeeAlso:
     /// [Constructing URLs in Swift](https://www.swiftbysundell.com/posts/constructing-urls-in-swift)
-    class Endpoint: DataFeedEndpoint {
-        /// OLD https://www.whoisxmlapi.com/accountServices.php?servicetype=accountbalance&apiKey=#
-        /// NEW https://user.whoisxmlapi.com/service/account-balance?productId=1&apiKey=#
-        static func balanceUrl(for id: String, with key: String?) -> URL? {
-            var params = [
+    class Endpoint: GatewayDataFeedEndpoint {
+        static func balanceEndpoint(for id: String, with key: String?) -> Endpoint {
+            Endpoint(host: "user.whoisxmlapi.com", path: "/service/account-balance", queryItems: [
                 URLQueryItem(name: "productId", value: id),
                 URLQueryItem(name: "output_format", value: "JSON"),
-                URLQueryItem(name: "identifierForVendor", value: UIDevice.current.identifierForVendor?.uuidString),
-                URLQueryItem(name: "api", value: "whoisXmlBalance"),
-            ]
-
-            if let bundle = Bundle.main.bundleIdentifier {
-                params.append(URLQueryItem(name: "bundleIdentifier", value: bundle))
-            }
-
-            if let key = key {
-                params.append(URLQueryItem(name: "apiKey", value: key))
-            }
-
-            return Endpoint(host: "api.netutils.workers.dev",
-                            path: "/service/account-balance", queryItems: params).url
+            ], serviceName: "WhoisXML Balance", serviceId: id, token: key, authenticationKey: "apiKey")
         }
     }
 }
