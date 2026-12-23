@@ -7,6 +7,23 @@ import XCTest
 final class WhoisXMLHostTests: XCTestCase {
     private var savedSession: URLSession!
     private var savedKey: String?
+    private var savedStore: StoreKitModel?
+
+    override func setUp() async throws {
+        let ledger = MemoryCreditLedgerStorage()
+        _ = try await ledger.apply(.grant(id: "fixture", amount: 1_000_000, revoked: false, date: .now))
+        await MainActor.run {
+            savedStore = StoreKitModel.shared
+            StoreKitModel.shared = StoreKitModel(wallet: CreditWallet(storage: ledger), defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        }
+        await StoreKitModel.shared.wallet.refresh()
+    }
+
+    override func tearDown() async throws {
+        await MainActor.run {
+            if let savedStore { StoreKitModel.shared = savedStore }
+        }
+    }
 
     override func setUpWithError() throws {
         let originalIdentity = GatewayDataFeedEndpoint.identity
@@ -187,7 +204,9 @@ final class WhoisXMLHostTests: XCTestCase {
         XCTAssertEqual(missing, 0)
     }
 
+    @MainActor
     func testPOSTCacheUsesBodyAndFailedResponsesAreNeverCached() async throws {
+        let before = try XCTUnwrap(StoreKitModel.shared.creditBalance)
         let recorder = WhoisXMLRequestRecorder()
         WhoisXMLTestProtocol.setHandler { request in
             if request.url?.path == "/user-service/account-balance" {
@@ -204,6 +223,7 @@ final class WhoisXMLHostTests: XCTestCase {
             XCTAssertEqual((result.value as? [String: Any])?["echo"] as? String, domain)
         }
         XCTAssertEqual(recorder.requests.count, 2)
+        XCTAssertEqual(StoreKitModel.shared.creditBalance, before - 116)
         WhoisXMLTestProtocol.setHandler { request in
             if request.url?.path == "/user-service/account-balance" { return (200, Self.balanceJSON) }
             recorder.append(request)
@@ -216,6 +236,7 @@ final class WhoisXMLHostTests: XCTestCase {
             } catch { XCTAssertEqual(error.localizedDescription, "Invalid API key") }
         }
         XCTAssertEqual(recorder.requests.count, 4)
+        XCTAssertEqual(StoreKitModel.shared.creditBalance, before - 116)
     }
 
     func testErrorEnvelopesAndHTTPFailuresAreRejected() throws {

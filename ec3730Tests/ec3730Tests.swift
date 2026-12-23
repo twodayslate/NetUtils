@@ -125,6 +125,8 @@ private final class HostToolLookupSpy: LocalDnsModel {
 
 final class StoreKitModelTests: XCTestCase {
     private var session: SKTestSession!
+    private var ledger: MemoryCreditLedgerStorage!
+    private var previousStore: StoreKitModel!
 
     override func setUpWithError() throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Store", withExtension: "storekit"))
@@ -133,210 +135,225 @@ final class StoreKitModelTests: XCTestCase {
         session.clearTransactions()
         session.disableDialogs = true
         session.timeRate = .realTime
+        ledger = MemoryCreditLedgerStorage()
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         session?.clearTransactions()
         session?.resetToDefaultState()
+        await MainActor.run {
+            if let previousStore { StoreKitModel.shared = previousStore }
+        }
     }
 
     @MainActor
-    private func waitForEntitlements(_ identifiers: Set<String>) async {
-        let updated = expectation(description: "StoreKit delivered the updated entitlements")
-        let observer = StoreKitModel.shared.$purchasedIdentifiers
-            .first { $0 == identifiers }
-            .sink { _ in updated.fulfill() }
+    private func makeStore(shared: Bool = false) -> StoreKitModel {
+        let store = StoreKitModel(wallet: CreditWallet(storage: ledger), defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        if shared {
+            previousStore = StoreKitModel.shared
+            StoreKitModel.shared = store
+        }
+        return store
+    }
+
+    @MainActor
+    private func waitForBalance(_ amount: Int, in store: StoreKitModel) async {
+        let updated = expectation(description: "StoreKit granted the expected credits")
+        let observer = store.wallet.$balance.first { $0 == amount }.sink { _ in updated.fulfill() }
         defer { observer.cancel() }
-        await fulfillment(of: [updated], timeout: 5)
+        await fulfillment(of: [updated], timeout: 10)
     }
 
     @MainActor
     private func waitForPrices(in store: StoreKitModel, currency: String) async {
         let updated = expectation(description: "StoreKit delivered prices in \(currency)")
-        let observer = store.$products
-            .first { products in
-                Set(products.keys) == PurchaseGroup.allProductIDs &&
-                    products.values.allSatisfy { $0.priceFormatStyle.currencyCode == currency }
-            }
-            .sink { _ in updated.fulfill() }
+        let observer = store.$products.first { products in
+            Set(products.keys) == PurchaseGroup.allProductIDs && products.values.allSatisfy { $0.priceFormatStyle.currencyCode == currency }
+        }.sink { _ in updated.fulfill() }
         defer { observer.cancel() }
         await fulfillment(of: [updated], timeout: 10)
     }
 
     @MainActor
     func testStorefrontChangesRefreshDisplayedPrices() async throws {
-        let store = StoreKitModel()
+        let store = makeStore()
         session.storefront = "USA"
         store.start()
         await waitForPrices(in: store, currency: "USD")
-
-        let id = "whois.yearly.auto"
         for (storefront, currency) in [("GBR", "GBP"), ("USA", "USD")] {
             session.storefront = storefront
             await waitForPrices(in: store, currency: currency)
-            let available = try await Product.products(for: [id])
-            let expected = try XCTUnwrap(available.first)
-            let displayed = try XCTUnwrap(store.products[id])
-            XCTAssertEqual(displayed.displayPrice, expected.displayPrice)
-            XCTAssertTrue(displayed.purchaseTitle.contains(expected.displayPrice))
+            let products = try await Product.products(for: ["credits.tier2"])
+            let expected = try XCTUnwrap(products.first)
+            XCTAssertEqual(store.products[expected.id]?.displayPrice, expected.displayPrice)
         }
     }
 
     @MainActor
-    func testRestoreReportsMissingSelectedFeedDespiteUnrelatedPurchase() async throws {
-        let store = StoreKitModel.shared
+    func testCatalogOffersSharedPacksAndSubscriptions() async {
+        let store = makeStore()
         await store.loadProducts()
-        let product = try XCTUnwrap(store.products["googlewebrisk.onetime"])
-        _ = try await store.purchase(product)
-
-        let whois = DataFeedSubscriptionTableViewController(subscriber: WhoisXml.current)
-        let whoisMessage = try await whois.restorePurchases()
-        XCTAssertEqual(whoisMessage, "No active purchases were found for this data feed.")
-        XCTAssertFalse(store.owns(.whois))
-
-        let webRisk = DataFeedSubscriptionTableViewController(subscriber: GoogleWebRisk.current)
-        let webRiskMessage = try await webRisk.restorePurchases()
-        XCTAssertNil(webRiskMessage)
-        XCTAssertTrue(store.owns(.webRisk))
-
-        let allFeeds = DataFeedsTableViewController(style: .grouped)
-        let allFeedsMessage = try await allFeeds.restorePurchases()
-        XCTAssertNil(allFeedsMessage)
-    }
-
-    @MainActor
-    func testRestoreReportsNoPurchasesForSelectedFeedAndAllFeeds() async throws {
-        let feed = DataFeedSubscriptionTableViewController(subscriber: WhoisXml.current)
-        let feedMessage = try await feed.restorePurchases()
-        XCTAssertEqual(feedMessage, "No active purchases were found for this data feed.")
-
-        let allFeeds = DataFeedsTableViewController(style: .grouped)
-        let allFeedsMessage = try await allFeeds.restorePurchases()
-        XCTAssertEqual(allFeedsMessage, "No active purchases were found.")
-    }
-
-    @MainActor
-    func testCatalogMatchesConfiguredFeeds() async {
-        let store = StoreKitModel()
-        await store.loadProducts()
-        XCTAssertEqual(store.products(for: .whois).map(\.id), ["whois.monthly.auto", "whois.yearly.auto", "whois.onetime"])
-        XCTAssertEqual(store.products(for: .webRisk).map(\.id), ["googlewebrisk.onetime"])
+        XCTAssertEqual(store.products(for: .credits).map(\.id), CreditCatalog.activeProductIDs)
         XCTAssertEqual(Set(store.products.keys), PurchaseGroup.allProductIDs)
-        XCTAssertEqual(store.products(for: .whois).map(\.purchaseOption), ["Monthly", "Yearly", "One-Time Purchase"])
+        XCTAssertEqual(store.products["credits.tier2"]?.type, .consumable)
+        XCTAssertEqual(store.products["credits.weekly"]?.purchaseOption, "Weekly")
+        XCTAssertEqual(store.products["credits.yearly"]?.price, Decimal(string: "99.99"))
     }
 
     @MainActor
-    func testOneTimePurchaseRestoreAndRefundWithoutLoadingProducts() async throws {
-        let store = StoreKitModel.shared
+    func testConsumablesCanBeBoughtRepeatedlyAndRestoreDoesNotReplenishSpentCredits() async throws {
+        let store = makeStore(shared: true)
         await store.loadProducts()
-        store.start()
-        let product = try XCTUnwrap(store.products["googlewebrisk.onetime"])
-        let outcome = try await store.purchase(product)
-        XCTAssertEqual(outcome, .purchased)
-        XCTAssertTrue(store.owns(.webRisk))
-        XCTAssertFalse(store.owns(.whois))
-        XCTAssertFalse(store.owns(.monapi))
-
-        let restored = StoreKitModel()
+        let pack = try XCTUnwrap(store.products["credits.tier1"])
+        _ = try await store.purchase(pack)
+        _ = try await store.purchase(pack)
+        XCTAssertEqual(store.creditBalance, 1000)
+        _ = try await store.wallet.apply(.reserve(id: "lookup:restore", amount: 60, date: .now))
+        _ = try await store.wallet.apply(.commit(id: "lookup:restore"))
+        let restored = makeStore()
         try await restored.restore()
-        XCTAssertEqual(restored.purchasedIdentifiers, [product.id])
-        XCTAssertTrue(restored.products.isEmpty)
+        XCTAssertEqual(restored.creditBalance, 940)
+        XCTAssertFalse(restored.owns(.credits)) // Consumables are balances, not permanent entitlements.
+    }
 
+    @MainActor
+    func testAllLegacyLifetimeProductsConvertOnceAndShareOneBalance() async throws {
+        let store = makeStore(shared: true)
+        for product in ["whois.onetime", "googlewebrisk.onetime", "monapi.onetime"] {
+            _ = try await session.buyProduct(identifier: product)
+        }
+        try await AppStore.sync()
+        await store.refreshEntitlements()
+        XCTAssertEqual(store.creditBalance, 685_000)
+        XCTAssertEqual(store.convertedLegacyProducts, Set(CreditCatalog.lifetimeGrants.keys))
+        XCTAssertFalse(store.hasLegacyAccessAwaitingConversion(.whois))
+        XCTAssertTrue(GoogleWebRiskSectionModel().canQuery)
+        let restored = makeStore()
+        try await restored.restore()
+        XCTAssertEqual(restored.creditBalance, 685_000)
+    }
+
+    @MainActor
+    func testRefundReversesConsumableGrantAndRetainsSpentDebt() async throws {
+        let store = makeStore(shared: true)
+        store.start()
+        await store.loadProducts()
+        _ = try await store.purchase(XCTUnwrap(store.products["credits.tier1"]))
+        _ = try await store.wallet.apply(.reserve(id: "lookup:refund", amount: 60, date: .now))
+        _ = try await store.wallet.apply(.commit(id: "lookup:refund"))
         let transaction = try XCTUnwrap(session.allTransactions().first)
         try session.refundTransaction(identifier: transaction.identifier)
-        await waitForEntitlements([])
-        await restored.refreshEntitlements()
-        XCTAssertFalse(restored.owns(.webRisk))
+        try await AppStore.sync()
+        await store.refreshEntitlements()
+        await waitForBalance(-60, in: store)
+        XCTAssertEqual(store.creditBalance, -60)
+        XCTAssertFalse(WhoisXmlDnsSectionModel().canQuery)
     }
 
     @MainActor
-    func testExpiredSubscriptionLocksWhoisUnlessPurchasedPermanently() async throws {
-        let store = StoreKitModel()
+    func testCancellationAndExpirationDoNotRemoveGrantedCredits() async throws {
+        let store = makeStore()
         await store.loadProducts()
-        let subscription = try XCTUnwrap(store.products["whois.monthly.auto"])
-        _ = try await store.purchase(subscription)
-        XCTAssertTrue(store.owns(.whois))
-        XCTAssertFalse(store.owns(.webRisk))
-
-        try session.expireSubscription(productIdentifier: subscription.id)
+        _ = try await store.purchase(XCTUnwrap(store.products["credits.monthly"]))
+        XCTAssertEqual(store.creditBalance, 11000)
+        try session.expireSubscription(productIdentifier: "credits.monthly")
         try await store.restore()
-        XCTAssertFalse(store.owns(.whois))
-
-        let lifetime = try XCTUnwrap(store.products["whois.onetime"])
-        _ = try await store.purchase(lifetime)
-        XCTAssertEqual(store.purchasedIdentifiers, [lifetime.id])
-        XCTAssertTrue(store.owns(.whois))
+        XCTAssertEqual(store.creditBalance, 11000)
+        XCTAssertFalse(store.owns(.credits))
     }
 
     @MainActor
-    func testAskToBuyUnlocksOnlyAfterApprovalViaTransactionUpdates() async throws {
-        let store = StoreKitModel.shared
+    func testLegacySubscriptionUsesAffordableConversionAllowance() async throws {
+        let store = makeStore()
+        _ = try await session.buyProduct(identifier: "whois.monthly.auto")
+        try await AppStore.sync()
+        await store.refreshEntitlements()
+        XCTAssertEqual(store.creditBalance, 1100)
+        XCTAssertTrue(store.convertedLegacyProducts.contains("whois.monthly.auto"))
+    }
+
+    @MainActor
+    func testMissedSubscriptionRenewalIsGrantedOnceFromHistory() async throws {
+        let store = makeStore()
+        await store.loadProducts()
+        _ = try await store.purchase(XCTUnwrap(store.products["credits.monthly"]))
+        XCTAssertEqual(store.creditBalance, 11000)
+        try session.forceRenewalOfSubscription(productIdentifier: "credits.monthly")
+        // No update listener is running: a later launch/restore must catch up.
+        let restored = makeStore()
+        try await restored.restore()
+        XCTAssertEqual(restored.creditBalance, 22000)
+        try await restored.restore()
+        XCTAssertEqual(restored.creditBalance, 22000)
+    }
+
+    @MainActor
+    func testAskToBuyGrantsOnlyAfterApprovalThroughUpdates() async throws {
+        let store = makeStore(shared: true)
         await store.loadProducts()
         store.start()
         await store.refreshEntitlements()
-        let product = try XCTUnwrap(store.products["whois.yearly.auto"])
         session.askToBuyEnabled = true
-        let outcome = try await store.purchase(product)
+        let outcome = try await store.purchase(XCTUnwrap(store.products["credits.tier1"]))
         XCTAssertEqual(outcome, .pending)
-        XCTAssertFalse(store.owns(.whois))
-
+        XCTAssertEqual(store.creditBalance, 0)
         let pending = try XCTUnwrap(session.allTransactions().first(where: \.pendingAskToBuyConfirmation))
         try session.approveAskToBuyTransaction(identifier: pending.identifier)
-        await waitForEntitlements([product.id])
-        // Wait for delivery and finishing before the test session clears its transactions.
-        for _ in 0 ..< 50 {
-            let unfinished = await Transaction.unfinished.first { _ in true }
-            if unfinished == nil { break }
-            try await Task.sleep(nanoseconds: 20_000_000)
-        }
-        let remaining = await Transaction.unfinished.first { _ in true }
-        XCTAssertNil(remaining)
-        XCTAssertTrue(WhoisXml.current.paid)
-        XCTAssertTrue(WhoisXmlDnsSectionModel().canQuery)
-        XCTAssertTrue(WhoisXmlWhoisSectionModel().canQuery)
-        XCTAssertFalse(GoogleWebRisk.current.paid)
+        await waitForBalance(500, in: store)
     }
 
     @MainActor
-    func testCancelledPurchaseLeavesFeedLocked() async throws {
-        let store = StoreKitModel()
+    func testCancelledPurchaseAndFailedVerificationGrantNothing() async throws {
+        let store = makeStore()
         await store.loadProducts()
-        let product = try XCTUnwrap(store.products["googlewebrisk.onetime"])
+        let product = try XCTUnwrap(store.products["credits.tier1"])
         try await session.setSimulatedError(.generic(.userCancelled), forAPI: .purchase)
         let outcome = try await store.purchase(product)
         XCTAssertEqual(outcome, .cancelled)
-        XCTAssertFalse(store.owns(.webRisk))
-        XCTAssertFalse(store.isProcessing)
-    }
-
-    @MainActor
-    func testFailedRestorePreservesExistingAccess() async throws {
-        let store = StoreKitModel()
-        await store.loadProducts()
-        let product = try XCTUnwrap(store.products["whois.onetime"])
-        _ = try await store.purchase(product)
-        try await session.setSimulatedError(.generic(.unknown), forAPI: .appStoreSync)
-        do {
-            try await store.restore()
-            XCTFail("Restore should report a sync error")
-        } catch is StoreKitError {}
-        XCTAssertTrue(store.owns(.whois))
-        XCTAssertFalse(store.isProcessing)
-    }
-
-    @MainActor
-    func testFailedVerificationDoesNotGrantAccess() async throws {
-        let store = StoreKitModel()
-        await store.loadProducts()
-        let product = try XCTUnwrap(store.products["googlewebrisk.onetime"])
+        XCTAssertEqual(store.creditBalance, 0)
+        try await session.setSimulatedError(nil, forAPI: .purchase)
         try await session.setSimulatedError(.verification(.invalidSignature), forAPI: .verification)
         do {
             _ = try await store.purchase(product)
-            XCTFail("An unverified purchase must fail")
+            XCTFail("Unverified purchases must not grant credits")
         } catch is VerificationResult<Transaction>.VerificationError {}
+        XCTAssertEqual(store.creditBalance, 0)
+    }
+
+    @MainActor
+    func testICloudUnavailablePreventsPurchaseAndPreservesLegacyAccessUntilMigrationCompletes() async throws {
+        let storage = UnavailableCreditStorage()
+        let store = try StoreKitModel(wallet: CreditWallet(storage: storage), defaults: XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+        previousStore = StoreKitModel.shared
+        StoreKitModel.shared = store
+        await store.loadProducts()
+        do {
+            _ = try await store.purchase(XCTUnwrap(store.products["credits.tier1"]))
+            XCTFail("Purchases require an available iCloud ledger")
+        } catch { XCTAssertEqual(error as? CreditError, .unavailable) }
+        XCTAssertTrue(session.allTransactions().isEmpty)
+        _ = try await session.buyProduct(identifier: "whois.onetime")
+        try await AppStore.sync()
         await store.refreshEntitlements()
-        XCTAssertTrue(store.purchasedIdentifiers.isEmpty)
-        XCTAssertFalse(store.isProcessing)
+        XCTAssertTrue(store.hasLegacyAccessAwaitingConversion(.whois))
+        XCTAssertTrue(WhoisXmlWhoisSectionModel().canQuery)
+        XCTAssertTrue(store.convertedLegacyProducts.isEmpty)
+        await storage.setAvailable()
+        try await store.restore()
+        XCTAssertEqual(store.creditBalance, 300_000)
+        XCTAssertFalse(store.hasLegacyAccessAwaitingConversion(.whois))
+    }
+
+    @MainActor
+    func testSharedCreditRestoreWorksFromEitherProviderScreen() async throws {
+        let store = makeStore(shared: true)
+        _ = try await session.buyProduct(identifier: "googlewebrisk.onetime")
+        try await AppStore.sync()
+        await store.refreshEntitlements()
+        let whois = DataFeedSubscriptionTableViewController(subscriber: WhoisXml.current)
+        let message = try await whois.restorePurchases()
+        XCTAssertNil(message)
+        XCTAssertEqual(store.creditBalance, 10000)
     }
 }
 

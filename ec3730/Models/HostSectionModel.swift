@@ -27,7 +27,18 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
 
     @MainActor
     var canQuery: Bool {
-        (dataFeed as? DataFeedPurchaseProtocol)?.owned ?? true
+        guard let feed = dataFeed as? DataFeedPurchaseProtocol else { return true }
+        if feed.userKey != nil { return true }
+        guard let id = service.creditServiceID else { return false }
+        return StoreKitModel.shared.canUseHostedService(id: id, group: feed.purchaseGroup)
+    }
+
+    @MainActor
+    var creditCost: Int {
+        guard let feed = dataFeed as? DataFeedPurchaseProtocol, feed.userKey == nil,
+              !StoreKitModel.shared.hasLegacyAccessAwaitingConversion(feed.purchaseGroup),
+              let id = service.creditServiceID else { return 0 }
+        return CreditCatalog.serviceCharges[id] ?? 0
     }
 
     init(_ feed: DataFeed, service: Service) {

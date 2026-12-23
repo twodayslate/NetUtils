@@ -115,13 +115,29 @@ class HostViewModel: ObservableObject {
     private var latestRequestID: UUID?
     private var queryTasks = [Task<Error?, Never>]()
 
+    var estimatedCreditCost: Int { sections.reduce(0) { $0 + $1.sectionModel.creditCost } }
+
     func query(url: URL? = nil, completion block: (([Error]) -> Void)? = nil) async {
         cancel()
         let requestID = UUID()
         latestRequestID = requestID
         isQuerying = true
-        await StoreKitModel.shared.refreshEntitlements()
+        let store = StoreKitModel.shared
+        if estimatedCreditCost > 0 {
+            if !store.hasCheckedEntitlements { await store.refreshEntitlements() }
+            await store.wallet.refresh()
+        }
         guard latestRequestID == requestID else { return }
+
+        let cost = estimatedCreditCost
+        if cost > 0, (store.creditBalance ?? 0) < cost {
+            isQuerying = false
+            latestRequestID = nil
+            let error: Error = store.creditBalance == nil ? CreditError.unavailable
+                : CreditError.insufficientBalance(required: cost, available: store.creditBalance ?? 0)
+            block?([error])
+            return
+        }
 
         let tasks: [Task<Error?, Never>] = sections.map { section in
             Task {

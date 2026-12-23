@@ -88,7 +88,13 @@ final class GatewayTests: XCTestCase {
         XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-service-auth-key"), "key")
     }
 
+    @MainActor
     func testBalanceAndLookupTravelThroughGateway() async throws {
+        let ledger = MemoryCreditLedgerStorage()
+        _ = try await ledger.apply(.grant(id: "fixture", amount: 100, revoked: false, date: .now))
+        let savedStore = StoreKitModel.shared
+        StoreKitModel.shared = StoreKitModel(wallet: CreditWallet(storage: ledger))
+        defer { StoreKitModel.shared = savedStore }
         let originalIdentity = GatewayDataFeedEndpoint.identity
         GatewayDataFeedEndpoint.identity = try .success(testIdentity())
         defer { GatewayDataFeedEndpoint.identity = originalIdentity }
@@ -101,7 +107,7 @@ final class GatewayTests: XCTestCase {
             WhoisXml.session = original
             session.invalidateAndCancel()
         }
-        let service = WhoisXMLService(name: "Gateway test", description: "", id: UUID().uuidString)
+        let service = WhoisXMLService(name: "Gateway test", description: "", id: "1")
         let result: Fixture = try await service.query(["domain": "example.com"])
         XCTAssertEqual(result.value, 42)
         let balance = try await service.balance(for: nil)

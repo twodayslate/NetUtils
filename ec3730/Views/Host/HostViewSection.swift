@@ -150,7 +150,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
     }
 
     var id: String {
-        let ans = sectionModel.dataFeed.name + sectionModel.service.name + "\(canQuery.description)"
+        let ans = sectionModel.dataFeed.name + sectionModel.service.name
         return ans.filter { !$0.isWhitespace }
     }
 }

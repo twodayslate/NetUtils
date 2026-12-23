@@ -10,6 +10,7 @@ class DemoSheet: ObservableObject {
 
 struct HostView: View {
     @EnvironmentObject var model: HostViewModel
+    @ObservedObject private var store = StoreKitModel.shared
 
     @State var dragging: HostViewSection?
 
@@ -77,7 +78,11 @@ struct HostView: View {
             .environmentObject(demoSheetModel)
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            HostLookupBarView(text: $draft.text, defaultText: defaultUrl, isQuerying: model.isQuerying) {
+            HostLookupBarView(text: $draft.text, defaultText: defaultUrl, isQuerying: model.isQuerying,
+                              creditBalance: store.creditBalance,
+                              creditTools: model.sections.map {
+                                  HostCreditToolCost(name: $0.sectionModel.service.name, credits: $0.sectionModel.creditCost)
+                              }) {
                 Task { await lookup() }
             }
         }

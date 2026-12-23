@@ -65,6 +65,8 @@ struct Settings: View {
 
     private var settingsList: some View {
         List {
+            SettingsCreditsSection()
+
             if !pageLayout.wrappedValue.isVisible(.pages) {
                 Section {
                     NavigationLink(value: PageRoute.page(.pages)) {
@@ -170,7 +172,7 @@ struct Settings: View {
                 })
             }
         }
-        .listStyle(.grouped)
+        .listStyle(.insetGrouped)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Rate", isPresented: $showFirstRatingPrompt, actions: {
@@ -207,6 +209,34 @@ struct Settings: View {
             Text("𝕏")
                 .minimumScaleFactor(0.1)
         }
+    }
+}
+
+private struct SettingsCreditsSection: View {
+    @ObservedObject private var wallet = StoreKitModel.shared.wallet
+
+    var body: some View {
+        Section {
+            NavigationLink(value: PageRoute.credits) {
+                HStack {
+                    SimpleIconLabel(systemImage: "creditcard", text: "Balance & Plans")
+                    Spacer()
+                    if let balance = wallet.balance {
+                        Text("\(max(0, balance).formatted()) credits")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Unavailable")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .accessibilityIdentifier("settings-credits")
+        } header: {
+            Text("Credits")
+        } footer: {
+            Text("One balance for all paid tools. Buy credit packs or choose a subscription.")
+        }
+        .task { await wallet.refresh() }
     }
 }
 

@@ -44,7 +44,9 @@ Use Xcode 27 or later to open `ec3730.xcworkspace`. The project uses the [JSON p
 
 NetUtils requires iOS 26 or later and uses StoreKit 2. StoreKit verifies purchases on the device. Building the app requires no App Store shared secret.
 
-WhoisXML supports monthly and yearly subscriptions and a one-time purchase. Google Web Risk has a separate one-time purchase. Users can also enter their own service API keys under **Settings → Data Feeds**. The default service keys are stored as secrets on the [shared Cloudflare gateway](https://gateway-service.app). WhoisXML lookups, product balances, and Google Web Risk use [AppServices](https://github.com/twodayslate/app-services-swift) to route requests through that gateway. User-provided keys override the hosted key through a request header.
+Hosted paid tools share a credit balance. Consumable packs and weekly, monthly, or annual subscriptions add credits; unused credits roll over. Existing lifetime purchases receive a one-time conversion, and existing subscriptions receive credits for their paid periods. Purchases and hosted credit lookups require iCloud. See [Credits](docs/Credits.md) for migration, billing rules, CloudKit setup, and release checks, and [Credit pricing](docs/CreditPricing.md) for allowances and cost assumptions.
+
+Users can enter their own service API keys under **Settings → Data Feeds** to run lookups without spending NetUtils credits. The default service keys are stored as secrets on the [shared Cloudflare gateway](https://gateway-service.app). WhoisXML lookups, product balances, and Google Web Risk use [AppServices](https://github.com/twodayslate/app-services-swift) to route requests through that gateway. User-provided keys override the hosted key through a request header.
 
 Open `ec3730.xcworkspace` and run the `ec3730` scheme to test purchases locally with `ec3730/Store.storekit`. The `ec3730Tests` target uses the same catalog for its StoreKit tests.
 

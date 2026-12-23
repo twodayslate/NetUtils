@@ -87,10 +87,17 @@ class WhoisXMLService: Service {
         }
         try Task.checkCancellation()
         usage += 1
-        let (data, response) = try await endpoint.response(using: WhoisXml.session)
-        try Task.checkCancellation()
-        try Self.validate(data, response: response)
-        let result = try Self.decoder().decode(T.self, from: responseData(data))
+        let data = try await PaidLookupCoordinator.shared.perform(key: cacheKey, serviceID: id,
+                                                                  personalKey: (endpoint as? GatewayDataFeedEndpoint)?.token != nil,
+                                                                  group: .whois) {
+            let (data, response) = try await endpoint.response(using: WhoisXml.session)
+            try Task.checkCancellation()
+            try Self.validate(data, response: response)
+            let normalized = try self.responseData(data)
+            _ = try Self.decoder().decode(T.self, from: normalized)
+            return normalized
+        }
+        let result = try Self.decoder().decode(T.self, from: data)
         cache.add(result, for: cacheKey)
         return result
     }
