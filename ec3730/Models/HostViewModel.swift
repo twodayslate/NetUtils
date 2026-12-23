@@ -12,6 +12,7 @@ class HostViewModel: ObservableObject {
 
     // Preserve the existing preference key: hiding previously disabled a tool.
     static var disabledToolsKey = "hostviewmodel.hidden"
+    static let knownWhoisServicesKey = "hostviewmodel.knownWhoisServices"
     static var hiddenToolsKey = "hostviewmodel.hiddenTools"
     /** The key used to determine the section order */
     static var orderKey = "hostviewmodel.order"
@@ -44,9 +45,19 @@ class HostViewModel: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        order = defaults.object(forKey: Self.orderKey) as? [String] ?? []
-        disabledTools = defaults.object(forKey: Self.disabledToolsKey) as? [String] ?? []
-        hiddenTools = defaults.object(forKey: Self.hiddenToolsKey) as? [String] ?? []
+        let availableNames = Set(HostSectionModel.availableModels().map(\.service.name))
+        order = (defaults.stringArray(forKey: Self.orderKey) ?? []).filter { availableNames.contains($0) }
+        let previouslyDisabled = (defaults.stringArray(forKey: Self.disabledToolsKey) ?? []).filter { availableNames.contains($0) }
+        let hidden = (defaults.stringArray(forKey: Self.hiddenToolsKey) ?? []).filter { availableNames.contains($0) }
+        hiddenTools = hidden
+        defaults.set(hidden, forKey: Self.hiddenToolsKey)
+        // New paid tools are opt-in. Remember the catalog so an enabled choice survives relaunch.
+        let known = defaults.stringArray(forKey: Self.knownWhoisServicesKey) ?? []
+        let added = WhoisXMLHostAPI.allCases.map(\.name).filter { !known.contains($0) }
+        let disabled = previouslyDisabled + added.filter { !previouslyDisabled.contains($0) }
+        disabledTools = disabled
+        defaults.set(disabled, forKey: Self.disabledToolsKey)
+        defaults.set(WhoisXMLHostAPI.allCases.map(\.name), forKey: Self.knownWhoisServicesKey)
         sections = []
         generateEnabledSections()
     }
@@ -81,18 +92,7 @@ class HostViewModel: ObservableObject {
     }
 
     private func generateEnabledSections() {
-        var all_sections = [
-            LocalDnsModel(),
-            WhoisXmlWhoisSectionModel(),
-            WhoisXmlDnsSectionModel(),
-            WhoisXmlReputationSectionModel(),
-            WhoIsXmlContactsSectionModel(),
-            WhoIsXmlGeoLocationSectionModel(),
-            WhoIsXmlCategorizationSectionModel(),
-            GoogleWebRiskSectionModel(),
-            CloudflareFamilyDNSSectionModel(),
-            UrlParsedModel(),
-        ]
+        var all_sections = HostSectionModel.availableModels()
         all_sections.removeAll(where: { self.disabledTools.contains($0.service.name) })
 
         var ordered_sections = [HostSectionModel]()

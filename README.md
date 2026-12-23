@@ -16,6 +16,12 @@ NetUtils is a Network Utility application that can do a whole lot, including:
 - TCP/UDP port scanner and Bonjour service discovery ([capabilities](docs/Scanner.md))
 - View page source
 
+## Additional WhoisXML Host tools
+
+Host includes Domain Availability, reverse IP/MX/NS/DNS/WHOIS, Subdomains, Domains & Subdomains Discovery, IP Netblocks, SSL Certificates, Threat Intelligence, Website Screenshot, Domain Info, VPN & Proxy Detection, Website Technologies, and Typosquatting. Enable them individually under **Host → Filter Tools → Manage Tools**; they start disabled to avoid additional credit use. New results support copy, sharing, demos, and saved history.
+
+All WhoisXML requests and balances use the shared AppServices gateway with App Attest. See [Gateway integration](docs/Gateway.md#additional-host-tools) for the deployed host registrations, shared key aliases, and verification results.
+
 ## Query history and changes
 
 Open **Host → History** to see one thread per exact URL, sorted by the latest lookup. Each thread shows its latest date, result count, and number of saved lookups. Open a thread to view its latest saved result in the regular result view.

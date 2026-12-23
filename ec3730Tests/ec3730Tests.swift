@@ -66,7 +66,7 @@ final class HostToolVisibilityTests: XCTestCase {
         let model = HostViewModel(defaults: defaults)
         let lookup = HostToolLookupSpy()
         let name = lookup.service.name
-        model.disabledTools = model.sections.map(\.sectionModel.service.name).filter { $0 != name }
+        model.disabledTools += model.sections.map(\.sectionModel.service.name).filter { $0 != name }
         model.sections = [HostViewSection(model: model, sectionModel: lookup)]
         model.setToolVisibility(name, isVisible: false)
         XCTAssertTrue(model.visibleSections.isEmpty)
@@ -93,7 +93,7 @@ final class HostToolVisibilityTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(["WHOIS"], forKey: "hostviewmodel.hidden")
         let model = HostViewModel(defaults: defaults)
-        XCTAssertEqual(model.disabledTools, ["WHOIS"])
+        XCTAssertTrue(model.disabledTools.contains("WHOIS"))
         XCTAssertFalse(model.sections.contains { $0.sectionModel.service.name == "WHOIS" })
         model.sections.reverse()
         let order = model.sections.map(\.sectionModel.service.name)
@@ -101,7 +101,7 @@ final class HostToolVisibilityTests: XCTestCase {
         XCTAssertEqual(model.sections.map(\.sectionModel.service.name), order)
 
         let restored = HostViewModel(defaults: defaults)
-        XCTAssertEqual(restored.disabledTools, ["WHOIS"])
+        XCTAssertEqual(restored.disabledTools, model.disabledTools)
         XCTAssertEqual(restored.hiddenTools, ["Simple IP Lookup"])
         XCTAssertEqual(restored.sections.map(\.sectionModel.service.name), order)
         XCTAssertFalse(restored.visibleSections.contains { $0.sectionModel.service.name == "Simple IP Lookup" })

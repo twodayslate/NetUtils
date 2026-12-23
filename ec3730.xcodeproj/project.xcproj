@@ -219,6 +219,7 @@
               "children": [
                 { "path": "WhoisXml.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "WhoisXMLService.swift", "target-membership": [ "ec3730/compile-sources" ] },
+                { "path": "WhoisXMLHostService.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "WhoisXMLDnsService.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "WhoisXmlCells.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "WhoisRecord.swift", "target-membership": [ "ec3730/compile-sources" ] },
@@ -274,6 +275,7 @@
                 { "path": "CloudflareFamilyDNSSectionModel.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "LocalDnsModel.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "WhoisXmlWhoisSectionModel.swift", "target-membership": [ "ec3730/compile-sources" ] },
+                { "path": "WhoisXMLLookupSectionModel.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "GoogleWebRiskSectionModel.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "WhoisXmlDnsSectionModel.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "WhoisXmlReputationSectionModel.swift", "target-membership": [ "ec3730/compile-sources" ] },
@@ -463,6 +465,7 @@
         { "path": "PingStatisticsTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "NetworkInterfaceTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "GatewayTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
+        { "path": "WhoisXMLHostTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CloudflareFamilyDNSTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "Info.plist" },
       ],
@@ -472,6 +475,7 @@
       "children": [
         { "path": "ec3730UITests.swift", "target-membership": [ "ec3730UITests/compile-sources" ] },
         { "path": "GatewayUITests.swift", "target-membership": [ "ec3730UITests/compile-sources" ] },
+        { "path": "WhoisXMLHostUITests.swift", "target-membership": [ "ec3730UITests/compile-sources" ] },
         { "path": "CloudflareFamilyDNSUITests.swift", "target-membership": [ "ec3730UITests/compile-sources" ] },
         { "path": "<PROJECT>/fastlane/SnapshotHelper.swift", "encoding": "utf8", "target-membership": [ "ec3730UITests/compile-sources" ] },
         { "path": "Info.plist" },
