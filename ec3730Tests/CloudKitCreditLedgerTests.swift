@@ -54,6 +54,105 @@ final class CloudKitCreditLedgerTests: XCTestCase {
         XCTAssertEqual(retried.revision, 1)
     }
 
+    @MainActor
+    func testLostReservationResponseReleasesUnusedCredits() async throws {
+        let database = FakeCreditRecordDatabase()
+        let storage = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        _ = try await storage.apply(.grant(id: "purchase:1", amount: 100, revoked: false, date: .now))
+        let wallet = CreditWallet(storage: storage)
+        await wallet.refresh()
+        await database.dropNextResponse()
+        var requested = false
+
+        do {
+            _ = try await wallet.perform(id: "lookup:1", cost: 60) {
+                requested = true
+                return Data("{}".utf8)
+            }
+            XCTFail("Expected the lost reservation confirmation to fail the lookup")
+        } catch let error as URLError { XCTAssertEqual(error.code, .networkConnectionLost) }
+
+        XCTAssertFalse(requested)
+        let receipt = try await storage.apply(.release(id: "lookup:1"))
+        XCTAssertEqual(receipt.entry.kind, .released)
+        XCTAssertEqual(receipt.balance, 100)
+        XCTAssertEqual(wallet.balance, 100)
+    }
+
+    @MainActor
+    func testLostCommitResponseDeliversPaidResultWithoutChargingTwice() async throws {
+        let database = FakeCreditRecordDatabase()
+        let storage = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        _ = try await storage.apply(.grant(id: "purchase:1", amount: 100, revoked: false, date: .now))
+        let wallet = CreditWallet(storage: storage)
+        await wallet.refresh()
+        let expected = Data("valid provider result".utf8)
+        var requests = 0
+
+        let result = try await wallet.perform(id: "lookup:1", cost: 60) {
+            requests += 1
+            await database.dropNextResponse()
+            return expected
+        }
+
+        XCTAssertEqual(result, expected)
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(wallet.balance, 40)
+        let retried = try await storage.apply(.commit(id: "lookup:1"))
+        XCTAssertEqual(retried.entry.kind, .spent)
+        XCTAssertEqual(retried.balance, 40)
+        XCTAssertEqual(retried.revision, 3)
+    }
+
+    @MainActor
+    func testFailedReservationBeforeSavingPreservesBalanceAndSkipsProvider() async throws {
+        let database = FakeCreditRecordDatabase()
+        let storage = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        _ = try await storage.apply(.grant(id: "purchase:1", amount: 100, revoked: false, date: .now))
+        let wallet = CreditWallet(storage: storage)
+        await wallet.refresh()
+        await database.failNextSave()
+        var requested = false
+
+        do {
+            _ = try await wallet.perform(id: "lookup:1", cost: 60) {
+                requested = true
+                return Data("{}".utf8)
+            }
+            XCTFail("Expected the reservation save to fail")
+        } catch let error as URLError { XCTAssertEqual(error.code, .networkConnectionLost) }
+
+        XCTAssertFalse(requested)
+        let snapshot = try await storage.snapshot()
+        XCTAssertEqual(snapshot.balance, 100)
+        XCTAssertEqual(wallet.balance, 100)
+    }
+
+    @MainActor
+    func testFailedCommitBeforeSavingReleasesCreditsAndPropagatesError() async throws {
+        let database = FakeCreditRecordDatabase()
+        let storage = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        _ = try await storage.apply(.grant(id: "purchase:1", amount: 100, revoked: false, date: .now))
+        let wallet = CreditWallet(storage: storage)
+        await wallet.refresh()
+        var requests = 0
+
+        do {
+            _ = try await wallet.perform(id: "lookup:1", cost: 60) {
+                requests += 1
+                await database.failNextSave()
+                return Data("valid provider result".utf8)
+            }
+            XCTFail("A result must not be delivered when its debit did not commit")
+        } catch let error as URLError { XCTAssertEqual(error.code, .networkConnectionLost) }
+
+        XCTAssertEqual(requests, 1)
+        let receipt = try await storage.apply(.release(id: "lookup:1"))
+        XCTAssertEqual(receipt.entry.kind, .released)
+        XCTAssertEqual(receipt.balance, 100)
+        XCTAssertEqual(wallet.balance, 100)
+    }
+
     func testAtomicPartialConflictRetriesEvenWhenOtherRecordsHaveBatchFailures() async throws {
         let database = FakeCreditRecordDatabase()
         let storage = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
@@ -111,12 +210,14 @@ private actor FakeCreditRecordDatabase: CreditRecordDatabase {
     private var readVersions = [ObjectIdentifier: Int]()
     private var account = CKRecord.ID(recordName: "first-account")
     private var shouldDropResponse = false
+    private var shouldFailSave = false
     private var shouldConflict = false
 
     func accountID() async throws -> CKRecord.ID { account }
     func changeAccount() { account = CKRecord.ID(recordName: "second-account") }
     func ensureZone(_: CKRecordZone.ID) async throws {}
     func dropNextResponse() { shouldDropResponse = true }
+    func failNextSave() { shouldFailSave = true }
     func conflictNextSave() { shouldConflict = true }
 
     func record(_ id: CKRecord.ID) async throws -> CKRecord? {
@@ -127,6 +228,10 @@ private actor FakeCreditRecordDatabase: CreditRecordDatabase {
     }
 
     func saveAtomically(_ batch: [CKRecord]) async throws {
+        if shouldFailSave {
+            shouldFailSave = false
+            throw URLError(.networkConnectionLost)
+        }
         if shouldConflict {
             shouldConflict = false
             let failures = Dictionary(uniqueKeysWithValues: batch.enumerated().map { index, record in

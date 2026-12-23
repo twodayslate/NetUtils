@@ -34,6 +34,8 @@ The lookup screen shows the maximum cost of enabled hosted tools, including hidd
 
 Concurrent delivery of an identical uncached request shares one provider operation and one reservation. A later explicit uncached lookup is a new operation. Requests already dispatched can finish successfully after the caller cancels; such validated successes remain charged. A network cancellation or other failed operation releases its reservation. Abandoned reservations expire after 20 minutes. A late failure cannot reverse a committed charge, including when a successful commit's response was lost.
 
+Lost CloudKit confirmations are reconciled using the same operation receipt. If reservation creation fails, the app attempts to release any hold the server may have saved before failing the lookup. If a debit confirmation is lost, reconciliation delivers the validated provider result when the receipt confirms it was committed; otherwise it releases the reservation and reports the error. If CloudKit also prevents reconciliation, abandoned-reservation cleanup remains the fallback.
+
 Provider balance checks are uncharged. Personal API keys bypass NetUtils credit accounting while retaining existing App Attest and provider balance checks. Provider credits and NetUtils credits are separate units.
 
 ## CloudKit schema and release validation

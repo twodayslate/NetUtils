@@ -107,16 +107,25 @@ final class CreditWallet: ObservableObject {
     /// validated empty success costs the same as any other successful response.
     func perform<T>(id: String = "lookup:" + UUID().uuidString, cost: Int,
                     operation: () async throws -> T) async throws -> T {
-        let reserved = try await apply(.reserve(id: id, amount: cost, date: .now))
-        guard reserved.entry.kind == .reservation else { throw CreditError.operationClosed }
+        let value: T
         do {
-            let value = try await operation()
+            let reserved = try await apply(.reserve(id: id, amount: cost, date: .now))
+            guard reserved.entry.kind == .reservation else { throw CreditError.operationClosed }
+            value = try await operation()
+        } catch {
+            // A failed reservation response may still have saved the hold on the server.
+            _ = try? await apply(.release(id: id))
+            throw error
+        }
+
+        do {
             _ = try await apply(.commit(id: id))
             return value
         } catch {
-            // If the commit succeeded but its response was lost, the ledger preserves
-            // the committed debit instead of crediting an undeserved refund.
-            _ = try? await apply(.release(id: id))
+            // Release preserves committed debits. If reconciliation confirms the charge,
+            // deliver the validated result instead of discarding a result already paid for.
+            let recovered = try? await apply(.release(id: id))
+            if recovered?.entry.kind == .spent { return value }
             throw error
         }
     }
