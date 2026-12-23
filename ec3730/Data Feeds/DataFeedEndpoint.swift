@@ -92,6 +92,8 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
         return .appAttest
     }
 
+    static var authenticationProvider: () -> GatewayAuthentication = { authentication() }
+
     let serviceName: String
     let serviceId: String
     let token: String?
@@ -118,7 +120,7 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
 
     override func response(using session: URLSession) async throws -> (Data, URLResponse) {
         guard let request else { throw DataFeedError.invalidUrl }
-        let client = try GatewayClient(gateway: Self.gateway, appId: Self.appId, authentication: Self.authentication(),
+        let client = try GatewayClient(gateway: Self.gateway, appId: Self.appId, authentication: Self.authenticationProvider(),
                                        failurePolicy: .fail, identity: Self.identity.get(), session: session)
         do {
             return try await client.data(for: request)

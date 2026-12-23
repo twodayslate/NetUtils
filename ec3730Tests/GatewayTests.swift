@@ -3,6 +3,16 @@ import XCTest
 @testable import ec3730
 
 final class GatewayTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        // Mocked transport tests must not inherit the developer's simulator credential.
+        let originalAuthentication = GatewayDataFeedEndpoint.authenticationProvider
+        GatewayDataFeedEndpoint.authenticationProvider = { .appAttest }
+        addTeardownBlock {
+            GatewayDataFeedEndpoint.authenticationProvider = originalAuthentication
+        }
+    }
+
     func testDeveloperCredentialIsLimitedToDebugSimulatorBuilds() {
         #if DEBUG && !targetEnvironment(simulator)
             XCTAssertEqual(GatewayDataFeedEndpoint.appId, "netutils-development")
