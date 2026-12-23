@@ -1,5 +1,6 @@
 import AppServices
 import CoreData
+import UIKit
 import XCTest
 @testable import ec3730
 
@@ -141,9 +142,11 @@ final class WhoisXMLHostTests: XCTestCase {
         XCTAssertEqual(whois["basicSearchTerms"] as? [String: [String]], ["include": ["example.com"]])
         XCTAssertEqual(whois["mode"] as? String, "purchase")
         XCTAssertEqual(whois["responseFormat"] as? String, "json")
-        let discovery = try body(.discovery)
-        XCTAssertEqual(discovery["domains"] as? [String: [String]], ["include": ["example.com"]])
-        XCTAssertEqual(discovery["subdomains"] as? [String: [String]], ["include": ["example.com"]])
+        for domain in ["example.com", "example.co.uk"] {
+            let discovery = try body(.discovery, host: domain)
+            XCTAssertEqual(discovery["domains"] as? [String: [String]], ["include": [domain]])
+            XCTAssertEqual(discovery["subdomains"] as? [String: [String]], ["include": ["*"]])
+        }
         let availability = try XCTUnwrap(WhoisXMLHostService(.domainAvailability).endpoint(["domain": "example.com"])?.queryItems)
         XCTAssertTrue(availability.contains(URLQueryItem(name: "credits", value: "WHOIS")))
     }
@@ -246,23 +249,86 @@ final class WhoisXMLHostTests: XCTestCase {
         XCTAssertThrowsError(try service.responseData(Data(Data([137, 80, 78, 71, 13, 10, 26, 10]).base64EncodedString().utf8)))
     }
 
-    func testInsufficientBalanceStopsBeforePaidLookup() async {
-        let recorder = WhoisXMLRequestRecorder()
-        WhoisXMLTestProtocol.setHandler { request in
-            recorder.append(request)
-            XCTAssertEqual(request.url?.path, "/user-service/account-balance")
-            return (200, Data(#"{"data":[{"product":{"name":"Domain Research Suite"},"credits":10}]}"#.utf8))
-        }
-        do {
-            let _: JSONAny = try await WhoisXMLHostService(.discovery).query(["domain": "example.com", "minimumBalance": 10])
-            XCTFail("Expected insufficient credits")
-        } catch {
-            guard let feedError = error as? DataFeedError, case .lowBalance(balance: 10) = feedError else {
-                XCTFail("Unexpected error: \(error)")
-                return
+    @MainActor
+    func testInsufficientBalanceStopsBeforePaidLookup() async throws {
+        let url = try XCTUnwrap(URL(string: "https://example.com"))
+        let cases: [(WhoisXMLHostAPI, ClosedRange<Int>)] = [(.domainInfo, 0 ... 4), (.discovery, 0 ... 10)]
+        for (api, balances) in cases {
+            for credits in balances {
+                let recorder = WhoisXMLRequestRecorder()
+                WhoisXMLTestProtocol.setHandler { request in
+                    recorder.append(request)
+                    XCTAssertEqual(request.url?.path, "/user-service/account-balance")
+                    return try (200, JSONSerialization.data(withJSONObject: ["data": [[
+                        "product": ["name": "Domain Research Suite"], "credits": credits,
+                    ]]]))
+                }
+                let model = TestWhoisXMLSection(api: api)
+                do {
+                    _ = try await model.query(url: url)
+                    XCTFail("Expected insufficient credits for \(api.name) at \(credits)")
+                } catch {
+                    guard let feedError = error as? DataFeedError, case let .lowBalance(balance) = feedError else {
+                        XCTFail("Unexpected error: \(error)")
+                        continue
+                    }
+                    XCTAssertEqual(balance, credits)
+                }
+                XCTAssertEqual(recorder.requests.count, 1)
+                XCTAssertNil(model.latestData)
             }
         }
-        XCTAssertEqual(recorder.requests.count, 1)
+    }
+
+    @MainActor
+    func testExactRequiredBalanceAllowsPaidLookup() async throws {
+        let url = try XCTUnwrap(URL(string: "https://example.com"))
+        let cases: [(WhoisXMLHostAPI, Int)] = [(.domainInfo, 5), (.discovery, 11)]
+        for (api, credits) in cases {
+            let recorder = WhoisXMLRequestRecorder()
+            WhoisXMLTestProtocol.setHandler { request in
+                recorder.append(request)
+                if request.url?.path == "/user-service/account-balance" {
+                    return try (200, JSONSerialization.data(withJSONObject: ["data": [[
+                        "product": ["name": "Domain Research Suite"], "credits": credits,
+                    ]]]))
+                }
+                return (200, Data(api.demoJSON.utf8))
+            }
+            let model = TestWhoisXMLSection(api: api)
+            let data = try await model.query(url: url)
+            XCTAssertEqual(model.latestData, data)
+            XCTAssertFalse(model.content.isEmpty)
+            XCTAssertEqual(recorder.requests.count, 2)
+        }
+    }
+
+    @MainActor
+    func testScreenshotCopyAndShareKeepTheImageAfterHistoryRestoration() throws {
+        let model = WhoisXMLLookupSectionModel(api: .screenshot)
+        let saved = try XCTUnwrap(model.initDemoData())
+        let payload = try JSONDecoder().decode([String: String].self, from: saved)
+        let base64 = try XCTUnwrap(payload["imageBase64"])
+        let imageData = try XCTUnwrap(Data(base64Encoded: base64))
+        let image = try XCTUnwrap(UIImage(data: imageData))
+        let png = try XCTUnwrap(image.pngData())
+        let container = PersistenceController(inMemory: true).container
+        let record = HostData(context: container.viewContext, service: model.service, data: saved)
+        let url = try XCTUnwrap(URL(string: "https://example.com"))
+        let group = HostDataGroup(context: container.viewContext, url: url, data: [record])
+        let restored = try XCTUnwrap(HostSectionModel.configure(with: record, group: group))
+        for result in [model, restored] {
+            let row = try XCTUnwrap(result.content.first)
+            XCTAssertTrue(row.isCopyable)
+            let sharedImage = try XCTUnwrap(row.shareable as? UIImage)
+            XCTAssertEqual(try XCTUnwrap(sharedImage.pngData()), png)
+            XCTAssertEqual(result.latestData, saved)
+            XCTAssertEqual(result.dataToCopy, String(data: saved, encoding: .utf8))
+        }
+
+        let textRow = CopyCellType.row(title: "Domain", content: "example.com")
+        let sharedText = try XCTUnwrap(textRow.shareable as? String)
+        XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: Data(sharedText.utf8)), ["Domain": "example.com"])
     }
 
     func testCallbackUsesPOSTImplementationAndPreservesErrors() async {

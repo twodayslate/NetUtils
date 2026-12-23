@@ -29,6 +29,9 @@ enum CopyCellType: NewCopyCellProtocol {
     }
 
     var shareable: any Shareable {
+        if case let .custom(shareable, _) = self {
+            return shareable
+        }
         let dict = json
         guard JSONSerialization.isValidJSONObject(dict), let data = try? JSONSerialization.data(withJSONObject: dict), let string = String(data: data, encoding: .utf8) else {
             return "{}"

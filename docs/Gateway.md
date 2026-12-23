@@ -43,7 +43,11 @@ Reverse DNS, Reverse WHOIS, and Domains & Subdomains Discovery use JSON POST bod
 
 Reverse IP and VPN & Proxy Detection resolve the first IPv4 address before querying. IP Netblocks uses the first resolved IPv4 or IPv6 address. Reverse MX and Reverse NS use the entered server hostname, rather than discovering the domain's mail/name servers. Website Screenshot preserves the page path and query while removing URL credentials and fragments.
 
-`WhoisXMLHostTests` uses an injected App Attest service and mocked network responses to exercise all 16 APIs and their balances with hosted and personal keys, POST bodies, credential isolation, errors, caching, saved payloads, cancellation, and opt-in preferences. `WhoisXMLHostUITests` checks the current Tools picker and enabled card. These tests do not consume vendor credits or verify deployed service registrations.
+Domains & Subdomains Discovery takes a registered domain, such as `example.com` or `example.co.uk`. It filters the domain zone by that input and uses `*` for the subdomain zone, so ordinary records such as `www.example.com` remain eligible. Both filters together cost 11 DRS credits per lookup ([vendor request documentation](https://domains-subdomains-discovery.whoisxmlapi.com/api/documentation/making-requests)). Domain Info costs 5 DRS credits per lookup ([vendor request documentation](https://domain-info.whoisxmlapi.com/api/documentation/making-requests)). Balance checks require the full cost before sending either lookup.
+
+The screenshot image's Copy and Share actions export the image itself, including after history restoration. The saved result and whole-section export retain the complete JSON payload.
+
+`WhoisXMLHostTests` uses an injected App Attest service and mocked network responses to exercise all 16 APIs and their balances with hosted and personal keys, POST bodies, credit boundaries, image exports after history restoration, credential isolation, errors, caching, saved payloads, cancellation, and opt-in preferences. `WhoisXMLHostUITests` checks the current Tools picker and enabled card. These tests do not consume vendor credits or verify deployed service registrations.
 
 WHOIS History and DNS History are excluded. Use the existing WHOIS/DNS tools and Time Machine to compare saved lookups.
 

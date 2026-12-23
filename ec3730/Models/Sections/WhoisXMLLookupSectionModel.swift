@@ -70,7 +70,7 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
         guard canQuery else { throw MoreStoreKitError.NotPurchased }
 
         let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        var input: [String: Any?] = ["domain": host, "url": url, "minimumBalance": api == .discovery ? 10 : 0]
+        var input: [String: Any?] = ["domain": host, "url": url, "minimumBalance": api.creditsPerLookup - 1]
         if api.requiresAddress {
             input["ipAddress"] = try await Self.resolve(host, ipv4Only: api.requiresIPv4)
         }
@@ -152,11 +152,11 @@ extension WhoisXMLHostAPI {
         case .reverseDNS: return #"{"result":[{"domain":"example.com","value":"ns1.example.com hostmaster.example.com 1 3600 600 86400 300"}]}"#
         case .reverseWhois: return #"{"domainsCount":2,"domainsList":["example.com","example.net"]}"#
         case .subdomains: return #"{"result":{"count":2,"records":[{"domain":"www.example.com"},{"domain":"mail.example.com"}]}}"#
-        case .discovery: return #"{"domainsList":["example.com"],"subdomainsList":["www.example.com"],"domainsCount":1,"subdomainsCount":1}"#
+        case .discovery: return #"{"domainsList":["example.com","www.example.com"],"domainsCount":2}"#
         case .ipNetblocks: return #"{"result":{"count":1,"records":[{"inetnum":"192.0.2.0 - 192.0.2.255","netname":"TEST-NET-1","country":"US"}]}}"#
         case .sslCertificates: return #"{"certificates":[{"subject":{"commonName":"example.com"},"issuer":{"organization":"Example Certificate Authority"},"validFrom":"2026-01-01","validTo":"2027-01-01"}]}"#
         case .threatIntelligence: return #"{"results":[],"total":0}"#
-        case .screenshot: return #"{"imageBase64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6S8AAAAASUVORK5CYII="}"#
+        case .screenshot: return #"{"imageBase64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII="}"#
         case .domainInfo: return #"{"domainName":"example.com","registrarName":"Example Registrar","createdDate":"1995-08-14"}"#
         case .vpnProxy: return #"{"ip":"192.0.2.1","classification":"unknown","is_vpn":false,"is_proxy":false,"is_tor":false}"#
         case .techRecon: return #"{"domain":"example.com","hosting_provider":"Example Hosting","tech_count":1,"technologies":[{"technology":"Nginx","category":"web-server"}]}"#

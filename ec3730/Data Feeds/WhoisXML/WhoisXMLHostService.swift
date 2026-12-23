@@ -38,12 +38,12 @@ enum WhoisXMLHostAPI: String, CaseIterable {
         case .reverseDNS: return "Find SOA records matching the entered domain."
         case .reverseWhois: return "Find current WHOIS records containing the entered hostname."
         case .subdomains: return "List known subdomains of the entered domain."
-        case .discovery: return "Find domains and subdomains matching the hostname. Each lookup uses 11 DRS credits."
+        case .discovery: return "Find domains and subdomains under the entered registered domain. Each lookup uses 11 DRS credits."
         case .ipNetblocks: return "Identify the network allocation containing the host's first IP address."
         case .sslCertificates: return "Retrieve the domain's SSL certificate and certificate chain."
         case .threatIntelligence: return "Check the hostname or IP address against threat intelligence data."
         case .screenshot: return "Capture the entered web page, including its path and query."
-        case .domainInfo: return "Retrieve a summary of the domain's registration and infrastructure."
+        case .domainInfo: return "Retrieve a summary of the domain's registration and infrastructure. Each lookup uses 5 DRS credits."
         case .vpnProxy: return "Check the host's first IPv4 address for VPN, proxy, and Tor use."
         case .techRecon: return "Identify the technologies and hosting information of a website."
         case .typosquatting: return "Check whether the domain belongs to a known bulk registration or typosquatting group."
@@ -90,6 +90,14 @@ enum WhoisXMLHostAPI: String, CaseIterable {
     var requiresAddress: Bool { [.reverseIP, .ipNetblocks, .vpnProxy].contains(self) }
     var requiresIPv4: Bool { [.reverseIP, .vpnProxy].contains(self) }
 
+    var creditsPerLookup: Int {
+        switch self {
+        case .discovery: return 11
+        case .domainInfo: return 5
+        default: return 1
+        }
+    }
+
     var balanceProducts: [String] {
         switch self {
         case .domainAvailability: return ["WHOIS API"] // Explicitly billed to WHOIS credits below.
@@ -117,7 +125,8 @@ enum WhoisXMLHostAPI: String, CaseIterable {
             parameters = ["basicSearchTerms": ["include": [host]], "searchType": "current", "mode": "purchase", "responseFormat": "json"]
         case .discovery:
             parameters["domains"] = ["include": [host]]
-            parameters["subdomains"] = ["include": [host]]
+            // The filters apply to separate hostname zones and are combined with AND.
+            parameters["subdomains"] = ["include": ["*"]]
         case .ipNetblocks: parameters["ip"] = address ?? host
         case .sslCertificates:
             parameters["domainName"] = host
