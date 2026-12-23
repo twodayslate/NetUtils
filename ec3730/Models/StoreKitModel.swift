@@ -46,6 +46,7 @@ final class StoreKitModel: ObservableObject {
     @Published private(set) var isLoadingProducts = false
     @Published private(set) var isProcessing = false
     @Published private(set) var hasCheckedEntitlements = false
+    @Published private(set) var hasPurchaseHistory = false
     @Published private(set) var creditError: String?
     @Published private(set) var convertedLegacyProducts: Set<String>
 
@@ -270,6 +271,10 @@ final class StoreKitModel: ObservableObject {
             guard case let .verified(transaction) = result,
                   PurchaseGroup.allProductIDs.contains(transaction.productID) else { continue }
             transactions[transaction.id] = transaction
+        }
+        let foundPurchases = !transactions.isEmpty
+        if hasPurchaseHistory != foundPurchases {
+            hasPurchaseHistory = foundPurchases
         }
         // Current entitlements can become visible before the history sequence catches
         // up. Reconcile their union, with history's refund state taking precedence.

@@ -261,7 +261,11 @@ final class CloudflareFamilyDNSTests: XCTestCase {
             }
             await fulfillment(of: [started[0]], timeout: 5)
             let newer = Task {
-                await model.query(url: newURL) { errors in
+                await model.query(url: newURL) { outcome in
+                    guard case let .completed(errors) = outcome else {
+                        XCTFail("The current lookup should complete")
+                        return
+                    }
                     XCTAssertTrue(errors.isEmpty)
                     XCTAssertEqual(section.latestQueriedUrl, newURL)
                     XCTAssertEqual(section.content.first?.json["Status"] as? String, "Not blocked")

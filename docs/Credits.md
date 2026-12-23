@@ -14,6 +14,8 @@ Purchased and granted credits do not expire after cancellation or subscription e
 
 The app includes finished consumables in StoreKit history using `SKIncludeConsumableInAppPurchaseHistory`. A transaction is finished only after its grant is durably stored. Pending purchases receive no credits. Unverified transactions receive no credits. Failed saves leave transactions unfinished for later reconciliation.
 
+Restore checks verified purchase history independently of the remaining balance. Fully spent credit packs are still recognized as previous purchases without replenishing their spent credits.
+
 Existing access remains available until the conversion grant is durable. The app records completion locally for this access transition; that marker is not the balance or the source of grant deduplication. Existing WHOIS and monapi subscriptions remain honored with affordable allowances at their existing prices; new purchase screens only offer the shared subscriptions. Customers can manage old plans from the credit screen.
 
 ## Persistence and accounts
@@ -35,6 +37,8 @@ The lookup screen shows the maximum cost of enabled hosted tools, including hidd
 Concurrent delivery of an identical uncached request shares one provider operation and one reservation. A later explicit uncached lookup is a new operation. Requests already dispatched can finish successfully after the caller cancels; such validated successes remain charged. A network cancellation or other failed operation releases its reservation. Abandoned reservations expire after 20 minutes. A late failure cannot reverse a committed charge, including when a successful commit's response was lost.
 
 Lost CloudKit confirmations are reconciled using the same operation receipt. If reservation creation fails, the app attempts to release any hold the server may have saved before failing the lookup. If a debit confirmation is lost, reconciliation delivers the validated provider result when the receipt confirms it was committed; otherwise it releases the reservation and reports the error. If CloudKit also prevents reconciliation, abandoned-reservation cleanup remains the fallback.
+
+Queries rejected during credit preflight preserve the previous visible results and do not create history entries. Queries that run tools can still save partial results when an individual tool fails.
 
 Provider balance checks are uncharged. Personal API keys bypass NetUtils credit accounting while retaining existing App Attest and provider balance checks. Provider credits and NetUtils credits are separate units.
 

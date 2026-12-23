@@ -109,16 +109,41 @@ final class HostToolVisibilityTests: XCTestCase {
         XCTAssertTrue(restored.visibleSections.contains { $0.sectionModel.service.name == "WHOIS" })
         XCTAssertEqual(restored.hiddenTools, ["Simple IP Lookup"])
     }
+
+    @MainActor
+    func testExecutedLookupWithToolErrorReportsCompletion() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HostViewModel(defaults: defaults)
+        let lookup = HostToolLookupSpy()
+        lookup.failure = DataFeedError.parse
+        model.sections = [HostViewSection(model: model, sectionModel: lookup)]
+        var result: HostViewModel.QueryOutcome?
+
+        await model.query(url: URL(string: "https://example.com")) { result = $0 }
+
+        guard case let .completed(errors)? = result else {
+            return XCTFail("A tool failure after execution must remain a completed lookup")
+        }
+        XCTAssertEqual(lookup.queryCount, 1)
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertEqual(errors.first?.localizedDescription, DataFeedError.parse.localizedDescription)
+    }
 }
 
 @MainActor
 private final class HostToolLookupSpy: LocalDnsModel {
     var queryCount = 0
+    var cost = 0
+    var failure: Error?
+    override var creditCost: Int { cost }
 
     override func query(url: URL? = nil) async throws -> Data {
         queryCount += 1
         latestQueriedUrl = url
         latestQueryDate = .now
+        if let failure { throw failure }
         return try configure(addresses: ["127.0.0.1"])
     }
 }
@@ -214,6 +239,97 @@ final class StoreKitModelTests: XCTestCase {
         try await restored.restore()
         XCTAssertEqual(restored.creditBalance, 940)
         XCTAssertFalse(restored.owns(.credits)) // Consumables are balances, not permanent entitlements.
+    }
+
+    @MainActor
+    func testFullySpentConsumablesAreFoundOnRestoreAfterRelaunch() async throws {
+        let store = makeStore(shared: true)
+        await store.loadProducts()
+        _ = try await store.purchase(XCTUnwrap(store.products["credits.tier1"]))
+        _ = try await store.wallet.perform(cost: 500) { Data("result".utf8) }
+        let restored = makeStore()
+        StoreKitModel.shared = restored
+        let controller = DataFeedSubscriptionTableViewController()
+
+        for _ in 0 ..< 2 {
+            let message = try await controller.restorePurchases()
+            XCTAssertNil(message)
+            XCTAssertTrue(restored.hasPurchaseHistory)
+            XCTAssertEqual(restored.creditBalance, 0)
+            XCTAssertTrue(restored.purchasedIdentifiers.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testRestoreReportsNoPurchasesForEmptyVerifiedHistory() async throws {
+        let store = makeStore(shared: true)
+        let controller = DataFeedSubscriptionTableViewController()
+
+        let message = try await controller.restorePurchases()
+
+        XCTAssertEqual(message, String(localized: "No previous purchases were found."))
+        XCTAssertFalse(store.hasPurchaseHistory)
+        XCTAssertEqual(store.creditBalance, 0)
+    }
+
+    @MainActor
+    func testCreditPreflightRejectionPreservesPreviousResultsAndReportsBlocked() async throws {
+        let store = makeStore(shared: true)
+        _ = try await ledger.apply(.grant(id: "fixture", amount: 100, revoked: false, date: .now))
+        await store.refreshEntitlements()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HostViewModel(defaults: defaults)
+        let lookup = HostToolLookupSpy()
+        lookup.cost = 60
+        let previousData = try lookup.configure(addresses: ["192.0.2.1"])
+        let previousURL = try XCTUnwrap(URL(string: "https://previous.example"))
+        lookup.latestQueriedUrl = previousURL
+        model.sections = [HostViewSection(model: model, sectionModel: lookup)]
+        XCTAssertEqual(store.creditBalance, 100)
+        // Simulate another device spending after the query bar showed sufficient funds.
+        _ = try await ledger.apply(.reserve(id: "other-device", amount: 60, date: .now))
+        _ = try await ledger.apply(.commit(id: "other-device"))
+        var result: HostViewModel.QueryOutcome?
+
+        await model.query(url: URL(string: "https://next.example")) { result = $0 }
+
+        guard case let .blocked(error)? = result else {
+            return XCTFail("Preflight rejection must not report a completed lookup for history")
+        }
+        XCTAssertEqual(error as? CreditError, .insufficientBalance(required: 60, available: 40))
+        XCTAssertEqual(result?.errors.count, 1)
+        XCTAssertEqual(lookup.queryCount, 0)
+        XCTAssertEqual(lookup.latestQueriedUrl, previousURL)
+        XCTAssertEqual(lookup.latestData, previousData)
+        XCTAssertFalse(model.isQuerying)
+    }
+
+    @MainActor
+    func testUnavailableCreditPreflightReportsBlockedWithoutReplacingResults() async throws {
+        let store = StoreKitModel(wallet: CreditWallet(storage: UnavailableCreditStorage()), defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        previousStore = StoreKitModel.shared
+        StoreKitModel.shared = store
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HostViewModel(defaults: defaults)
+        let lookup = HostToolLookupSpy()
+        lookup.cost = 60
+        let previousData = try lookup.configure(addresses: ["192.0.2.1"])
+        model.sections = [HostViewSection(model: model, sectionModel: lookup)]
+        var result: HostViewModel.QueryOutcome?
+
+        await model.query(url: URL(string: "https://next.example")) { result = $0 }
+
+        guard case let .blocked(error)? = result else {
+            return XCTFail("An unavailable wallet must prevent lookup execution and history saving")
+        }
+        XCTAssertEqual(error as? CreditError, .unavailable)
+        XCTAssertEqual(lookup.queryCount, 0)
+        XCTAssertEqual(lookup.latestData, previousData)
+        XCTAssertFalse(model.isQuerying)
     }
 
     @MainActor

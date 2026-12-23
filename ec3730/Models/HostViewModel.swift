@@ -4,6 +4,18 @@ import SwiftUI
 
 @MainActor
 class HostViewModel: ObservableObject {
+    enum QueryOutcome {
+        case blocked(Error)
+        case completed([Error])
+
+        var errors: [Error] {
+            switch self {
+            case let .blocked(error): return [error]
+            case let .completed(errors): return errors
+            }
+        }
+    }
+
     @Published var sections: [HostViewSection] {
         didSet {
             order = sections.map(\.sectionModel.service.name)
@@ -117,7 +129,7 @@ class HostViewModel: ObservableObject {
 
     var estimatedCreditCost: Int { sections.reduce(0) { $0 + $1.sectionModel.creditCost } }
 
-    func query(url: URL? = nil, completion block: (([Error]) -> Void)? = nil) async {
+    func query(url: URL? = nil, completion block: ((QueryOutcome) -> Void)? = nil) async {
         cancel()
         let requestID = UUID()
         latestRequestID = requestID
@@ -135,7 +147,7 @@ class HostViewModel: ObservableObject {
             latestRequestID = nil
             let error: Error = store.creditBalance == nil ? CreditError.unavailable
                 : CreditError.insufficientBalance(required: cost, available: store.creditBalance ?? 0)
-            block?([error])
+            block?(.blocked(error))
             return
         }
 
@@ -163,7 +175,7 @@ class HostViewModel: ObservableObject {
         latestRequestID = nil
         queryTasks.removeAll()
         isQuerying = false
-        block?(errors)
+        block?(.completed(errors))
     }
 
     func cancel() {
