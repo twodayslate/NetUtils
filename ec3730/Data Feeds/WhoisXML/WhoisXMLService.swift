@@ -40,173 +40,48 @@ class WhoisXMLService: Service {
     }
 
     func endpoint(_ userData: [String: Any?]?) -> DataFeedEndpoint? {
-        guard let userData = userData, let userInput = userData["domain"] as? String, let domain = userInput.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed) else {
+        guard let userData = userData, let domain = userData["domain"] as? String else {
             return nil
         }
 
-        var api = "whoisXml"
-        switch self {
-        case WhoisXml.reputationService:
-            api = "whoisXmlReputation"
-        default:
-            api = "whoisXml"
-        }
-
-        var params = [
-            URLQueryItem(name: "domainName", value: domain),
-            URLQueryItem(name: "outputFormat", value: "JSON"),
-            URLQueryItem(name: "da", value: "2"),
-            URLQueryItem(name: "ip", value: "1"),
-            URLQueryItem(name: "api", value: api),
-            URLQueryItem(name: "service_name", value: name),
-            URLQueryItem(name: "service_id", value: id),
-            URLQueryItem(name: "identifierForVendor", value: UIDevice.current.identifierForVendor?.uuidString),
-            URLQueryItem(name: "bundleIdentifier", value: Bundle.main.bundleIdentifier),
-        ]
-
-        if let key = WhoisXml.current.userKey {
-            params.append(URLQueryItem(name: "apiKey", value: key))
-        }
-
-        var path: String!
-        switch self {
-        case WhoisXml.reputationService:
-            path = "/api/v1"
-        default:
-            path = "/whoisserver/WhoisService"
-        }
-
-        return WhoisXml.Endpoint(host: "api.netutils.workers.dev", path: path, queryItems: params)
+        let isReputation = self == WhoisXml.reputationService
+        return WhoisXml.Endpoint(
+            host: isReputation ? "domain-reputation.whoisxmlapi.com" : "www.whoisxmlapi.com",
+            path: isReputation ? "/api/v1" : "/whoisserver/WhoisService",
+            queryItems: [
+                URLQueryItem(name: "domainName", value: domain),
+                URLQueryItem(name: "outputFormat", value: "JSON"),
+                URLQueryItem(name: "da", value: "2"),
+                URLQueryItem(name: "ip", value: "1"),
+            ], serviceName: name, serviceId: id, token: WhoisXml.current.userKey, authenticationKey: "apiKey"
+        )
     }
 
     func query<T: Codable>(_ userData: [String: Any?]?, completion block: ((Error?, T?) -> Void)?) {
-        guard let endpoint = endpoint(userData), let endpointURL = endpoint.url else {
-            block?(DataFeedError.invalidUrl, nil)
-            return
-        }
-
-        let minimumBalance = userData?["minimumBalance"] as? Int ?? 50
-
-        usage += 1
-
-        if let cached: T = cache.value(for: endpointURL.absoluteString) {
-            block?(nil, cached)
-            return
-        }
-
-        balance(key: WhoisXml.current.userKey) { error, balance in
-            guard error == nil else {
+        Task {
+            do {
+                let result: T = try await query(userData)
+                block?(nil, result)
+            } catch {
                 block?(error, nil)
-                return
             }
-
-            guard let balance = balance else {
-                block?(DataFeedError.nil, nil) // TODO: set error
-                return
-            }
-
-            guard balance > minimumBalance else {
-                block?(DataFeedError.lowBalance(balance: balance), nil) // TODO: set error
-                return
-            }
-
-            WhoisXml.session.dataTask(with: endpointURL) { data, _, error in
-                guard error == nil else {
-                    block?(error, nil)
-                    return
-                }
-                guard let data = data else {
-                    block?(DataFeedError.empty, nil)
-                    return
-                }
-
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .custom {
-                    decoder in
-                    let container = try decoder.singleValueContainer()
-                    let dateString = try container.decode(String.self)
-
-                    let formatter = DateFormatter()
-                    let formats = [
-                        "yyyy-MM-dd HH:mm:ss",
-                        "yyyy-MM-dd",
-                        "yyyy-MM-dd HH:mm:ss.SSS ZZZ",
-                        "yyyy-MM-dd HH:mm:ss ZZZ", // 1997-09-15 07:00:00 UTC,
-                        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", // 2016-11-05T04:45:03.00Z
-                    ]
-
-                    for format in formats {
-                        formatter.dateFormat = format
-                        if let date = formatter.date(from: dateString) {
-                            return date
-                        }
-                    }
-
-                    let iso = ISO8601DateFormatter()
-                    iso.timeZone = TimeZone(abbreviation: "UTC")
-                    if let date = iso.date(from: dateString) {
-                        return date
-                    }
-
-                    if let date = ISO8601DateFormatter().date(from: dateString) {
-                        return date
-                    }
-
-                    throw DecodingError.dataCorruptedError(in: container,
-                                                           debugDescription: "Cannot decode date string \(dateString)")
-                }
-
-                do {
-                    let coordinator = try decoder.decode(T.self, from: data)
-                    self.cache.add(coordinator, for: endpointURL.absoluteString)
-                    block?(nil, coordinator)
-                } catch let decodeError {
-                    print(decodeError, T.self, self.name)
-                    print(String(data: data, encoding: .utf8) ?? "")
-                    block?(decodeError, nil)
-                }
-            }.resume()
         }
     }
 
     func balance(key: String?, completion block: ((Error?, Int?) -> Void)? = nil) {
-        guard let balanceURL = WhoisXml.Endpoint.balanceUrl(for: id, with: key) else {
-            block?(DataFeedError.invalidUrl, nil) // TODO: set error
-            return
+        Task {
+            do { try await block?(nil, balance(for: key)) } catch { block?(error, nil) }
         }
-
-        WhoisXml.session.dataTask(with: balanceURL) { data, _, error in
-            guard error == nil else {
-                block?(error, nil)
-                return
-            }
-            guard let data = data else {
-                block?(DataFeedError.empty, nil)
-                return
-            }
-
-            guard let json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any] else {
-                block?(DataFeedError.parse, nil) // TODO: set error
-                return
-            }
-
-            guard let jsonDataArray = json["data"] as? [Any?], jsonDataArray.count == 1, let first = jsonDataArray[0] as? [String: Any?], let balance = first["credits"] as? Int else {
-                block?(DataFeedError.parse, nil) // TODO: set error
-                return
-            }
-
-            block?(nil, balance)
-        }.resume()
     }
 
     func query<T: Decodable & Encodable>(_ userData: [String: Any?]?) async throws -> T {
-        guard let endpoint = endpoint(userData), let endpointURL = endpoint.url else {
+        guard let endpoint = endpoint(userData), endpoint.request != nil else {
             throw DataFeedError.invalidUrl
         }
 
         let minimumBalance = userData?["minimumBalance"] as? Int ?? 50
 
-        if let cached: T = cache.value(for: endpointURL.absoluteString) {
+        if let cached: T = cache.value(for: endpoint.cacheKey) {
             usage += 1
             return cached
         }
@@ -219,7 +94,7 @@ class WhoisXMLService: Service {
 
         usage += 1
 
-        let (data, _) = try await WhoisXml.session.data(from: endpointURL)
+        let data = try await endpoint.data(using: WhoisXml.session)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom {
             decoder in
@@ -257,16 +132,13 @@ class WhoisXMLService: Service {
         }
 
         let coordinator = try decoder.decode(T.self, from: data)
-        cache.add(coordinator, for: endpointURL.absoluteString)
+        cache.add(coordinator, for: endpoint.cacheKey)
         return coordinator
     }
 
     func balance(for key: String?) async throws -> Int {
-        guard let balanceURL = WhoisXml.Endpoint.balanceUrl(for: id, with: key) else {
-            throw DataFeedError.invalidUrl
-        }
-
-        let (data, _) = try await WhoisXml.session.data(from: balanceURL)
+        let endpoint = WhoisXml.Endpoint.balanceEndpoint(for: id, with: key)
+        let data = try await endpoint.data(using: WhoisXml.session)
 
         guard let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
               let jsonDataArray = json["data"] as? [Any?],

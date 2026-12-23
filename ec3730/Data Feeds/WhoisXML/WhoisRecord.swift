@@ -1013,7 +1013,7 @@ extension RegistryDataBillingContact {
 struct RegistryDataNameServers: Codable {
     let hostNames: [String]
     let ips: [JSONAny]?
-    let rawText: String
+    let rawText: String?
 }
 
 // MARK: RegistryDataNameServers convenience initializers and mutators
@@ -1037,7 +1037,7 @@ extension RegistryDataNameServers {
     func with(
         hostNames: [String]? = nil,
         ips: [JSONAny]?? = nil,
-        rawText: String? = nil
+        rawText: String?? = nil
     ) -> RegistryDataNameServers {
         RegistryDataNameServers(
             hostNames: hostNames ?? self.hostNames,

@@ -1,0 +1,57 @@
+{
+  "appId": "netutils",
+  "appAttestRegistration": {
+    "appleAppIds": [
+      "C6L3992RFB.com.twodayslate.ec3730"
+    ],
+    "audiences": [
+      "gateway"
+    ]
+  },
+  "gatewayServices": {
+    "whoisxml": {
+      "host": "www.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-balance": {
+      "host": "user.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-reputation": {
+      "host": "domain-reputation.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-contacts": {
+      "host": "website-contacts.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-geolocation": {
+      "host": "ip-geolocation.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-categorization": {
+      "host": "website-categorization.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "google-web-risk": {
+      "host": "webrisk.googleapis.com",
+      "authMode": "enforce"
+    }
+  },
+  "developmentApp": {
+    "appId": "netutils-development",
+    "appAttestRegistration": {
+      "appleAppIds": [
+        "C6L3992RFB.com.twodayslate.ec3730"
+      ],
+      "audiences": [
+        "gateway"
+      ],
+      "authenticatorExtensions": {
+        "allowedValidationCategories": [
+          3
+        ]
+      }
+    }
+  }
+}

@@ -72,30 +72,16 @@ extension GoogleWebRisk {
     /// A URL endpoint
     /// - SeeAlso:
     /// [Constructing URLs in Swift](https://www.swiftbysundell.com/posts/constructing-urls-in-swift)
-    class Endpoint: DataFeedEndpoint {
+    class Endpoint: GatewayDataFeedEndpoint {
         /// https://webrisk.googleapis.com/v1beta1/uris:search?key=YOUR_API_KEY&threatTypes=MALWARE&uri=http%3A%2F%2Ftestsafebrowsing.appspot.com%2Fs%2Fmalware.html
         static func lookup(uri: String, threats: [ThreatTypes] = [.malware, .unwanted, .socialEngineering], with _: String? = nil) -> Endpoint? {
-            guard let fixedURI = uri.addingPercentEncoding(withAllowedCharacters: []) else {
-                return nil
-            }
-
-            var threatItems = [
-                URLQueryItem(name: "uri", value: fixedURI),
-                URLQueryItem(name: "api", value: "webRisk"),
-                URLQueryItem(name: "identifierForVendor", value: UIDevice.current.identifierForVendor?.uuidString),
-                URLQueryItem(name: "bundleIdentifier", value: Bundle.main.bundleIdentifier),
-            ]
-
-            if let key = GoogleWebRisk.current.userKey {
-                threatItems.append(URLQueryItem(name: "key", value: key))
-            }
-
+            var threatItems = [URLQueryItem(name: "uri", value: uri)]
             for threat in threats {
                 threatItems.append(URLQueryItem(name: "threatTypes", value: threat.rawValue))
             }
-
-            return Endpoint(host: "api.netutils.workers.dev",
-                            path: "/v1beta1/uris:search", queryItems: threatItems)
+            return Endpoint(host: "webrisk.googleapis.com", path: "/v1/uris:search", queryItems: threatItems,
+                            serviceName: "Google Web Risk Lookup API", serviceId: "webRisk",
+                            token: GoogleWebRisk.current.userKey, authenticationKey: "key")
         }
     }
 }
@@ -123,98 +109,28 @@ extension GoogleWebRisk: DataFeedService {
         }
 
         func query<T: Codable>(_ userData: [String: Any?]?, completion block: ((Error?, T?) -> Void)?) {
-            guard let endpoint = endpoint(userData), let endpointURL = endpoint.url else {
-                block?(DataFeedError.invalidUrl, nil)
-                return
-            }
-
-            usage += 1
-
-            if let cached: T = cache.value(for: endpointURL.absoluteString) {
-                block?(nil, cached)
-                return
-            }
-
-            GoogleWebRisk.session.dataTask(with: endpointURL) { data, _, error in
-                guard error == nil else {
-                    block?(error, nil)
-                    return
-                }
-                guard let data = data else {
-                    block?(DataFeedError.empty, nil)
-                    return
-                }
-
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .custom {
-                    decoder in
-                    let container = try decoder.singleValueContainer()
-                    let dateString = try container.decode(String.self)
-
-                    let formatter = DateFormatter()
-                    let formats = [
-                        "yyyy-MM-dd HH:mm:ss",
-                        "yyyy-MM-dd",
-                        "yyyy-MM-dd HH:mm:ss.SSS ZZZ",
-                        "yyyy-MM-dd HH:mm:ss ZZZ", // 1997-09-15 07:00:00 UTC
-                        "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXXXX", // 2019-10-17T06:38:04.993563079Z
-                    ]
-
-                    // 2019-10-17T06:38:04.993563079Z
-
-                    for format in formats {
-                        formatter.dateFormat = format
-                        if let date = formatter.date(from: dateString) {
-                            return date
-                        }
-                    }
-
-                    let iso = ISO8601DateFormatter()
-                    iso.timeZone = TimeZone(abbreviation: "UTC")
-                    if let date = iso.date(from: dateString) {
-                        return date
-                    }
-
-                    let isoProto = ISO8601DateFormatter()
-                    isoProto.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-                    isoProto.timeZone = TimeZone(secondsFromGMT: 0)!
-                    if let date = isoProto.date(from: dateString) {
-                        return date
-                    }
-
-                    if let date = ISO8601DateFormatter().date(from: dateString) {
-                        return date
-                    }
-
-                    throw DecodingError.dataCorruptedError(in: container,
-                                                           debugDescription: "Cannot decode date string \(dateString)")
-                }
-
+            Task {
                 do {
-                    let coordinator = try decoder.decode(T.self, from: data)
-                    self.cache.add(coordinator, for: endpointURL.absoluteString)
-
-                    block?(nil, coordinator)
-                } catch let decodeError {
-                    print(decodeError, T.self, self.name)
-                    print(String(data: data, encoding: .utf8) ?? "")
-                    block?(decodeError, nil)
+                    let result: T = try await query(userData)
+                    block?(nil, result)
+                } catch {
+                    block?(error, nil)
                 }
-            }.resume()
+            }
         }
 
         func query<T: Decodable & Encodable>(_ userData: [String: Any?]?) async throws -> T {
-            guard let endpoint = endpoint(userData), let endpointURL = endpoint.url else {
+            guard let endpoint = endpoint(userData), endpoint.request != nil else {
                 throw DataFeedError.invalidUrl
             }
 
             usage += 1
 
-            if let cached: T = cache.value(for: endpointURL.absoluteString) {
+            if let cached: T = cache.value(for: endpoint.cacheKey) {
                 return cached
             }
 
-            let (data, _) = try await GoogleWebRisk.session.data(from: endpointURL)
+            let data = try await endpoint.data(using: GoogleWebRisk.session)
 
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .custom {
@@ -262,7 +178,7 @@ extension GoogleWebRisk: DataFeedService {
             }
 
             let coordinator = try decoder.decode(T.self, from: data)
-            cache.add(coordinator, for: endpointURL.absoluteString)
+            cache.add(coordinator, for: endpoint.cacheKey)
 
             return coordinator
         }

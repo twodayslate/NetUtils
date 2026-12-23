@@ -11,6 +11,15 @@
         }
       },
       {
+        "package": "AppServices",
+        "repositoryURL": "https://github.com/twodayslate/app-services-swift",
+        "state": {
+          "branch": "main",
+          "revision": "d7c1790d7983fa66f87bd8419b3e1f8cf5ac0aac",
+          "version": null
+        }
+      },
+      {
         "package": "Cache",
         "repositoryURL": "https://github.com/hyperoslo/Cache",
         "state": {
@@ -44,15 +53,6 @@
           "branch": null,
           "revision": "ff809780f4a34fd609ccd34b7611157c9e043763",
           "version": "1.0.3"
-        }
-      },
-      {
-        "package": "SwiftGateway",
-        "repositoryURL": "https://github.com/twodayslate/gateway-swift",
-        "state": {
-          "branch": "main",
-          "revision": "a3524d8c3c489f2992bd395920fa4ab79f9d372f",
-          "version": null
         }
       },
       {

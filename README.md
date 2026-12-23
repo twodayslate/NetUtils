@@ -38,9 +38,13 @@ Use Xcode 27 or later to open `ec3730.xcworkspace`. The project uses the [JSON p
 
 NetUtils requires iOS 26 or later and uses StoreKit 2. StoreKit verifies purchases on the device. Building the app requires no App Store shared secret.
 
-WhoisXML supports monthly and yearly subscriptions and a one-time purchase. Google Web Risk has a separate one-time purchase. Users can also enter their own service API keys under **Settings → Data Feeds**. The default service keys are stored on [Cloudflare Workers](https://www.cloudflare.com/products/cloudflare-workers/).
+WhoisXML supports monthly and yearly subscriptions and a one-time purchase. Google Web Risk has a separate one-time purchase. Users can also enter their own service API keys under **Settings → Data Feeds**. The default service keys are stored as secrets on the [shared Cloudflare gateway](https://gateway-service.app). WhoisXML lookups, product balances, and Google Web Risk use [AppServices](https://github.com/twodayslate/app-services-swift) to route requests through that gateway. User-provided keys override the hosted key through a request header.
 
 Open `ec3730.xcworkspace` and run the `ec3730` scheme to test purchases locally with `ec3730/Store.storekit`. The `ec3730Tests` target uses the same catalog for its StoreKit tests.
+
+See [Gateway integration](docs/Gateway.md) for upstream secrets and live verification tests.
+
+WhoisXML and Google Web Risk require App Attest for NetUtils. Device and release builds fail if app verification is unavailable. Debug physical-device builds use the separate `netutils-development` App Attest identity. Debug simulator runs use `netutils` and can use an app-scoped credential injected through `NETUTILS_GATEWAY_DEVELOPER_KEY`; keep its value outside the repository.
 
 ### Releasing
 
