@@ -5,8 +5,8 @@ container for team `C6L3992RFB`. Core Data entities come from every current app
 model registered in Xcode: `DataModel` (host history and pings) and
 `NetUtilsCoreData` (service usage). Direct CloudKit credit records are included
 from `Configuration/CloudKitCredits.json` and verified by the storage tests.
-Pull requests run the offline generator and deployment-guard tests without
-CloudKit credentials. Publishing and live schema changes run only on `master`.
+The workflow runs on pushes to `master` and manual dispatches, not pull requests.
+Publishing and live schema changes run only on `master`.
 
 ## Generation
 
@@ -123,7 +123,7 @@ Renew the GitHub secret when CloudKit rejects the session. The separate manageme
 token also expires and needs renewal. An App Store Connect API key cannot replace
 either CloudKit credential.
 
-The `testflight` GitHub environment permits only `master`; PR jobs do not receive
-these credentials. See [publishing setup](TestFlight.md) for the remaining signing
+The `testflight` GitHub environment permits only `master`. See
+[publishing setup](TestFlight.md) for the remaining signing
 requirements and [asc's deployment implementation](https://github.com/rorkai/App-Store-Connect-CLI/blob/7.22.0/internal/cli/cloudkit/console_schema.go)
 for the CLI's additional checks.
