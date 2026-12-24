@@ -12,6 +12,8 @@ The fixed migration cutover is December 23, 2026, 00:00 UTC. Completed subscript
 
 Purchased and granted credits do not expire after cancellation or subscription expiration. Billing failures do not create a new verified renewal and therefore do not create extra credits. A refund or revocation reverses its grants; if already spent, the wallet can be negative and future purchases repay that amount. Annual refunds also record revocation for future installments. Stale transaction delivery cannot undo a recorded refund.
 
+When a subscription duration change is deferred, StoreKit returns the current plan's transaction. The app accepts a verified transaction from the requested subscription group and reconciles only its existing paid period. The selected plan's allowance starts when its renewal transaction arrives.
+
 The app includes finished consumables in StoreKit history using `SKIncludeConsumableInAppPurchaseHistory`. A transaction is finished only after its grant is durably stored. Pending purchases receive no credits. Unverified transactions receive no credits. Failed saves leave transactions unfinished for later reconciliation.
 
 Restore checks verified purchase history independently of the remaining balance. Fully spent credit packs are still recognized as previous purchases without replenishing their spent credits.
@@ -25,6 +27,8 @@ Credit purchases and hosted spending require iCloud and an internet connection. 
 CloudKit private database custom zones are separated by StoreKit environment. `CloudKitCreditLedgerStorage` atomically saves the wallet balance and each ledger receipt with `ifServerRecordUnchanged`. Concurrent clients re-read after conflicts, so a second reservation cannot consume funds already reserved on another device. Monotonic revisions prevent a delayed response from replacing a newer displayed balance. No iCloud Key-Value Storage balance is used: its conflict model cannot enforce this invariant.
 
 A shared, randomly generated wallet UUID is passed as StoreKit `appAccountToken` on new purchases. Restoring a token-bound purchase into a different iCloud wallet does not regrant it. An iCloud account change clears the visible balance and in-flight generation, creates a fresh storage binding, and reconciles the selected account. Legacy purchases without account tokens can only be deduplicated within their iCloud wallet; monitor migration abuse through the existing gateway controls. Reinstalling preserves the private CloudKit receipts and debits; restore does not replenish previously spent credits.
+
+Restore and background reconciliation skip receipts bound to another wallet without reporting an account-change error. They leave foreign unfinished purchases available for their original wallet to fulfill. Interactive purchases still require a transaction bound to the current wallet; ledger and account-access failures continue to surface as errors.
 
 CloudKit accounting coordinates the app's clients. Existing gateway App Attest and usage monitoring remain in place; the gateway does not independently validate this credit balance. No authentication policy or provider key handling is weakened.
 

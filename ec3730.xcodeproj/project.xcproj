@@ -467,6 +467,7 @@
         { "path": "LANDiscoveryTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "ScannerTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "ec3730Tests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
+        { "path": "StoreKitCreditRegressionTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CreditLedgerTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CloudKitCreditLedgerTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CreditGrantPlannerTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },

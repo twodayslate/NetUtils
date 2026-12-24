@@ -51,7 +51,10 @@ final class StoreKitModel: ObservableObject {
     @Published private(set) var convertedLegacyProducts: Set<String>
 
     let wallet: CreditWallet
-    var creditBalance: Int? { wallet.balance }
+    var creditBalance: Int? {
+        wallet.balance
+    }
+
     private let defaults: UserDefaults
     private var walletChanges: AnyCancellable?
     private var appliedGrants = Set<String>()
@@ -173,12 +176,10 @@ final class StoreKitModel: ObservableObject {
         switch purchaseResult {
         case let .success(result):
             let transaction = try result.payloadValue
-            guard transaction.productID == product.id else {
+            guard matchesPurchase(transaction, product: product) else {
                 throw DataFeedError.invalidProduct(id: transaction.productID)
             }
-            guard try await wallet.accepts(transaction) else { throw CreditError.accountChanged }
-            try await grant(transaction)
-            await transaction.finish()
+            guard try await reconcile(transaction) else { throw CreditError.accountChanged }
             await refreshEntitlements()
             return .purchased
         case .userCancelled:
@@ -188,6 +189,16 @@ final class StoreKitModel: ObservableObject {
         @unknown default:
             throw StoreKitError.unknown
         }
+    }
+
+    private func matchesPurchase(_ transaction: Transaction, product: Product) -> Bool {
+        if transaction.productID == product.id { return true }
+        // Deferred plan changes return the current plan's transaction. Grant
+        // only that verified paid period; the new plan grants on renewal.
+        guard let subscription = product.subscription else { return false }
+        return transaction.productType == .autoRenewable &&
+            transaction.subscriptionGroupID == subscription.subscriptionGroupID &&
+            CreditCatalog.subscription(for: transaction.productID) != nil
     }
 
     func restore() async throws {
@@ -204,12 +215,20 @@ final class StoreKitModel: ObservableObject {
 
     private func process(_ transaction: Transaction) async {
         do {
-            try await grant(transaction)
-            await transaction.finish()
+            _ = try await reconcile(transaction)
         } catch {
             creditError = error.localizedDescription
         }
         await refreshEntitlements()
+    }
+
+    private func reconcile(_ transaction: Transaction) async throws -> Bool {
+        // StoreKit history spans iCloud wallets. Leave foreign receipts untouched,
+        // including unfinished purchases their original wallet still needs to grant.
+        guard try await wallet.accepts(transaction) else { return false }
+        try await grant(transaction)
+        await transaction.finish()
+        return true
     }
 
     private func grant(_ transaction: Transaction) async throws {
@@ -280,8 +299,7 @@ final class StoreKitModel: ObservableObject {
         // up. Reconcile their union, with history's refund state taking precedence.
         for transaction in transactions.values {
             do {
-                try await grant(transaction)
-                await transaction.finish()
+                guard try await reconcile(transaction) else { continue }
             } catch {
                 creditError = error.localizedDescription
             }
