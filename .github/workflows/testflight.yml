@@ -94,6 +94,8 @@ jobs:
             -only-testing:ec3730Tests/CloudKitCreditLedgerTests \
             -only-testing:ec3730Tests/CreditLedgerTests \
             -only-testing:ec3730Tests/StoreKitCreditRegressionTests \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
+            -maximum-test-execution-time-allowance 120 \
             -parallel-testing-enabled NO -skipMacroValidation CODE_SIGN_IDENTITY=- \
             | tee .build/credit-tests.log
 
