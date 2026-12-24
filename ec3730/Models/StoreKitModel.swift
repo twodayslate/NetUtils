@@ -35,6 +35,8 @@ enum PurchaseGroup: CaseIterable {
 final class StoreKitModel: ObservableObject {
     static var shared = StoreKitModel()
 
+    typealias Purchase = @MainActor (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult
+
     enum PurchaseOutcome {
         case purchased
         case pending
@@ -56,13 +58,16 @@ final class StoreKitModel: ObservableObject {
     }
 
     private let defaults: UserDefaults
+    private let purchaseProduct: Purchase
     private var walletChanges: AnyCancellable?
     private var appliedGrants = Set<String>()
     private var accountObserver: NSObjectProtocol?
 
-    init(wallet: CreditWallet? = nil, defaults: UserDefaults = .standard) {
+    init(wallet: CreditWallet? = nil, defaults: UserDefaults = .standard,
+         purchaseProduct: Purchase? = nil) {
         self.wallet = wallet ?? CreditWallet()
         self.defaults = defaults
+        self.purchaseProduct = purchaseProduct ?? Self.purchaseFromAppStore
         convertedLegacyProducts = Set(defaults.stringArray(forKey: "credits.convertedLegacyProducts") ?? [])
         walletChanges = self.wallet.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in
             self?.objectWillChange.send()
@@ -164,11 +169,7 @@ final class StoreKitModel: ObservableObject {
         let purchaseResult: Product.PurchaseResult
         do {
             let options = try await wallet.purchaseOptions()
-            if let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene {
-                purchaseResult = try await product.purchase(confirmIn: scene, options: options)
-            } else {
-                purchaseResult = try await product.purchase(options: options)
-            }
+            purchaseResult = try await purchaseProduct(product, options)
         } catch StoreKitError.userCancelled {
             return .cancelled
         }
@@ -189,6 +190,13 @@ final class StoreKitModel: ObservableObject {
         @unknown default:
             throw StoreKitError.unknown
         }
+    }
+
+    private static func purchaseFromAppStore(_ product: Product, options: Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult {
+        if let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene {
+            return try await product.purchase(confirmIn: scene, options: options)
+        }
+        return try await product.purchase(options: options)
     }
 
     private func matchesPurchase(_ transaction: Transaction, product: Product) -> Bool {

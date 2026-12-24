@@ -23,9 +23,20 @@ final class StoreKitCreditRegressionTests: XCTestCase {
     }
 
     @MainActor
-    private func makeStore() -> StoreKitModel {
-        StoreKitModel(wallet: CreditWallet(storage: MemoryCreditLedgerStorage()),
-                      defaults: UserDefaults(suiteName: UUID().uuidString)!)
+    private func makeStore(storage: (any CreditLedgerStorage)? = nil, defaults: UserDefaults? = nil) throws -> StoreKitModel {
+        let session = try XCTUnwrap(session)
+        let defaults = try XCTUnwrap(defaults ?? UserDefaults(suiteName: UUID().uuidString))
+        // Create Xcode transactions through StoreKitTest while retaining the
+        // model's purchase processing and account-token options.
+        return StoreKitModel(wallet: CreditWallet(storage: storage ?? MemoryCreditLedgerStorage()), defaults: defaults,
+                             purchaseProduct: { product, options in
+                                 let transaction = try await session.buyProduct(identifier: product.id, options: options)
+                                 XCTAssertEqual(transaction.environment, .xcode)
+                                 // Publish the test transaction to StoreKit 2's history
+                                 // before the model reads entitlements after purchase.
+                                 try await AppStore.sync()
+                                 return .success(.verified(transaction))
+                             })
     }
 
     @MainActor
@@ -34,7 +45,7 @@ final class StoreKitCreditRegressionTests: XCTestCase {
         let failure = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [id: CKError(.invalidArguments)]])
         let storage = UnavailableCreditStorage(error: failure)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
-        let store = StoreKitModel(wallet: CreditWallet(storage: storage), defaults: defaults)
+        let store = try makeStore(storage: storage, defaults: defaults)
         let previous = StoreKitModel.shared
         StoreKitModel.shared = store
         defer { StoreKitModel.shared = previous }
@@ -63,7 +74,7 @@ final class StoreKitCreditRegressionTests: XCTestCase {
             XCTAssertEqual(store.convertedLegacyProducts, ["googlewebrisk.onetime"])
             XCTAssertFalse(store.hasLegacyAccessAwaitingConversion(.webRisk))
         }
-        let relaunched = StoreKitModel(wallet: CreditWallet(storage: storage), defaults: defaults)
+        let relaunched = try makeStore(storage: storage, defaults: defaults)
         try await relaunched.restore()
         XCTAssertEqual(relaunched.creditBalance, 10000)
     }
@@ -71,8 +82,7 @@ final class StoreKitCreditRegressionTests: XCTestCase {
     @MainActor
     func testRestoreReportsWalletFailureEvenWithoutStoreKitHistory() async throws {
         let failure = CKError(.networkFailure)
-        let store = try StoreKitModel(wallet: CreditWallet(storage: UnavailableCreditStorage(error: failure)),
-                                      defaults: XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+        let store = try makeStore(storage: UnavailableCreditStorage(error: failure))
         do {
             try await store.restore()
             XCTFail("An unavailable wallet must not be reported as a successful empty restore")
@@ -89,8 +99,7 @@ final class StoreKitCreditRegressionTests: XCTestCase {
         for current in CreditCatalog.subscriptions {
             for next in CreditCatalog.subscriptions where next.id != current.id {
                 session.clearTransactions()
-                let store = try StoreKitModel(wallet: CreditWallet(storage: MemoryCreditLedgerStorage()),
-                                              defaults: XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+                let store = try makeStore()
                 await store.loadProducts()
                 _ = try await store.purchase(XCTUnwrap(store.products[current.id]))
                 XCTAssertEqual(store.creditBalance, current.creditsPerGrant)
@@ -118,11 +127,10 @@ final class StoreKitCreditRegressionTests: XCTestCase {
 
     @MainActor
     func testRestoreIgnoresReceiptsBoundToAnotherWallet() async throws {
-        let first = makeStore()
+        let first = try makeStore()
         await first.loadProducts()
         _ = try await first.purchase(XCTUnwrap(first.products["credits.tier1"]))
-        let second = try StoreKitModel(wallet: CreditWallet(storage: MemoryCreditLedgerStorage()),
-                                       defaults: XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+        let second = try makeStore()
         await second.loadProducts()
         _ = try await second.purchase(XCTUnwrap(second.products["credits.tier2"]))
 
@@ -139,11 +147,10 @@ final class StoreKitCreditRegressionTests: XCTestCase {
 
     @MainActor
     func testRestoreWithOnlyForeignReceiptsDoesNotGrantOrReportAccountChange() async throws {
-        let first = makeStore()
+        let first = try makeStore()
         await first.loadProducts()
         _ = try await first.purchase(XCTUnwrap(first.products["credits.tier1"]))
-        let other = try StoreKitModel(wallet: CreditWallet(storage: MemoryCreditLedgerStorage()),
-                                      defaults: XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+        let other = try makeStore()
 
         try await other.restore()
 
@@ -156,8 +163,7 @@ final class StoreKitCreditRegressionTests: XCTestCase {
     @MainActor
     func testForeignUnfinishedPurchaseRemainsRecoverableByOriginalWallet() async throws {
         let storage = FailingGrantCreditStorage()
-        let original = try StoreKitModel(wallet: CreditWallet(storage: storage),
-                                         defaults: XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+        let original = try makeStore(storage: storage)
         await original.loadProducts()
         do {
             _ = try await original.purchase(XCTUnwrap(original.products["credits.tier1"]))
@@ -165,8 +171,7 @@ final class StoreKitCreditRegressionTests: XCTestCase {
         } catch { XCTAssertEqual(error as? CreditError, .unavailable) }
         let pending = await Transaction.unfinished.first { _ in true }
         let transaction = try XCTUnwrap(pending).payloadValue
-        let other = try StoreKitModel(wallet: CreditWallet(storage: MemoryCreditLedgerStorage()),
-                                      defaults: XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+        let other = try makeStore()
 
         try await other.restore()
         XCTAssertEqual(other.creditBalance, 0)
