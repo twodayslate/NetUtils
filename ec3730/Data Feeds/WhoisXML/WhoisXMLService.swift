@@ -93,7 +93,7 @@ class WhoisXMLService: Service {
             return normalized
         }
         let result = try Self.decoder().decode(T.self, from: data)
-        usage += 1
+        recordUsage()
         return result
     }
 
@@ -138,7 +138,7 @@ class WhoisXMLService: Service {
                 throw DataFeedError.custom(description: message, reason: nil, suggestion: nil, help: nil)
             }
             throw DataFeedError.custom(description: "The data service returned HTTP \(http.statusCode).",
-                                       reason: nil, suggestion: "Try again later or check your API key in Data Feeds.", help: nil)
+                                       reason: nil, suggestion: "Try again later or check your API key in Usage.", help: nil)
         }
         guard !data.isEmpty else { throw DataFeedError.empty }
     }

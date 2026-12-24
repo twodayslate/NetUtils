@@ -124,8 +124,6 @@ extension GoogleWebRisk: DataFeedService {
                 throw DataFeedError.invalidUrl
             }
 
-            usage += 1
-
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .custom {
                 decoder in
@@ -178,7 +176,9 @@ extension GoogleWebRisk: DataFeedService {
                 _ = try decoder.decode(T.self, from: data)
                 return data
             }
-            return try decoder.decode(T.self, from: data)
+            let result = try decoder.decode(T.self, from: data)
+            recordUsage()
+            return result
         }
     }
 }

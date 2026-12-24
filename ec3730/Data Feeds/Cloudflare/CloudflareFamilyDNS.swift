@@ -47,7 +47,9 @@ final class CloudflareFamilyDNS: DataFeedSingleton, DataFeedService {
                 throw URLError(.badServerResponse)
             }
 
-            return try JSONDecoder().decode(T.self, from: data)
+            let result = try JSONDecoder().decode(T.self, from: data)
+            recordUsage()
+            return result
         }
     }
 }

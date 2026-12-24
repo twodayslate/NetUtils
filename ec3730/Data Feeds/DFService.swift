@@ -35,18 +35,7 @@ extension Service {
             return 0
         }
 
-        set {
-            if let context = AppDelegate.persistantStore?.viewContext {
-                context.performAndWait {
-                    if let object = NSEntityDescription.insertNewObject(forEntityName: "ServiceUsage", into: context) as? ServiceUsage {
-                        object.date = Date()
-                        object.serviceName = name
-
-                        try? context.save()
-                    }
-                }
-            }
-        }
+        set { recordUsage() }
     }
 
     func clearUsage(completion block: (() -> Void)? = nil) {
@@ -65,7 +54,9 @@ extension Service {
                 for object in objects {
                     context.delete(object)
                 }
-                try? context.save()
+                if (try? context.save()) != nil {
+                    NotificationCenter.default.post(name: ToolUsageStore.didChange, object: nil)
+                }
 
                 block?()
             }

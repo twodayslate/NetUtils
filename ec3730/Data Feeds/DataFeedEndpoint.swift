@@ -47,7 +47,7 @@ open class DataFeedEndpoint {
         }
         guard (200 ..< 300).contains(response.statusCode) else {
             throw DataFeedError.custom(description: "The data service returned HTTP \(response.statusCode).",
-                                       reason: nil, suggestion: "Try again later or check your API key in Data Feeds.", help: nil)
+                                       reason: nil, suggestion: "Try again later or check your API key in Usage.", help: nil)
         }
         return data
     }

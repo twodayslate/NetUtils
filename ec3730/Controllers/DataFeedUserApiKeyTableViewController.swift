@@ -121,6 +121,7 @@ class DataFeedUserApiKeyTableViewController: UITableViewController {
     }
 
     @objc func save(_: Any?) {
+        view.endEditing(true)
         dismiss(animated: true)
     }
 

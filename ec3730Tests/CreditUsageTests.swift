@@ -1,3 +1,4 @@
+import CoreData
 import XCTest
 @testable import ec3730
 
@@ -73,8 +74,8 @@ final class CreditUsageTests: XCTestCase {
         let report = CreditUsageReport.make(entries: entries, period: .week, anchor: date(), calendar: calendar)
         let chart = CreditUsageChartData(report: report, now: date())
         XCTAssertEqual(chart.series.map(\.id), ["1", "26", "webRisk", CreditUsageSeries.otherID])
-        XCTAssertEqual(chart.segments.reduce(0) { $0 + $1.credits }, 150)
-        XCTAssertEqual(chart.segments.filter { $0.id.seriesID == CreditUsageSeries.otherID }.reduce(0) { $0 + $1.credits }, 30)
+        XCTAssertEqual(chart.segments.reduce(0) { $0 + $1.value }, 150)
+        XCTAssertEqual(chart.segments.filter { $0.id.seriesID == CreditUsageSeries.otherID }.reduce(0) { $0 + $1.value }, 30)
         XCTAssertEqual(chart.average, 50) // Monday and Tuesday are included with zero spending.
         XCTAssertEqual(Set(chart.segments.map(\.id)).count, chart.segments.count)
     }
@@ -92,7 +93,7 @@ final class CreditUsageTests: XCTestCase {
         XCTAssertEqual(model.focusedTools.map(\.id), ["1"])
         XCTAssertEqual(model.detailChart?.series, model.chart.series)
         XCTAssertEqual(model.detailChart?.buckets.count, 24)
-        XCTAssertEqual(model.detailChart?.segments.reduce(0) { $0 + $1.credits }, 60)
+        XCTAssertEqual(model.detailChart?.segments.reduce(0) { $0 + $1.value }, 60)
         await model.reload()
         XCTAssertEqual(model.selectedBucket?.credits, 60)
         model.select(at: nil)
@@ -136,6 +137,165 @@ final class CreditUsageTests: XCTestCase {
         let tool = CreditUsageModel(toolID: "1", period: .day, anchor: date(), calendar: calendar, selection: date()) { entries }
         await tool.reload()
         XCTAssertEqual(tool.focusedEntries.map(\.id), ["chosen-hour"])
+    }
+
+    func testToolUsesRemainIndependentFromChargesAndDeduplicateEvents() {
+        let first = ToolUsageEvent(id: "paid", toolID: "1", date: date())
+        let events = [first, first,
+                      ToolUsageEvent(id: "cached", toolID: "1", date: date()),
+                      ToolUsageEvent(id: "personal-key", toolID: "webRisk", date: date()),
+                      ToolUsageEvent(id: "free", toolID: "familyDNS", date: date()),
+                      ToolUsageEvent(id: "outside", toolID: "1", date: date(2026, 12, 24, 0))]
+        let report = CreditUsageReport.make(entries: [spent("charge", at: date())], period: .day, anchor: date(),
+                                            calendar: calendar, usageEvents: events)
+        XCTAssertEqual(report.uses, 4)
+        XCTAssertEqual(report.credits, 60)
+        XCTAssertEqual(report.lookups, 1)
+        XCTAssertEqual(report.tools.first { $0.id == "1" }?.uses, 2)
+        XCTAssertEqual(report.tools.first { $0.id == "familyDNS" }?.credits, 0)
+        let uses = CreditUsageChartData(report: report, metric: .uses, now: date())
+        let credits = CreditUsageChartData(report: report, metric: .credits, now: date())
+        XCTAssertEqual(uses.segments.reduce(0) { $0 + $1.value }, 4)
+        XCTAssertEqual(credits.segments.reduce(0) { $0 + $1.value }, 60)
+        XCTAssertEqual(credits.series.map(\.id), ["1"])
+    }
+
+    @MainActor
+    func testUsesAndCreditsKeepTheSameSelectionAndFilterIndependently() async {
+        let events = [ToolUsageEvent(id: "chosen", toolID: "familyDNS", date: date()),
+                      ToolUsageEvent(id: "other-day", toolID: "1", date: date(2026, 12, 22))]
+        let model = CreditUsageModel(period: .week, anchor: date(), calendar: calendar,
+                                     usageLoader: { events }) { [self.spent("charge", at: self.date())] }
+        await model.reload()
+        model.metric = .uses
+        model.select(at: date())
+        XCTAssertEqual(model.selectedBucket?.uses, 1)
+        XCTAssertEqual(model.focusedUsageEvents.map(\.id), ["chosen"])
+        XCTAssertEqual(model.focusedTools.map(\.id), ["familyDNS"])
+        XCTAssertEqual(model.detailChart?.segments.reduce(0) { $0 + $1.value }, 1)
+        model.metric = .credits
+        XCTAssertEqual(model.selectedBucket?.uses, 1)
+        XCTAssertEqual(model.focusedTools.map(\.id), ["1"])
+        XCTAssertEqual(model.detailChart?.segments.reduce(0) { $0 + $1.value }, 60)
+    }
+
+    @MainActor
+    func testToolHistoryWorksWhenCreditHistoryIsUnavailableAndViceVersa() async {
+        let model = CreditUsageModel(anchor: date(), calendar: calendar, usageLoader: {
+            [ToolUsageEvent(id: "free", toolID: "familyDNS", date: self.date())]
+        }) { throw CreditError.unavailable }
+        await model.reload()
+        model.metric = .uses
+        XCTAssertEqual(model.currentStatus, .loaded)
+        XCTAssertEqual(model.report.uses, 1)
+        XCTAssertNil(model.lastUpdated)
+        model.metric = .credits
+        XCTAssertEqual(model.currentStatus, .failed)
+        let inverse = CreditUsageModel(anchor: date(), calendar: calendar, usageLoader: { throw CreditError.unavailable }) {
+            [self.spent("charge", at: self.date())]
+        }
+        await inverse.reload()
+        XCTAssertEqual(inverse.status, .loaded)
+        XCTAssertEqual(inverse.report.credits, 60)
+        XCTAssertEqual(inverse.usageStatus, .failed)
+    }
+
+    @MainActor
+    func testNewerToolHistoryRefreshWinsAndAccountResetRejectsOldLoads() async {
+        var resume: CheckedContinuation<[ToolUsageEvent], Error>?
+        let started = expectation(description: "Reading tool history")
+        var calls = 0
+        let model = CreditUsageModel(anchor: date(), calendar: calendar, usageLoader: {
+            calls += 1
+            if calls == 1 {
+                return try await withCheckedThrowingContinuation { resume = $0; started.fulfill() }
+            }
+            return []
+        }) { [] }
+        let older = Task { await model.reloadUses() }
+        await fulfillment(of: [started], timeout: 5)
+        await model.reloadUses()
+        resume?.resume(returning: [ToolUsageEvent(id: "removed", toolID: "1", date: date())])
+        await older.value
+        XCTAssertEqual(model.report.uses, 0)
+        model.reset()
+        XCTAssertNil(model.usageLastUpdated)
+        XCTAssertEqual(model.usageStatus, .loading)
+    }
+
+    @MainActor
+    func testAccountResetRejectsAnInFlightToolHistoryRead() async {
+        var resume: CheckedContinuation<[ToolUsageEvent], Error>?
+        let started = expectation(description: "Reading previous account tool history")
+        let model = CreditUsageModel(anchor: date(), calendar: calendar, usageLoader: {
+            try await withCheckedThrowingContinuation { resume = $0; started.fulfill() }
+        }) { [] }
+        let pending = Task { await model.reloadUses() }
+        await fulfillment(of: [started], timeout: 5)
+        model.reset()
+        resume?.resume(returning: [ToolUsageEvent(id: "previous", toolID: "1", date: date())])
+        await pending.value
+        XCTAssertEqual(model.report.uses, 0)
+        XCTAssertNil(model.usageLastUpdated)
+        XCTAssertEqual(model.usageStatus, .loading)
+    }
+
+    @MainActor
+    func testExistingFeedRowsLoadWithoutMigrationAndCanClearOneTool() async throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "NetUtilsCoreData", withExtension: "momd"))
+        let dataModel = try XCTUnwrap(NSManagedObjectModel(contentsOf: url))
+        let coordinator = NSPersistentStoreCoordinator(managedObjectModel: dataModel)
+        try coordinator.addPersistentStore(ofType: NSInMemoryStoreType, configurationName: nil, at: nil)
+        let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
+        context.persistentStoreCoordinator = coordinator
+        ToolUsageStore.record(name: "WHOIS", date: date(), context: context)
+        ToolUsageStore.record(name: "WHOIS", date: date(), context: context)
+        ToolUsageStore.record(name: "Google Web Risk Lookup API", date: date(), context: context)
+        ToolUsageStore.record(name: "Retired tool", date: date(), context: context)
+        let events = try await ToolUsageStore.history(context: context)
+        XCTAssertEqual(events.count, 4)
+        XCTAssertEqual(Set(events.map(\.id)).count, 4)
+        XCTAssertEqual(events.filter { $0.toolID == "1" }.count, 2)
+        XCTAssertTrue(events.contains { $0.toolID == "webRisk" })
+        XCTAssertEqual(CreditToolUsage(id: "service:Retired tool").name, "Retired tool")
+        try await ToolUsageStore.clear(toolID: "1", context: context)
+        let remaining = try await ToolUsageStore.history(context: context)
+        XCTAssertEqual(Set(remaining.map(\.toolID)), ["webRisk", "service:Retired tool"])
+        try await ToolUsageStore.clear(context: context)
+        let empty = try await ToolUsageStore.history(context: context)
+        XCTAssertTrue(empty.isEmpty)
+    }
+
+    @MainActor
+    func testFreeURLLookupCountsCompletionsAndDoesNotCountFailuresOrReopeningResults() async throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "NetUtilsCoreData", withExtension: "momd"))
+        let dataModel = try XCTUnwrap(NSManagedObjectModel(contentsOf: url))
+        let container = NSPersistentCloudKitContainer(name: "NetUtilsCoreData", managedObjectModel: dataModel)
+        let description = NSPersistentStoreDescription()
+        description.type = NSInMemoryStoreType
+        description.cloudKitContainerOptions = nil
+        container.persistentStoreDescriptions = [description]
+        var storeError: Error?
+        container.loadPersistentStores { _, error in storeError = error }
+        XCTAssertNil(storeError)
+        let previous = AppDelegate.persistantStore
+        AppDelegate.persistantStore = container
+        defer { AppDelegate.persistantStore = previous }
+        let model = UrlParsedModel()
+        let target = try XCTUnwrap(URL(string: "https://example.com/path"))
+        let result = try await model.query(url: target)
+        _ = try model.configure(with: result) // Opening saved data is not another tool use.
+        do {
+            _ = try await model.query(url: nil)
+            XCTFail("Invalid input must fail")
+        } catch {}
+        URLParsedFeed.lookupService.query(["url": target]) { (error: Error?, value: URL?) in
+            XCTAssertNil(error)
+            XCTAssertEqual(value, target)
+        }
+        let events = try await ToolUsageStore.history(context: container.newBackgroundContext())
+        XCTAssertEqual(events.count, 2)
+        XCTAssertTrue(events.allSatisfy { $0.toolID == "urlParse" })
     }
 
     func testSpendingUsesCommitTimeAndRepeatedCommitPreservesIt() throws {

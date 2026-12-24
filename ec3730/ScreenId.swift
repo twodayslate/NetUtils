@@ -134,7 +134,7 @@ struct PageRouteDestination: View {
         case .appIcon: AppIconChooser()
         case .credits: UIViewControllerView(DataFeedSubscriptionTableViewController())
         case .creditUsage: CreditUsageView()
-        case .dataFeeds: UIViewControllerView(DataFeedsTableViewController(style: .grouped))
+        case .dataFeeds: CreditUsageView()
         }
     }
 }

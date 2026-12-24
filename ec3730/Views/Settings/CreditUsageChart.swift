@@ -19,7 +19,8 @@ struct CreditUsageSpendingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             CreditUsageHeadline(period: model.period, bucket: model.selectedBucket,
-                                average: model.chart.average, total: model.report.credits,
+                                average: model.chart.average, total: model.metric == .uses ? model.report.uses : model.report.credits,
+                                metric: model.metric,
                                 clearSelection: { model.select(at: nil) })
             CreditUsageChart(data: model.chart, period: model.period,
                              selection: Binding(get: { model.selectedBucket?.start }, set: { model.select(at: $0) }))
@@ -27,7 +28,7 @@ struct CreditUsageSpendingCard: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("credit-usage-chart")
                 .accessibilityValue(chartAccessibilityValue)
-                .accessibilityHint("Select a bar to see its credits and tool breakdown. Swipe up or down to move between bars.")
+                .accessibilityHint("Select a bar to see its usage and tool breakdown. Swipe up or down to move between bars.")
                 .accessibilityAdjustableAction { direction in
                     switch direction {
                     case .increment: model.moveSelection(by: 1)
@@ -37,29 +38,41 @@ struct CreditUsageSpendingCard: View {
                 }
             if let detail = model.detailChart, let period = model.detailPeriod {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(period == .day ? "Hourly spending" : "Daily spending")
+                    Text(model.metric == .uses
+                        ? (period == .day ? "Hourly usage" : "Daily usage")
+                        : (period == .day ? "Hourly spending" : "Daily spending"))
                         .font(.caption).foregroundStyle(.secondary)
                     CreditUsageChart(data: detail, period: period, selection: nil)
                         .frame(height: 100)
                         .accessibilityIdentifier("credit-usage-detail-chart")
                 }
             }
-            CreditUsageLegend(series: model.chart.series, tools: model.focusedTools)
+            CreditUsageLegend(series: model.chart.series, tools: model.focusedTools, metric: model.metric)
             Divider()
             if model.selectedBucket == nil {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Total credits spent")
+                    Text(model.metric == .uses ? "Total tool uses" : "Total credits spent")
                     Spacer()
-                    Text(model.report.credits, format: .number)
+                    Text(model.metric == .uses ? model.report.uses : model.report.credits, format: .number)
                         .foregroundStyle(.secondary).monospacedDigit()
                 }
                 .font(.subheadline)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("credit-usage-total")
             }
-            Text("\((model.selectedBucket?.lookups ?? model.report.lookups).formatted()) charged lookups")
-                .font(.caption).foregroundStyle(.secondary)
-                .accessibilityIdentifier("credit-usage-lookup-count")
+            Group {
+                if model.metric == .uses {
+                    if model.lastUpdated != nil {
+                        Text("\((model.selectedBucket?.credits ?? model.report.credits).formatted()) credits spent")
+                    } else { Text("Credit history unavailable") }
+                } else {
+                    if model.usageLastUpdated != nil {
+                        Text("\((model.selectedBucket?.uses ?? model.report.uses).formatted()) tool uses")
+                    } else { Text("Tool use history unavailable") }
+                }
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            .accessibilityIdentifier("credit-usage-lookup-count")
         }
         .padding(.vertical, 4)
         .sensoryFeedback(.selection, trigger: model.selectedBucket?.id)
@@ -67,9 +80,9 @@ struct CreditUsageSpendingCard: View {
 
     private var chartAccessibilityValue: Text {
         if let bucket = model.selectedBucket {
-            Text("\(bucket.start, format: model.period == .day ? .dateTime.month().day().hour() : .dateTime.month().day().year()), \(bucket.credits.formatted()) credits")
+            Text("\(bucket.start, format: model.period == .day ? .dateTime.month().day().hour() : .dateTime.month().day().year()), \(model.metric.value(bucket).formatted()) \(model.metric.unit)")
         } else {
-            Text("\(model.report.credits.formatted()) credits in this period")
+            Text("\((model.metric == .uses ? model.report.uses : model.report.credits).formatted()) \(model.metric.unit) in this period")
         }
     }
 }
@@ -79,6 +92,7 @@ private struct CreditUsageHeadline: View {
     let bucket: CreditUsageBucket?
     let average: Double
     let total: Int
+    let metric: UsageMetric
     let clearSelection: () -> Void
 
     var body: some View {
@@ -88,7 +102,7 @@ private struct CreditUsageHeadline: View {
                     CreditUsageSelectionLabel(date: bucket.start, period: period)
                 } else {
                     switch period {
-                    case .day: Text("Credits spent")
+                    case .day: Text(metric == .uses ? "Tool uses" : "Credits spent")
                     case .week, .month: Text("Daily average")
                     case .year: Text("Monthly average")
                     }
@@ -110,11 +124,11 @@ private struct CreditUsageHeadline: View {
             }
             .font(.subheadline).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(bucket.map { Double($0.credits) } ?? (period == .day ? Double(total) : average),
+                Text(bucket.map { Double(metric.value($0)) } ?? (period == .day ? Double(total) : average),
                      format: .number.precision(.fractionLength(0)))
                     .font(.system(.largeTitle, design: .rounded).weight(.bold))
                     .monospacedDigit()
-                Text("credits").font(.subheadline).foregroundStyle(.secondary)
+                Text(metric.unit).font(.subheadline).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("credit-usage-headline")
@@ -144,22 +158,22 @@ private struct CreditUsageChart: View {
         Chart {
             ForEach(data.segments) { segment in
                 BarMark(x: .value("Date", segment.id.start, unit: period.bucketComponent),
-                        y: .value("Credits", segment.credits), width: .ratio(0.65))
+                        y: .value(data.metric == .uses ? "Tool Uses" : "Credits", segment.value), width: .ratio(0.65))
                     .foregroundStyle(color(for: segment))
                     .accessibilityLabel(Text("\(CreditUsageSeries(id: segment.id.seriesID, colorIndex: 0).name), \(segment.id.start, format: .dateTime.month().day().hour())"))
-                    .accessibilityValue(Text("\(segment.credits.formatted()) credits"))
+                    .accessibilityValue(Text("\(segment.value.formatted()) \(data.metric.unit)"))
             }
             if period != .day, data.average > 0 {
                 RuleMark(y: .value("Average", data.average))
                     .foregroundStyle(Color.secondary.opacity(0.5))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                     .accessibilityLabel("Average")
-                    .accessibilityValue(Text("\(data.average, format: .number.precision(.fractionLength(0))) credits"))
+                    .accessibilityValue(Text("\(data.average, format: .number.precision(.fractionLength(0))) \(data.metric.unit)"))
             }
         }
         .chartLegend(.hidden)
         .chartXScale(domain: data.interval.start ... data.interval.end)
-        .chartYScale(domain: 0 ... max(1, Double(data.buckets.map(\.credits).max() ?? 0) * 1.15))
+        .chartYScale(domain: 0 ... max(1, Double(data.buckets.map { data.metric.value($0) }.max() ?? 0) * 1.15))
         .chartXAxis {
             switch period {
             case .day:
@@ -267,6 +281,7 @@ private struct CreditUsageChartTouchView: UIViewRepresentable {
 private struct CreditUsageLegend: View {
     let series: [CreditUsageSeries]
     let tools: [CreditToolUsage]
+    let metric: UsageMetric
     @ScaledMetric private var columnWidth = 125
 
     var body: some View {
@@ -288,6 +303,6 @@ private struct CreditUsageLegend: View {
     private func amount(for series: CreditUsageSeries) -> Int {
         let leading = Set(self.series.filter { $0.id != CreditUsageSeries.otherID }.map(\.id))
         return tools.filter { series.id == CreditUsageSeries.otherID ? !leading.contains($0.id) : $0.id == series.id }
-            .reduce(0) { $0 + $1.credits }
+            .reduce(0) { $0 + metric.value($1) }
     }
 }

@@ -239,6 +239,7 @@
           "path": "Models",
           "children": [
             { "path": "HostViewModel.swift", "target-membership": [ "ec3730/compile-sources" ] },
+            { "path": "ToolUsage.swift", "target-membership": [ "ec3730/compile-sources" ] },
             { "path": "CreditUsage.swift", "target-membership": [ "ec3730/compile-sources" ] },
             { "path": "HostQueryComparison.swift", "target-membership": [ "ec3730/compile-sources" ] },
             { "path": "HostQueryThread.swift", "target-membership": [ "ec3730/compile-sources" ] },

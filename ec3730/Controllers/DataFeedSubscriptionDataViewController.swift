@@ -1,4 +1,5 @@
 import StoreKit
+import SwiftUI
 import UIKit
 
 final class DataFeedSubscriptionTableViewController: PurchaseTableViewController {
@@ -45,7 +46,7 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
     override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch sections[section] {
         case let .packs(products), let .subscriptions(products): return products.count
-        case .usage: return 5
+        case .usage: return 1
         default: return 1
         }
     }
@@ -97,17 +98,10 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
         return cell
     }
 
-    private func usageCell(row: Int, subscriber: DataFeedPurchaseProtocol) -> UITableViewCell {
-        let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
-        let labels = [String(localized: "Past Day"), String(localized: "Past Month"), String(localized: "Past Year"), String(localized: "Total")]
-        if row < 4 {
-            cell.textLabel?.text = labels[row]
-            cell.detailTextLabel?.text = [subscriber.usageToday, subscriber.usageThisMonth, subscriber.usageThisYear, subscriber.totalUsage][row].formatted()
-            cell.selectionStyle = .none
-        } else {
-            cell.textLabel?.text = String(localized: "Clear")
-            cell.textLabel?.textColor = tableView.tintColor
-        }
+    private func usageCell(row _: Int, subscriber _: DataFeedPurchaseProtocol) -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        cell.textLabel?.text = String(localized: "View Usage")
+        cell.accessoryType = .disclosureIndicator
         return cell
     }
 
@@ -155,9 +149,8 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
             let controller = DataFeedUserApiKeyController(subscriber: subscriber)
             controller.userApiDelegate = self
             present(controller, animated: true)
-        case let .usage(subscriber):
-            guard indexPath.row == 4 else { return }
-            subscriber.clearUsage { [weak self] in DispatchQueue.main.async { self?.reloadStore() } }
+        case .usage:
+            navigationController?.pushViewController(UIHostingController(rootView: CreditUsageView()), animated: true)
         case .migration: break
         }
     }
