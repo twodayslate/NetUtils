@@ -21,9 +21,9 @@ enum CreditCatalog {
     static let serviceCharges: [String: Int] = [
         "1": 60, // WHOIS
         "26": 14, // DNS
-        "20": 316, // Reputation, fast mode
-        "29": 1, // Contacts
-        "21": 4, // Website Categorization
+        "20": 780, // Reputation, fast mode: $39 / 100 queries
+        "29": 79, // Contacts: $79 / 2,000 queries
+        "21": 50, // Website Categorization: $25 / 1,000 queries
         "8": 1, // Geolocation
         "webRisk": 1,
         "whoisxml-domain-availability": 60,

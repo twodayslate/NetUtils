@@ -264,6 +264,36 @@ final class PaidLookupTests: XCTestCase {
         XCTAssertEqual(wallet.balance, 0)
     }
 
+    func testRepricedToolsRequireAndDeductTheirFullCharge() async throws {
+        for (serviceID, charge) in [("20", 780), ("29", 79), ("21", 50)] {
+            let insufficient = try await wallet(credits: charge - 1)
+            let coordinator = PaidLookupCoordinator()
+            do {
+                _ = try await coordinator.perform(key: "insufficient", serviceID: serviceID, personalKey: false, group: .whois) {
+                    XCTFail("An underfunded lookup must not dispatch: \(serviceID)")
+                    return Data("{}".utf8)
+                }
+                XCTFail("Expected insufficient balance: \(serviceID)")
+            } catch {
+                XCTAssertEqual(error as? CreditError, .insufficientBalance(required: charge, available: charge - 1))
+            }
+            XCTAssertEqual(insufficient.balance, charge - 1)
+
+            let funded = try await wallet(credits: charge)
+            var requests = 0
+            _ = try await coordinator.perform(key: "funded", serviceID: serviceID, personalKey: false, group: .whois) {
+                requests += 1
+                return Data("{}".utf8)
+            }
+            XCTAssertEqual(requests, 1)
+            XCTAssertEqual(funded.balance, 0)
+            let history = try await funded.spendingHistory()
+            XCTAssertEqual(history.count, 1)
+            XCTAssertEqual(history.first?.amount, charge)
+            XCTAssertEqual(history.first?.serviceID, serviceID)
+        }
+    }
+
     func testHistoryExcludesPersonalKeysFailuresAndCacheHits() async throws {
         let wallet = try await wallet(credits: 1000)
         let coordinator = PaidLookupCoordinator()

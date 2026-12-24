@@ -7,8 +7,47 @@ final class CreditLedgerTests: XCTestCase {
         let services = WhoisXml.current.services.compactMap { $0 as? WhoisXMLService }.map(\.id) + ["webRisk"]
         XCTAssertEqual(Set(services), Set(CreditCatalog.serviceCharges.keys))
         let completeLookup = try services.reduce(0) { try $0 + XCTUnwrap(CreditCatalog.serviceCharges[$1]) }
-        XCTAssertEqual(completeLookup, 3512)
+        XCTAssertEqual(completeLookup, 4100)
         XCTAssertLessThan(try XCTUnwrap(CreditCatalog.pack(for: "credits.tier1")).credits, completeLookup)
+    }
+
+    func testEveryPaidToolCoversWorstPublishedProviderUnitCost() throws {
+        // Paid pricing retrieved from https://drs.whoisxmlapi.com/get-pricing on
+        // December 24, 2026. Subscriptions assume their entire allowance is used.
+        // DRS uses the owner's $30 / 1,000 rate, above the published $29 rate.
+        // Web Risk uses Google's paid Lookup API rate, without its free allowance.
+        let quotes: [(serviceID: String, priceCents: Int, providerUnits: Int, unitsPerLookup: Int)] = [
+            ("1", 5000, 2000, 1),
+            ("26", 1400, 2000, 1),
+            ("20", 3900, 100, 1),
+            ("29", 7900, 2000, 1),
+            ("21", 2500, 1000, 1),
+            ("8", 4900, 100_000, 1),
+            ("webRisk", 50, 1000, 1),
+            ("whoisxml-domain-availability", 5000, 2000, 1),
+            ("whoisxml-reverse-ip", 3000, 1000, 5),
+            ("whoisxml-reverse-mx", 3000, 1000, 5),
+            ("whoisxml-reverse-ns", 3000, 1000, 5),
+            ("whoisxml-reverse-dns", 3000, 1000, 5),
+            ("whoisxml-reverse-whois", 3000, 1000, 1),
+            ("whoisxml-subdomains", 3000, 1000, 10),
+            ("whoisxml-domains-subdomains-discovery", 3000, 1000, 11),
+            ("whoisxml-ip-netblocks", 6900, 10000, 1),
+            ("whoisxml-ssl-certificates", 1700, 1000, 1),
+            ("whoisxml-threat-intelligence", 12900, 5000, 1),
+            ("whoisxml-website-screenshot", 3000, 1000, 1),
+            ("whoisxml-domain-info", 3000, 1000, 5),
+            ("whoisxml-vpn-proxy-detection", 10000, 1_000_000, 1),
+            ("whoisxml-techrecon", 6900, 10000, 1),
+            ("whoisxml-bulk-registration-risk", 3000, 1000, 1),
+        ]
+        XCTAssertEqual(Set(quotes.map(\.serviceID)), Set(CreditCatalog.serviceCharges.keys))
+        for quote in quotes {
+            let charge = try XCTUnwrap(CreditCatalog.serviceCharges[quote.serviceID])
+            // Compare in microdollars without rounding fractional provider unit costs.
+            XCTAssertGreaterThanOrEqual(charge * 500 * quote.providerUnits,
+                                        quote.priceCents * 10000 * quote.unitsPerLookup, quote.serviceID)
+        }
     }
 
     func testRepeatedGrantRetainsPurchasedAmountAfterCatalogChange() async throws {
