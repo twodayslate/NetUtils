@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import OSLog
 
 struct CreditRecordChanges {
     var records: [CKRecord]
@@ -24,24 +25,63 @@ extension CreditRecordDatabase {
 
 struct CloudKitCreditDatabase: CreditRecordDatabase {
     let container = CKContainer(identifier: "iCloud.com.twodayslate.netutils")
+    private static let logger = Logger(subsystem: "com.twodayslate.ec3730", category: "CreditCloudKit")
 
     func accountID() async throws -> CKRecord.ID {
-        guard try await container.accountStatus() == .available else { throw CreditError.unavailable }
-        return try await container.userRecordID()
+        try await reportingFailures(operation: "account") {
+            switch try await container.accountStatus() {
+            case .available: break
+            case .noAccount: throw CKError(.notAuthenticated)
+            case .temporarilyUnavailable: throw CKError(.accountTemporarilyUnavailable)
+            default: throw CreditError.unavailable
+            }
+            return try await container.userRecordID()
+        }
     }
 
     func ensureZone(_ id: CKRecordZone.ID) async throws {
-        _ = try await container.privateCloudDatabase.save(CKRecordZone(zoneID: id))
+        try await reportingFailures(operation: "prepare zone") {
+            _ = try await container.privateCloudDatabase.save(CKRecordZone(zoneID: id))
+        }
     }
 
     func record(_ id: CKRecord.ID) async throws -> CKRecord? {
-        do { return try await container.privateCloudDatabase.record(for: id) } catch let error as CKError where error.code == .unknownItem { return nil }
+        try await reportingFailures(operation: "fetch") {
+            do {
+                return try await container.privateCloudDatabase.record(for: id)
+            } catch {
+                guard Self.isMissingRecord(error, id: id) else { throw error }
+                return nil
+            }
+        }
+    }
+
+    static func isMissingRecord(_ error: Error, id: CKRecord.ID) -> Bool {
+        guard let error = error as? CKError else { return false }
+        if error.code == .unknownItem { return true }
+        // CloudKit can wrap a missing wallet or receipt in a batch error. Only
+        // treat the requested record's absence as an empty ledger, never a
+        // permission, schema, zone, or unrelated record failure.
+        guard error.code == .partialFailure,
+              let failures = error.partialErrorsByItemID, failures.count == 1,
+              let failure = failures[id] else { return false }
+        return isMissingRecord(failure, id: id)
     }
 
     func saveAtomically(_ records: [CKRecord]) async throws {
-        let result = try await container.privateCloudDatabase.modifyRecords(saving: records, deleting: [],
-                                                                            savePolicy: .ifServerRecordUnchanged, atomically: true)
-        try Self.validateSaveResults(result.saveResults)
+        try await reportingFailures(operation: "atomic save") {
+            let result = try await container.privateCloudDatabase.modifyRecords(saving: records, deleting: [],
+                                                                                savePolicy: .ifServerRecordUnchanged, atomically: true)
+            try Self.validateSaveResults(result.saveResults)
+        }
+    }
+
+    private func reportingFailures<T>(operation: String, _ body: () async throws -> T) async throws -> T {
+        do { return try await body() } catch {
+            // Descriptions and partial-error keys can contain account, receipt, or record data.
+            Self.logger.error("Credit storage \(operation, privacy: .public) failed: \(CreditError.diagnosticCodeSummary(for: error), privacy: .public)")
+            throw error
+        }
     }
 
     func changes(in zone: CKRecordZone.ID, since token: CKServerChangeToken?) async throws -> CreditRecordChanges {
@@ -60,6 +100,47 @@ struct CloudKitCreditDatabase: CreditRecordDatabase {
         // An atomic conflict also returns batchRequestFailed for innocent records.
         // Preserve every error so retries don't depend on dictionary iteration order.
         if !failures.isEmpty { throw CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: failures]) }
+    }
+}
+
+extension CreditError {
+    /// Batch errors carry the useful cause on individual records. Keep raw
+    /// CloudKit descriptions out of the purchase UI and request iCloud sign-in
+    /// only when CloudKit actually reports an authentication failure.
+    static func message(for error: Error) -> String {
+        if let error = error as? CreditError { return error.localizedDescription }
+        let codes = cloudKitCodes(in: error)
+        if codes.contains(.notAuthenticated) {
+            return String(localized: "Sign in to iCloud in Settings to load your NetUtils credits, then restore purchases.")
+        }
+        if codes.contains(.networkUnavailable) || codes.contains(.networkFailure) || error is URLError {
+            return String(localized: "NetUtils couldn’t connect to iCloud. Check your internet connection and try again. You don’t need to buy your previous purchases again.")
+        }
+        if codes.contains(.accountTemporarilyUnavailable) {
+            return String(localized: "Your iCloud account is temporarily unavailable. Try again later to load your credits and restore purchases.")
+        }
+        if !codes.isEmpty {
+            return String(localized: "NetUtils couldn’t sync its credit storage with iCloud. Please try again later. You don’t need to buy your previous purchases again.")
+        }
+        return CreditError.unavailable.localizedDescription
+    }
+
+    private static func cloudKitCodes(in error: Error) -> Set<CKError.Code> {
+        guard let error = error as? CKError else { return [] }
+        var codes: Set<CKError.Code> = [error.code]
+        if let failures = error.partialErrorsByItemID {
+            for failure in failures.values {
+                codes.formUnion(cloudKitCodes(in: failure))
+            }
+        }
+        return codes
+    }
+
+    static func diagnosticCodeSummary(for error: Error) -> String {
+        let codes = cloudKitCodes(in: error).map(\.rawValue).sorted()
+        if !codes.isEmpty { return "CKError codes: " + codes.map(String.init).joined(separator: ", ") }
+        if let error = error as? URLError { return "URLError code: \(error.code.rawValue)" }
+        return "Unclassified error"
     }
 }
 

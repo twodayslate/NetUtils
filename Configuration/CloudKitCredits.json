@@ -1,0 +1,15 @@
+{
+  "teamID": "C6L3992RFB",
+  "containerID": "iCloud.com.twodayslate.netutils",
+  "recordTypes": {
+    "NetUtilsCreditWallet": {
+      "balance": "INT64",
+      "revision": "INT64",
+      "accountToken": "STRING",
+      "reservations": "BYTES"
+    },
+    "NetUtilsCreditEntry": {
+      "payload": "BYTES"
+    }
+  }
+}

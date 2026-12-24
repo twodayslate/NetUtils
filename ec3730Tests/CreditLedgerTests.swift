@@ -128,20 +128,22 @@ actor MemoryCreditLedgerStorage: CreditLedgerStorage {
 
 actor UnavailableCreditStorage: CreditLedgerStorage {
     private let storage = MemoryCreditLedgerStorage()
+    private let error: Error
     private var available = false
+    init(error: Error = CreditError.unavailable) { self.error = error }
     func setAvailable() { available = true }
     func accountToken() async throws -> UUID {
-        guard available else { throw CreditError.unavailable }
+        guard available else { throw error }
         return await storage.accountToken()
     }
 
     func snapshot() async throws -> CreditBalanceSnapshot {
-        guard available else { throw CreditError.unavailable }
+        guard available else { throw error }
         return await storage.snapshot()
     }
 
     func apply(_ mutation: CreditLedgerMutation) async throws -> CreditLedgerResult {
-        guard available else { throw CreditError.unavailable }
+        guard available else { throw error }
         return try await storage.apply(mutation)
     }
 }

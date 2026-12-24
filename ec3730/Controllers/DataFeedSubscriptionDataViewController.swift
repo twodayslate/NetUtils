@@ -80,7 +80,7 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
                 cell.detailTextLabel?.text = String(localized: "Your previous purchase received a one-time grant of \(amount.formatted()) shared credits. Thank you for your support.")
             } else if PurchaseGroup.allCases.contains(where: { store.hasLegacyAccessAwaitingConversion($0) }) {
                 cell.textLabel?.text = String(localized: "Converting your existing purchase")
-                cell.detailTextLabel?.text = String(localized: "Your existing access remains available until the credit grant is saved. Sign in to iCloud and restore purchases to complete conversion.")
+                cell.detailTextLabel?.text = String(localized: "Your existing access remains available until the credit grant is saved. Restore purchases to retry conversion when credit storage is available. You don’t need to buy your previous purchase again.")
             } else {
                 cell.textLabel?.text = String(localized: "Existing subscription converted")
                 cell.detailTextLabel?.text = String(localized: "Your existing price and paid period are honored. Monthly grants roll over after cancellation. Manage your old plan before starting a new subscription.")
