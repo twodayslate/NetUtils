@@ -15,9 +15,9 @@ class WhoIsXmlCategorizationService: WhoisXMLService {
             return nil
         }
 
-        return WhoisXml.Endpoint(host: "website-categorization.whoisxmlapi.com", path: "/api/v3", queryItems: [
+        return WhoisXml.Endpoint(host: "website-categorization.whoisxmlapi.com", path: "/api/v3", queryItems: configuredQueryItems([
             URLQueryItem(name: "url", value: url_string),
             URLQueryItem(name: "outputFormat", value: "JSON"),
-        ], serviceName: name, serviceId: id, token: WhoisXml.current.userKey, authenticationKey: "apiKey")
+        ], for: userData), serviceName: name, serviceId: id, token: WhoisXml.current.userKey, authenticationKey: "apiKey")
     }
 }

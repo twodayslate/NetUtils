@@ -45,6 +45,22 @@ enum CreditCatalog {
         "whoisxml-bulk-registration-risk": creditsPerDRSCredit,
     ]
 
+    /// The same validated settings price both the estimate and the wallet reservation.
+    static func charge(for serviceID: String, configuration: HostToolConfiguration? = nil) -> Int? {
+        guard let base = serviceCharges[serviceID] else { return nil }
+        guard let configuration, configuration.tool.serviceID == serviceID else { return base }
+        let values = configuration.values
+        let charge: Int
+        switch configuration.tool {
+        case .whois where values["freshness"] == "live": charge = base * 5
+        case .reputation where values["mode"] == "full": charge = base * 3
+        case .reverseIP, .reverseMX, .reverseNS, .reverseDNS:
+            charge = values["includeAdditionalChecks"] == "1" ? 7 * creditsPerDRSCredit : base
+        default: charge = base
+        }
+        return max(10, ((charge + 9) / 10) * 10)
+    }
+
     static func pack(for productID: String) -> Pack? {
         packs.first { $0.id == productID }
     }

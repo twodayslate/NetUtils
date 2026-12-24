@@ -661,6 +661,52 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.textFields["scanner-host"].exists)
     }
 
+    func testHostToolDefaultsAndQueryOverridesStayIndependent() {
+        openVC("Settings")
+        openPageSettings("host")
+        app.buttons["host-tools-settings"].tap()
+        XCTAssertTrue(app.navigationBars["Tools"].waitForExistence(timeout: 5))
+        app.buttons["tool-settings-reputation"].tap()
+        app.buttons["tool-option-reputation-mode"].tap()
+        app.buttons["Full (2,340 credits)"].tap()
+        assertToolCreditCost(2340)
+        attachScreenshot("Host tool defaults - full reputation")
+        app.navigationBars["Reputation"].buttons.firstMatch.tap()
+        app.buttons["tool-settings-geolocation"].tap()
+        assertToolCreditCost(10)
+        attachScreenshot("Host tool minimum - geolocation")
+        app.navigationBars["Geolocation"].buttons.firstMatch.tap()
+        app.navigationBars["Tools"].buttons.firstMatch.tap()
+        backToSettings()
+        app.buttons["close-pages-settings"].tap()
+
+        openVC("Host")
+        app.buttons["host-query-settings"].tap()
+        app.buttons["tool-settings-reputation"].tap()
+        assertToolCreditCost(2340)
+        app.buttons["tool-option-reputation-mode"].tap()
+        app.buttons["Fast (780 credits)"].tap()
+        assertToolCreditCost(780)
+        attachScreenshot("Host query override - fast reputation")
+        app.navigationBars["Reputation"].buttons.firstMatch.tap()
+        app.buttons["Done"].tap()
+        app.buttons["host-query-settings"].tap()
+        app.buttons["tool-settings-reputation"].tap()
+        assertToolCreditCost(780)
+        app.buttons["reset-tool-reputation"].tap()
+        assertToolCreditCost(2340)
+        attachScreenshot("Host query inherited defaults")
+        app.navigationBars["Reputation"].buttons.firstMatch.tap()
+        app.buttons["Done"].tap()
+
+        openVC("Settings")
+        openPageSettings("host")
+        app.buttons["host-tools-settings"].tap()
+        app.buttons["tool-settings-reputation"].tap()
+        XCTAssertTrue(app.navigationBars["Reputation"].waitForExistence(timeout: 5))
+        assertToolCreditCost(2340)
+    }
+
     func testLANDiscoveryFillsPortScanner() {
         openVC("Scanner")
         app.segmentedControls["scanner-mode"].buttons["LAN"].tap()
@@ -1313,7 +1359,7 @@ class EC3730UITests: XCTestCase {
     func testSettingsNavigation() {
         openVC("Settings")
         openPageSettings("host")
-        app.buttons["Tools"].tap()
+        app.buttons["host-manage-tools-settings"].tap()
         XCTAssertTrue(app.navigationBars["Tools"].waitForExistence(timeout: 5))
         app.navigationBars["Tools"].buttons["Edit"].tap()
         XCTAssertTrue(app.navigationBars["Tools"].buttons["Done"].waitForExistence(timeout: 5))
@@ -1387,6 +1433,13 @@ extension EC3730UITests {
             .allElementsBoundByIndex.first { $0.isHittable }
         XCTAssertNotNil(launcher)
         launcher?.tap()
+    }
+
+    private func assertToolCreditCost(_ credits: Int) {
+        let row = app.descendants(matching: .any).matching(identifier: "tool-credit-cost").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", credits.formatted()), object: row)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed, app.debugDescription)
     }
 
     private func openPageSettings(_ page: String) {

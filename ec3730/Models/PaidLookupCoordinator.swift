@@ -15,7 +15,7 @@ final class PaidLookupCoordinator {
 
     func perform(key: String, serviceID: String, personalKey: Bool, group: PurchaseGroup,
                  serverCached: Bool = false,
-                 cache: TimedCache? = nil, preflight: @escaping () async throws -> Void = {},
+                 cache: TimedCache? = nil, configuration: HostToolConfiguration? = nil, preflight: @escaping () async throws -> Void = {},
                  operation: @escaping () async throws -> Data) async throws -> Data {
         try Task.checkCancellation()
         let identity = serviceID + "|" + (serverCached ? "server-cache|" : "live|") + key
@@ -47,7 +47,7 @@ final class PaidLookupCoordinator {
                 if serverCached || personalKey || store.hasLegacyAccessAwaitingConversion(group) {
                     data = try await dispatch()
                 } else {
-                    guard let cost = CreditCatalog.serviceCharges[serviceID] else { throw CreditError.unknownService }
+                    guard let cost = CreditCatalog.charge(for: serviceID, configuration: configuration) else { throw CreditError.unknownService }
                     data = try await store.wallet.perform(cost: cost, serviceID: serviceID, operation: dispatch)
                 }
                 // Publish only validated, paid results, before this flight can be removed.

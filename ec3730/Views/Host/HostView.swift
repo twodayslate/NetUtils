@@ -27,6 +27,8 @@ struct HostView: View {
     @State var errors: [Error]?
     @State private var showHistory = false
     @State private var showToolSettings = false
+    @State private var showQuerySettings = false
+    @AppStorage(HostToolPreferences.defaultsKey) private var toolDefaults = HostToolPreferences()
 
     @StateObject var demoSheetModel = DemoSheet()
 
@@ -85,7 +87,7 @@ struct HostView: View {
                               creditBalance: store.creditBalance,
                               isServerCached: CachedLookupPolicy.target(for: lookupURL) != nil,
                               creditTools: model.sections.map {
-                                  HostCreditToolCost(name: $0.sectionModel.title, sourceName: $0.sectionModel.sourceLabel, credits: $0.sectionModel.creditCost(for: lookupURL))
+                                  HostCreditToolCost(name: $0.sectionModel.title, sourceName: $0.sectionModel.sourceLabel, credits: $0.sectionModel.creditCost(for: lookupURL, configuration: $0.sectionModel.service.hostTool.map { draft.toolOverrides.configuration(for: $0, inheriting: toolDefaults) }))
                               }) {
                 Task { await lookup() }
             }
@@ -93,6 +95,15 @@ struct HostView: View {
         .background(Color(UIColor.systemGroupedBackground))
         .navigationBarTitle("Host Information", displayMode: .inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showQuerySettings = true
+                } label: {
+                    Label("Query Settings", systemImage: "slider.horizontal.3")
+                }
+                .accessibilityIdentifier("host-query-settings")
+                .disabled(model.isQuerying)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 HostToolFilterMenu(showSettings: $showToolSettings)
             }
@@ -108,6 +119,9 @@ struct HostView: View {
         }
         .sheet(item: $demoSheetModel.model) { model in
             HostViewSectionFocusView(model: model.demoModel, url: model.demoUrl, date: model.demoDate)
+        }
+        .sheet(isPresented: $showQuerySettings) {
+            HostQuerySettingsView(overrides: $draft.toolOverrides)
         }
         .sheet(isPresented: $showToolSettings) {
             NavigationStack {
@@ -163,7 +177,7 @@ struct HostView: View {
             return
         }
 
-        await model.query(url: url, completion: { outcome in
+        await model.query(url: url, toolOverrides: draft.toolOverrides, completion: { outcome in
             let actualErrors = outcome.errors.filter {
                 if let se = $0 as? MoreStoreKitError {
                     return se != .NotPurchased
@@ -172,6 +186,7 @@ struct HostView: View {
             }
 
             if case .completed = outcome {
+                draft.toolOverrides = .init()
                 var datas = Set<HostData>()
                 for section in model.sections {
                     if let str = section.sectionModel.dataToCopy, let data = str.data(using: .utf8) {
@@ -280,4 +295,5 @@ struct ContentView_Previews: PreviewProvider {
 @Observable
 final class HostPageState {
     var text = ""
+    var toolOverrides = HostToolPreferences()
 }

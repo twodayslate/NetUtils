@@ -168,7 +168,10 @@ final class WhoisXMLHostService: WhoisXMLService {
 
     override func endpoint(_ userData: [String: Any?]?) -> DataFeedEndpoint? {
         guard let input = input(userData) else { return nil }
-        let parameters = api.parameters(host: input.host, url: input.url, address: input.address)
+        var parameters = api.parameters(host: input.host, url: input.url, address: input.address)
+        for item in toolSettings(for: userData)?.queryItems ?? [] {
+            parameters[item.name] = item.value.flatMap(Int.init)
+        }
         var items = [URLQueryItem]()
         if !api.usesPOST {
             items = parameters

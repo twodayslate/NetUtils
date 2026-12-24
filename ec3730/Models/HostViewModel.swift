@@ -129,25 +129,38 @@ class HostViewModel: ObservableObject {
     private var latestRequestID: UUID?
     private var queryTasks = [Task<Error?, Never>]()
 
-    var estimatedCreditCost: Int { sections.reduce(0) { $0 + $1.sectionModel.creditCost } }
+    var estimatedCreditCost: Int { estimatedCreditCost(for: nil) }
 
-    func estimatedCreditCost(for url: URL?) -> Int {
-        sections.reduce(0) { $0 + $1.sectionModel.creditCost(for: url) }
+    func configuration(for section: HostSectionModel, overrides: HostToolPreferences = .init()) -> HostToolConfiguration? {
+        guard let tool = section.service.hostTool else { return nil }
+        return overrides.configuration(for: tool, inheriting: HostToolPreferences.load(from: defaults))
     }
 
-    func query(url: URL? = nil, completion block: ((QueryOutcome) -> Void)? = nil) async {
+    func estimatedCreditCost(for url: URL?, toolOverrides: HostToolPreferences = .init()) -> Int {
+        sections.reduce(0) { total, section in
+            total + section.sectionModel.creditCost(for: url, configuration: configuration(for: section.sectionModel, overrides: toolOverrides))
+        }
+    }
+
+    func query(url: URL? = nil, toolOverrides: HostToolPreferences = .init(), completion block: ((QueryOutcome) -> Void)? = nil) async {
         cancel()
         let requestID = UUID()
         latestRequestID = requestID
         isQuerying = true
+        let savedDefaults = HostToolPreferences.load(from: defaults)
+        for section in sections {
+            if let tool = section.sectionModel.service.hostTool {
+                section.sectionModel.querySettings = toolOverrides.configuration(for: tool, inheriting: savedDefaults)
+            }
+        }
         let store = StoreKitModel.shared
-        if estimatedCreditCost(for: url) > 0 {
+        if sections.reduce(0, { $0 + $1.sectionModel.creditCost(for: url) }) > 0 {
             if !store.hasCheckedEntitlements { await store.refreshEntitlements() }
             await store.wallet.refresh()
         }
         guard latestRequestID == requestID else { return }
 
-        let cost = estimatedCreditCost(for: url)
+        let cost = sections.reduce(0) { $0 + $1.sectionModel.creditCost(for: url) }
         if cost > 0, (store.creditBalance ?? 0) < cost {
             isQuerying = false
             latestRequestID = nil
@@ -160,6 +173,10 @@ class HostViewModel: ObservableObject {
         let tasks: [Task<Error?, Never>] = sections.map { section in
             Task {
                 guard !Task.isCancelled, self.latestRequestID == requestID else { return nil }
+                guard section.sectionModel.querySettings?.isEnabled != false else {
+                    section.sectionModel.reset()
+                    return nil
+                }
                 do {
                     _ = try await section.sectionModel.query(url: url)
                     return nil

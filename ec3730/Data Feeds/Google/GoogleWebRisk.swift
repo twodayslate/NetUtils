@@ -106,7 +106,9 @@ extension GoogleWebRisk: DataFeedService {
                 return nil
             }
             let canonical = CachedLookupPolicy.target(for: URL(string: uri))?.absoluteString ?? uri
-            return GoogleWebRisk.Endpoint.lookup(uri: canonical)
+            let selected = toolSettings(for: userData)?.values["threatTypes"] ?? "MALWARE,SOCIAL_ENGINEERING,UNWANTED_SOFTWARE"
+            let threats = selected.split(separator: ",").compactMap { GoogleWebRisk.ThreatTypes(rawValue: String($0)) }
+            return GoogleWebRisk.Endpoint.lookup(uri: canonical, threats: threats)
         }
 
         func query<T: Codable>(_ userData: [String: Any?]?, completion block: ((Error?, T?) -> Void)?) {

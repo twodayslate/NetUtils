@@ -15,10 +15,10 @@ class WhoisXMLDnsService: WhoisXMLService {
             return nil
         }
 
-        return WhoisXml.Endpoint(host: "www.whoisxmlapi.com", path: "/whoisserver/DNSService", queryItems: [
+        return WhoisXml.Endpoint(host: "www.whoisxmlapi.com", path: "/whoisserver/DNSService", queryItems: configuredQueryItems([
             URLQueryItem(name: "domainName", value: domain),
             URLQueryItem(name: "outputFormat", value: "JSON"),
             URLQueryItem(name: "type", value: "_all"),
-        ], serviceName: name, serviceId: id, token: WhoisXml.current.userKey, authenticationKey: "apiKey")
+        ], for: userData), serviceName: name, serviceId: id, token: WhoisXml.current.userKey, authenticationKey: "apiKey")
     }
 }

@@ -59,12 +59,12 @@ class WhoisXmlReputationSectionModel: HostSectionModel {
             throw MoreStoreKitError.NotPurchased
         }
 
-        let response: WhoisXmlReputationRecord = try await WhoisXml.reputationService.query([
+        let response: WhoisXmlReputationRecord = try await WhoisXml.reputationService.query(queryParameters([
             "domain": host,
             "url": url,
             "mode": "fast",
             "minimumBalance": 25,
-        ])
+        ]))
 
         return try configure(with: response)
     }

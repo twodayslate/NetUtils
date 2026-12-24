@@ -119,8 +119,6 @@ class WhoIsXmlContactsSectionModel: HostSectionModel {
         return copyData
     }
 
-    private let cache = MemoryStorage<String, WhoIsXmlContactsResult>(config: .init(expiry: .seconds(15), countLimit: 3, totalCostLimit: 0))
-
     @discardableResult
     override func query(url: URL? = nil) async throws -> Data {
         reset()
@@ -135,19 +133,13 @@ class WhoIsXmlContactsSectionModel: HostSectionModel {
             throw MoreStoreKitError.NotPurchased
         }
 
-        if CachedLookupPolicy.target(for: url) == nil, let record = try? cache.object(forKey: host) {
-            return try configure(with: record)
-        }
-
-        let response: WhoIsXmlContactsResult = try await WhoisXml.contactsService.query(
+        let response: WhoIsXmlContactsResult = try await WhoisXml.contactsService.query(queryParameters(
             [
                 "domain": host,
                 "url": url,
                 "minimumBalance": 25,
             ]
-        )
-
-        if CachedLookupPolicy.target(for: url) == nil { cache.setObject(response, forKey: host) }
+        ))
 
         return try configure(with: response)
     }

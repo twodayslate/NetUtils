@@ -41,9 +41,14 @@ struct PageSettings: View {
 
             if page == .host {
                 Section {
-                    NavigationLink(value: PageRoute.hostSectionOrder, label: {
+                    NavigationLink(value: PageRoute.hostTools) {
                         SimpleIconLabel(systemImage: "slider.horizontal.3", text: "Tools")
+                    }
+                    .accessibilityIdentifier("host-tools-settings")
+                    NavigationLink(value: PageRoute.hostSectionOrder, label: {
+                        SimpleIconLabel(systemImage: "line.3.horizontal.decrease", text: "Manage Tools")
                     })
+                    .accessibilityIdentifier("host-manage-tools-settings")
                 }
             }
         }

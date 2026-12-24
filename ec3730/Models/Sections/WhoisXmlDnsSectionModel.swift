@@ -68,8 +68,6 @@ class WhoisXmlDnsSectionModel: HostSectionModel {
         return copyData
     }
 
-    private let cache = MemoryStorage<String, [DNSRecords]>(config: .init(expiry: .seconds(15), countLimit: 3, totalCostLimit: 0))
-
     @discardableResult
     override func query(url: URL? = nil) async throws -> Data {
         reset()
@@ -84,16 +82,11 @@ class WhoisXmlDnsSectionModel: HostSectionModel {
             throw MoreStoreKitError.NotPurchased
         }
 
-        if CachedLookupPolicy.target(for: url) == nil, let record = try? cache.object(forKey: host) {
-            return try configure(with: record)
-        }
-
-        let response: DnsCoordinate = try await WhoisXml.dnsService.query(["domain": host, "url": url])
+        let response: DnsCoordinate = try await WhoisXml.dnsService.query(queryParameters(["domain": host, "url": url]))
 
         guard let record = response.dnsData.dnsRecords else {
             throw URLError(URLError.badServerResponse)
         }
-        if CachedLookupPolicy.target(for: url) == nil { cache.setObject(record, forKey: host) }
 
         return try configure(with: record)
     }

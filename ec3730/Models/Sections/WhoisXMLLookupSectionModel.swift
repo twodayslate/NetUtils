@@ -76,7 +76,7 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
         }
         try Task.checkCancellation()
         guard latestRequestID == requestID else { throw CancellationError() }
-        let response: JSONAny = try await service.query(input)
+        let response: JSONAny = try await service.query(queryParameters(input))
         try Task.checkCancellation()
         guard latestRequestID == requestID else { throw CancellationError() }
         let data = try JSONEncoder().encode(response)

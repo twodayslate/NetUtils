@@ -230,7 +230,7 @@ struct WhoisRecordAdministrativeContact: Codable {
     let country, countryCode: String?
     let email, fax, faxEXT, name: String?
     let organization, postalCode: String?
-    let rawText: String
+    let rawText: String?
     let state, street1, street2, street3: String?
     let street4, telephone, telephoneEXT, unparsable: String?
 
@@ -382,7 +382,7 @@ struct WhoisRecordBillingContact: Codable {
     let country, countryCode: String?
     let email, fax, faxEXT, name: String?
     let organization, postalCode: String?
-    let rawText: String
+    let rawText: String?
     let state, street1, street2, street3: String?
     let street4, telephone, telephoneEXT, unparsable: String?
 
@@ -644,7 +644,7 @@ struct RegistryData: Codable {
     let footer, header: String?
     let nameServers: RegistryDataNameServers?
     let parseCode: Int
-    let rawText: String
+    let rawText: String?
     let registrarIANAID, registrarName: String?
     let regustrant: Regustrant?
     let status, strippedText: String?
@@ -764,7 +764,7 @@ struct RegistryDataAdministrativeContact: Codable {
     let country, countryCode: String?
     let email, fax, faxEXT, name: String?
     let organization, postalCode: String?
-    let rawText: String
+    let rawText: String?
     let state, street1, street2, street3: String?
     let street4, telephone, telephoneEXT, unparsable: String?
 
@@ -916,7 +916,7 @@ struct RegistryDataBillingContact: Codable {
     let country, countryCode: String?
     let email, fax, faxEXT, name: String?
     let organization, postalCode: String?
-    let rawText: String
+    let rawText: String?
     let state, street1, street2, street3: String?
     let street4, telephone, telephoneEXT, unparsable: String?
 
@@ -1069,7 +1069,7 @@ extension RegistryDataNameServers {
 
 struct Regustrant: Codable {
     let city, name, organization, postalCode: String?
-    let rawText: String
+    let rawText: String?
     let state, street1, street2, street3: String?
     let street4: String?
     let unparsable: String
@@ -1147,7 +1147,7 @@ struct RegistryDataTechnicalContact: Codable {
     let country, countryCode: String?
     let email, fax, faxEXT, name: String?
     let organization, postalCode: String?
-    let rawText: String
+    let rawText: String?
     let state, street1, street2, street3: String?
     let street4, telephone, telephoneEXT, unparsable: String?
 
@@ -1246,7 +1246,7 @@ struct RegistryDataZoneContact: Codable {
     let country, countryCode: String?
     let email, fax, faxEXT, name: String?
     let organization, postalCode: String?
-    let rawText: String
+    let rawText: String?
     let state, street1, street2, street3: String?
     let street4, telephone, telephoneEXT, unparsable: String?
 
@@ -1345,7 +1345,7 @@ struct WhoisRecordTechnicalContact: Codable {
     let country, countryCode: String?
     let email, fax, faxEXT, name: String?
     let organization, postalCode: String?
-    let rawText: String
+    let rawText: String?
     let state, street1, street2, street3: String?
     let street4, telephone, telephoneEXT, unparsable: String?
 
@@ -1444,7 +1444,7 @@ struct WhoisRecordZoneContact: Codable {
     let country, countryCode: String?
     let email, fax, faxEXT, name: String?
     let organization, postalCode: String?
-    let rawText: String
+    let rawText: String?
     let state, street1, street2, street3: String?
     let street4, telephone, telephoneEXT, unparsable: String?
 
