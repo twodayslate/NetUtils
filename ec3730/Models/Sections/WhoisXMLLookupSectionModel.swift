@@ -71,12 +71,12 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
 
         let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         var input: [String: Any?] = ["domain": host, "url": url, "minimumBalance": api.creditsPerLookup - 1]
-        if api.requiresAddress, CachedLookupPolicy.target(for: url) == nil {
+        if api.requiresAddress, !usesFreeCache(for: url) {
             input["ipAddress"] = try await Self.resolve(host, ipv4Only: api.requiresIPv4)
         }
         try Task.checkCancellation()
         guard latestRequestID == requestID else { throw CancellationError() }
-        let response: JSONAny = try await service.query(input)
+        let response: JSONAny = try await service.query(queryParameters(input))
         try Task.checkCancellation()
         guard latestRequestID == requestID else { throw CancellationError() }
         let data = try JSONEncoder().encode(response)

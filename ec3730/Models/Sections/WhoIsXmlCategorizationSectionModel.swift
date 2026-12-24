@@ -115,13 +115,11 @@ class WhoIsXmlCategorizationSectionModel: HostSectionModel {
         return copyData
     }
 
-    private let cache = MemoryStorage<String, WhoIsXmlCategorizationResultV3>(config: .init(expiry: .seconds(15), countLimit: 3, totalCostLimit: 0))
-
     @discardableResult
     override func query(url: URL? = nil) async throws -> Data {
         reset()
 
-        guard let host = url?.host else {
+        guard url?.host != nil else {
             throw URLError(.badURL)
         }
         latestQueriedUrl = url
@@ -131,18 +129,12 @@ class WhoIsXmlCategorizationSectionModel: HostSectionModel {
             throw MoreStoreKitError.NotPurchased
         }
 
-        if CachedLookupPolicy.target(for: url) == nil, let record = try? cache.object(forKey: host + "v3") {
-            return try configure(with: record)
-        }
-
-        let response: WhoIsXmlCategorizationResultV3 = try await WhoisXml.CategorizationService.query(
+        let response: WhoIsXmlCategorizationResultV3 = try await WhoisXml.CategorizationService.query(queryParameters(
             [
                 "url": url,
                 "minimumBalance": 25,
             ]
-        )
-
-        if CachedLookupPolicy.target(for: url) == nil { cache.setObject(response, forKey: host) }
+        ))
 
         return try configure(with: response)
     }

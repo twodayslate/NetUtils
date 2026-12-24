@@ -29,6 +29,16 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
                    by: \.title).filter { $0.value.count > 1 }.keys
     )
 
+    @MainActor var querySettings: HostToolConfiguration?
+
+    /// Capture settings in the request so later defaults edits cannot change an in-flight query.
+    @MainActor
+    func queryParameters(_ parameters: [String: Any?]) -> [String: Any?] {
+        var parameters = parameters
+        parameters["toolSettings"] = querySettings ?? service.toolSettings(for: nil)
+        return parameters
+    }
+
     @MainActor @Published
     var dataToCopy: String?
     @MainActor @Published
@@ -50,20 +60,31 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
 
     @MainActor
     func canQuery(url: URL?) -> Bool {
-        CachedLookupPolicy.target(for: url) != nil || canQuery
+        usesFreeCache(for: url) || canQuery
     }
 
     @MainActor
-    func creditCost(for url: URL?) -> Int {
-        CachedLookupPolicy.target(for: url) != nil ? 0 : creditCost
+    func usesFreeCache(for url: URL?, configuration: HostToolConfiguration? = nil) -> Bool {
+        guard service.creditServiceID != nil else { return false }
+        return CachedLookupPolicy.target(for: url, configuration: configuration ?? querySettings ?? service.toolSettings(for: nil)) != nil
     }
 
     @MainActor
-    var creditCost: Int {
-        guard let feed = dataFeed as? DataFeedPurchaseProtocol, feed.userKey == nil,
+    func creditCost(for url: URL?, configuration: HostToolConfiguration? = nil) -> Int {
+        guard !usesFreeCache(for: url, configuration: configuration) else { return 0 }
+        return creditCost(configuration: configuration ?? querySettings ?? service.toolSettings(for: nil))
+    }
+
+    @MainActor
+    var creditCost: Int { creditCost(configuration: querySettings ?? service.toolSettings(for: nil)) }
+
+    @MainActor
+    func creditCost(configuration: HostToolConfiguration?) -> Int {
+        guard configuration?.isEnabled != false,
+              let feed = dataFeed as? DataFeedPurchaseProtocol, feed.userKey == nil,
               !StoreKitModel.shared.hasLegacyAccessAwaitingConversion(feed.purchaseGroup),
               let id = service.creditServiceID else { return 0 }
-        return CreditCatalog.serviceCharges[id] ?? 0
+        return CreditCatalog.charge(for: id, configuration: configuration) ?? 0
     }
 
     init(_ feed: DataFeed, service: Service) {

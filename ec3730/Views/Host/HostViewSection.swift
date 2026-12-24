@@ -4,6 +4,7 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var hostUsesFreeCache = false
+    @Entry var hostToolCreditCost: Int?
 }
 
 struct HostViewSection: View, Equatable, Identifiable, Hashable {
@@ -135,7 +136,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                               }
                               Button("Cancel", role: .cancel) {}
                           } message: {
-                              Text("This tool will stop running during lookups. Re-enable it in Manage Tools at the bottom of the filter menu.")
+                              Text("This tool will stop running during lookups. Re-enable it in Tools → Manage Tools.")
                           }
                           .sheet(isPresented: $shouldShare, content: {
                               ShareSheetView(activityItems: [sectionModel.dataToCopy ?? "Error"])

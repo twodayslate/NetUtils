@@ -7,6 +7,7 @@ struct HostLookupBarView: View {
     var creditBalance: Int?
     var isServerCached = false
     var creditTools: [HostCreditToolCost] = []
+    var configureTools: () -> Void = {}
     var lookup: () -> Void
     @FocusState private var isFocused: Bool
     @State private var showCreditSummary = false
@@ -63,6 +64,21 @@ struct HostLookupBarView: View {
                     .matchedTransitionSource(id: "host-credit-summary", in: creditTransition)
                     .accessibilityIdentifier("host-credit-estimate")
                     .accessibilityHint("Show the credit balance and lookup cost breakdown")
+
+                    Button {
+                        isFocused = false
+                        configureTools()
+                    } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .foregroundStyle(.tint)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isQuerying)
+                    .accessibilityLabel("Tools")
+                    .accessibilityIdentifier("host-query-tools")
+                    .accessibilityHint("Choose tools and options for this lookup only")
 
                     GlassBarButton(
                         title: "Lookup",
@@ -225,7 +241,7 @@ private struct HostCreditSummaryView: View {
                     }
                 } footer: {
                     if isServerCached {
-                        Text("This URL is free. Hosted results come from a shared 7-day server cache and may be up to 7 days old. If the server cannot provide a cached result, the lookup stops without using credits.")
+                        Text("These default tool settings qualify for the free shared 7-day server cache. Custom options use normal pricing. Results may be up to 7 days old. If the server cannot provide a cached result, the lookup stops without using credits.")
                     } else if maximumCost == 0 {
                         Text("These tools use no NetUtils credits.")
                     } else if store.creditBalance == nil {
@@ -249,7 +265,7 @@ private struct HostCreditSummaryView: View {
                     if isServerCached {
                         Text("Cached results use no NetUtils credits, including empty results.")
                     } else {
-                        Text("The actual charge may be lower. Cached results, failed lookups, and personal API keys use no NetUtils credits. Successful empty results are charged.")
+                        Text("The actual charge may be lower. Only default tool settings qualify for the free shared cache. Local cache hits, failed lookups, and personal API keys use no NetUtils credits. Successful empty results are charged.")
                     }
                 }
 

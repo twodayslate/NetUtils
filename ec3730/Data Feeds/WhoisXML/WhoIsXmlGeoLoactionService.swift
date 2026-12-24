@@ -7,8 +7,8 @@ class WhoIsXmlGeoLocationService: WhoisXMLService {
             return nil
         }
 
-        return WhoisXml.Endpoint(host: "ip-geolocation.whoisxmlapi.com", path: "/api/v1", queryItems: [
+        return WhoisXml.Endpoint(host: "ip-geolocation.whoisxmlapi.com", path: "/api/v1", queryItems: configuredQueryItems([
             URLQueryItem(name: "domain", value: domain),
-        ], serviceName: name, serviceId: id, token: WhoisXml.current.userKey, authenticationKey: "apiKey")
+        ], for: userData), serviceName: name, serviceId: id, token: WhoisXml.current.userKey, authenticationKey: "apiKey")
     }
 }

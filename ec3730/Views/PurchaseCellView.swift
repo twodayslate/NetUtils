@@ -4,6 +4,7 @@ import SwiftUI
 struct PurchaseCellView: View {
     @Environment(\.informationBackground) private var backgroundColor
     @Environment(\.selectedScreen) private var selectedScreen
+    @Environment(\.hostToolCreditCost) private var quotedCreditCost
     @EnvironmentObject var demoSheet: DemoSheet
     let group: PurchaseGroup
     @ObservedObject private var model = StoreKitModel.shared
@@ -11,8 +12,10 @@ struct PurchaseCellView: View {
     @State private var showMessage = false
     @State private var message = ""
 
+    private var creditCost: Int { quotedCreditCost ?? sectionModel.creditCost }
+
     private var pack: CreditCatalog.Pack? {
-        CreditCatalog.packs.first { $0.credits >= sectionModel.creditCost }
+        CreditCatalog.packs.first { $0.credits >= creditCost }
     }
 
     var body: some View {
@@ -21,7 +24,7 @@ struct PurchaseCellView: View {
                 .font(.headline)
             Text(sectionModel.service.description)
                 .font(.subheadline)
-            Text("This tool uses \(sectionModel.creditCost.formatted()) credits per hosted lookup.")
+            Text("This tool uses \(creditCost.formatted()) credits per hosted lookup.")
                 .font(.subheadline)
             if let balance = model.creditBalance {
                 Text("Available balance: \(max(0, balance).formatted()) credits")
@@ -56,7 +59,7 @@ struct PurchaseCellView: View {
             }
             .font(.footnote)
             .disabled(model.isProcessing)
-            Text("Credits are shared across paid tools and do not expire. Cached results and lookups using your own API key use no NetUtils credits.")
+            Text("Credits are shared across paid tools and do not expire. Shared cached lookups are free with default tool options. Local cache hits and lookups using your own API key use no NetUtils credits.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text("[Privacy Policy](https://zac.gorak.us/ios/privacy) · [Terms of Use](https://zac.gorak.us/ios/terms)")

@@ -58,7 +58,7 @@ class GoogleWebRiskSectionModel: HostSectionModel {
             throw MoreStoreKitError.NotPurchased
         }
 
-        let response: GoogleWebRiskRecordWrapper = try await GoogleWebRisk.lookupService.query(["uri": host])
+        let response: GoogleWebRiskRecordWrapper = try await service.query(queryParameters(["uri": host]))
 
         return try configure(with: response)
     }

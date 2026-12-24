@@ -15,9 +15,9 @@ class WhoisXmlContactsService: WhoisXMLService {
             return nil
         }
 
-        return WhoisXml.Endpoint(host: "website-contacts.whoisxmlapi.com", path: "/api/v1", queryItems: [
+        return WhoisXml.Endpoint(host: "website-contacts.whoisxmlapi.com", path: "/api/v1", queryItems: configuredQueryItems([
             URLQueryItem(name: "domainName", value: domain),
             URLQueryItem(name: "outputFormat", value: "JSON"),
-        ], serviceName: name, serviceId: id, token: WhoisXml.current.userKey, authenticationKey: "apiKey")
+        ], for: userData), serviceName: name, serviceId: id, token: WhoisXml.current.userKey, authenticationKey: "apiKey")
     }
 }

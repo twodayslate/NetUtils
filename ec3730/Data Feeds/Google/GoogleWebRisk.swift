@@ -105,8 +105,10 @@ extension GoogleWebRisk: DataFeedService {
             guard let uri = userData?["uri"] as? String else {
                 return nil
             }
-            let canonical = CachedLookupPolicy.target(for: URL(string: uri))?.absoluteString ?? uri
-            return GoogleWebRisk.Endpoint.lookup(uri: canonical)
+            let canonical = CachedLookupPolicy.target(for: URL(string: uri), configuration: toolSettings(for: userData))?.absoluteString ?? uri
+            let selected = toolSettings(for: userData)?.values["threatTypes"] ?? "MALWARE,SOCIAL_ENGINEERING,UNWANTED_SOFTWARE"
+            let threats = selected.split(separator: ",").compactMap { GoogleWebRisk.ThreatTypes(rawValue: String($0)) }
+            return GoogleWebRisk.Endpoint.lookup(uri: canonical, threats: threats)
         }
 
         func query<T: Codable>(_ userData: [String: Any?]?, completion block: ((Error?, T?) -> Void)?) {
@@ -121,10 +123,13 @@ extension GoogleWebRisk: DataFeedService {
         }
 
         func query<T: Decodable & Encodable>(_ userData: [String: Any?]?) async throws -> T {
-            guard let endpoint = endpoint(userData), endpoint.request != nil else {
+            let configuration = toolSettings(for: userData)
+            var input = userData
+            input?["toolSettings"] = configuration
+            guard let endpoint = endpoint(input), endpoint.request != nil else {
                 throw DataFeedError.invalidUrl
             }
-            let cacheTarget = CachedLookupPolicy.target(for: (userData?["uri"] as? String).flatMap(URL.init(string:)))
+            let cacheTarget = CachedLookupPolicy.target(for: (userData?["uri"] as? String).flatMap(URL.init(string:)), configuration: configuration)
             if let cacheTarget {
                 guard let gateway = endpoint as? GatewayDataFeedEndpoint else { throw CachedLookupPolicy.unavailable }
                 gateway.serverCacheTarget = cacheTarget
@@ -178,7 +183,7 @@ extension GoogleWebRisk: DataFeedService {
             let data = try await PaidLookupCoordinator.shared.perform(key: endpoint.cacheKey, serviceID: "webRisk",
                                                                       personalKey: (endpoint as? GatewayDataFeedEndpoint)?.token != nil,
                                                                       group: .webRisk, serverCached: cacheTarget != nil,
-                                                                      cache: cacheTarget == nil ? cache : nil) {
+                                                                      cache: cacheTarget == nil ? cache : nil, configuration: configuration) {
                 let data = try await endpoint.data(using: GoogleWebRisk.session)
                 _ = try decoder.decode(T.self, from: data)
                 return data

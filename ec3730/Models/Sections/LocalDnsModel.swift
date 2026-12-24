@@ -42,8 +42,11 @@ class LocalDnsModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
+        let family = (querySettings ?? service.toolSettings(for: nil))?.values["addressFamily"] ?? "all"
         let addresses: [String] = try await service.query(["host": host])
 
-        return try configure(addresses: addresses)
+        return try configure(addresses: addresses.filter {
+            family == "all" || (family == "ipv6" ? $0.contains(":") : !$0.contains(":"))
+        })
     }
 }

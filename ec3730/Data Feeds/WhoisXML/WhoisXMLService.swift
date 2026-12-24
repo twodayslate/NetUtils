@@ -48,12 +48,12 @@ class WhoisXMLService: Service {
         return WhoisXml.Endpoint(
             host: isReputation ? "domain-reputation.whoisxmlapi.com" : "www.whoisxmlapi.com",
             path: isReputation ? "/api/v1" : "/whoisserver/WhoisService",
-            queryItems: [
+            queryItems: configuredQueryItems([
                 URLQueryItem(name: "domainName", value: domain),
                 URLQueryItem(name: "outputFormat", value: "JSON"),
                 URLQueryItem(name: "da", value: "2"),
                 URLQueryItem(name: "ip", value: "1"),
-            ], serviceName: name, serviceId: id, token: WhoisXml.current.userKey, authenticationKey: "apiKey"
+            ], for: userData), serviceName: name, serviceId: id, token: WhoisXml.current.userKey, authenticationKey: "apiKey"
         )
     }
 
@@ -73,8 +73,10 @@ class WhoisXMLService: Service {
 
     func query<T: Codable>(_ userData: [String: Any?]?) async throws -> T {
         try Task.checkCancellation()
-        let cacheTarget = CachedLookupPolicy.target(for: userData?["url"] as? URL)
+        let configuration = toolSettings(for: userData)
+        let cacheTarget = CachedLookupPolicy.target(for: userData?["url"] as? URL, configuration: configuration)
         var input = userData
+        input?["toolSettings"] = configuration
         if let cacheTarget {
             input?["url"] = cacheTarget
             input?["domain"] = cacheTarget.host
@@ -91,16 +93,18 @@ class WhoisXMLService: Service {
         let cacheKey = endpoint.cacheKey
         let key = (endpoint as? GatewayDataFeedEndpoint)?.token
         let minimumBalance = userData?["minimumBalance"] as? Int ?? 50
+        let requiredBalance = minimumBalance + (configuration?.extraProviderCredits ?? 0)
         let data = try await PaidLookupCoordinator.shared.perform(key: cacheKey, serviceID: id,
                                                                   personalKey: key != nil, group: .whois,
                                                                   serverCached: cacheTarget != nil,
-                                                                  cache: cacheTarget == nil ? cache : nil, preflight: {
-            guard cacheTarget == nil else { return }
-            let availableBalance = try await self.balance(for: key)
-            guard availableBalance > minimumBalance else {
-                throw DataFeedError.lowBalance(balance: availableBalance)
-            }
-        }) {
+                                                                  cache: cacheTarget == nil && configuration?.bypassesCache != true ? cache : nil,
+                                                                  configuration: configuration, preflight: {
+                                                                      guard cacheTarget == nil else { return }
+                                                                      let availableBalance = try await self.balance(for: key)
+                                                                      guard availableBalance > requiredBalance else {
+                                                                          throw DataFeedError.lowBalance(balance: availableBalance)
+                                                                      }
+                                                                  }) {
             let (data, response) = try await endpoint.response(using: WhoisXml.session)
             try Task.checkCancellation()
             try Self.validate(data, response: response)
