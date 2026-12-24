@@ -51,7 +51,7 @@ class GoogleWebRiskSectionModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
-        guard canQuery else {
+        guard canQuery(url: url) else {
             throw MoreStoreKitError.NotPurchased
         }
 

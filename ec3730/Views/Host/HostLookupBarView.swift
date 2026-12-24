@@ -5,6 +5,7 @@ struct HostLookupBarView: View {
     var defaultText: String
     var isQuerying: Bool
     var creditBalance: Int?
+    var isServerCached = false
     var creditTools: [HostCreditToolCost] = []
     var lookup: () -> Void
     @FocusState private var isFocused: Bool
@@ -54,7 +55,7 @@ struct HostLookupBarView: View {
                         isFocused = false
                         showCreditSummary = true
                     } label: {
-                        HostCreditIndicator(balance: creditBalance, maximumCost: maximumCreditCost)
+                        HostCreditIndicator(balance: creditBalance, maximumCost: maximumCreditCost, isServerCached: isServerCached)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                     }
@@ -76,7 +77,7 @@ struct HostLookupBarView: View {
             }
         }
         .sheet(isPresented: $showCreditSummary) {
-            HostCreditSummaryView(tools: creditTools)
+            HostCreditSummaryView(tools: creditTools, isServerCached: isServerCached)
                 .navigationTransition(.zoom(sourceID: "host-credit-summary", in: creditTransition))
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
@@ -105,6 +106,7 @@ struct HostCreditToolCost: Identifiable {
 private struct HostCreditIndicator: View {
     let balance: Int?
     let maximumCost: Int
+    let isServerCached: Bool
 
     private var availability: HostCreditAvailability {
         HostCreditAvailability(balance: balance, maximumCost: maximumCost)
@@ -113,7 +115,9 @@ private struct HostCreditIndicator: View {
     var body: some View {
         HStack(spacing: 6) {
             HostCreditUsageRing(balance: balance, maximumCost: maximumCost)
-            if maximumCost == 0 {
+            if isServerCached {
+                Text("0 credits (cached)")
+            } else if maximumCost == 0 {
                 Text("Free lookup")
             } else {
                 Text("\(maximumCost.formatted()) credits")
@@ -127,6 +131,7 @@ private struct HostCreditIndicator: View {
     }
 
     private var usageDescription: Text {
+        if isServerCached { return Text("Uses no credits. Hosted results come from a shared 7-day server cache.") }
         guard maximumCost > 0 else { return Text("Uses no credits") }
         guard let balance else { return Text("Balance unavailable") }
         guard balance > 0 else { return Text("No credits available. Add credits before running this lookup.") }
@@ -195,6 +200,7 @@ private struct HostCreditUsageRing: View {
 
 private struct HostCreditSummaryView: View {
     let tools: [HostCreditToolCost]
+    let isServerCached: Bool
     @ObservedObject private var store = StoreKitModel.shared
     @Environment(\.dismiss) private var dismiss
 
@@ -217,7 +223,9 @@ private struct HostCreditSummaryView: View {
                         }
                     }
                 } footer: {
-                    if maximumCost == 0 {
+                    if isServerCached {
+                        Text("This URL is free. Hosted results come from a shared 7-day server cache and may be up to 7 days old. If the server cannot provide a cached result, the lookup stops without using credits.")
+                    } else if maximumCost == 0 {
                         Text("These tools use no NetUtils credits.")
                     } else if store.creditBalance == nil {
                         Text("Sign in to iCloud and connect to the internet to check your balance. Hosted lookups stay unavailable until your balance is verified.")
@@ -233,7 +241,11 @@ private struct HostCreditSummaryView: View {
                         }
                     }
                 } footer: {
-                    Text("The actual charge may be lower. Cached results, failed lookups, and personal API keys use no NetUtils credits. Successful empty results are charged.")
+                    if isServerCached {
+                        Text("Cached results use no NetUtils credits, including empty results.")
+                    } else {
+                        Text("The actual charge may be lower. Cached results, failed lookups, and personal API keys use no NetUtils credits. Successful empty results are charged.")
+                    }
                 }
 
                 Section {

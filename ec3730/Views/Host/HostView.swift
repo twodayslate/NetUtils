@@ -32,6 +32,8 @@ struct HostView: View {
 
     @FetchRequest(fetchRequest: HostDataGroup.fetchAllRequest(limit: 1)) var entries: FetchedResults<HostDataGroup>
 
+    private var lookupURL: URL? { CachedLookupPolicy.inputURL(draft.text, defaultText: defaultUrl) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
@@ -59,6 +61,7 @@ struct HostView: View {
 
                     ForEach(model.visibleSections) { section in
                         section
+                            .environment(\.hostUsesFreeCache, CachedLookupPolicy.target(for: lookupURL) != nil)
                             .id(section.id)
                             .onDrag {
                                 dragging = section
@@ -80,8 +83,9 @@ struct HostView: View {
         .safeAreaBar(edge: .bottom, spacing: 0) {
             HostLookupBarView(text: $draft.text, defaultText: defaultUrl, isQuerying: model.isQuerying,
                               creditBalance: store.creditBalance,
+                              isServerCached: CachedLookupPolicy.target(for: lookupURL) != nil,
                               creditTools: model.sections.map {
-                                  HostCreditToolCost(name: $0.sectionModel.service.name, credits: $0.sectionModel.creditCost)
+                                  HostCreditToolCost(name: $0.sectionModel.service.name, credits: $0.sectionModel.creditCost(for: lookupURL))
                               }) {
                 Task { await lookup() }
             }
@@ -153,23 +157,7 @@ struct HostView: View {
     /// iOS 15 todo: https://www.hackingwithswift.com/quick-start/swiftui/how-to-take-action-when-the-user-submits-a-textfield
     @MainActor
     func query(completion block: (([Error]) -> Void)? = nil) async {
-        var urlString = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        if urlString.isEmpty {
-            urlString = defaultUrl
-        }
-
-        guard let comps = URLComponents(string: urlString) else {
-            // display error
-            return
-        }
-
-        // we add the https:// for the user so they can just type google.com and things will still work
-        if comps.scheme == nil, !urlString.contains("://") {
-            urlString = "https://" + urlString
-        }
-
-        guard let url = URL(string: urlString)?.standardized, let _ = url.host else {
+        guard let url = lookupURL else {
             errors = [URLError(.badURL)]
             showErrors = true
             return

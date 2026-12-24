@@ -150,6 +150,26 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["API Key"].exists)
     }
 
+    func testFreeCachedURLsUpdateEstimateWhileEditing() {
+        openVC("Host")
+        let url = app.textFields["URL"]
+        XCTAssertTrue(url.waitForExistence(timeout: 5))
+        let credits = app.buttons["host-credit-estimate"]
+        let send = app.buttons["host-query-submit"]
+        if app.buttons["Clear URL"].exists { app.buttons["Clear URL"].tap() }
+        url.tap()
+        url.typeText("https://google.com")
+        XCTAssertTrue(credits.label.contains("0 credits (cached)"), credits.label)
+        XCTAssertTrue(send.isEnabled)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Get 500 credits")).firstMatch.exists,
+                       "Free URLs must not show a purchase prompt in empty tool cards")
+        attachScreenshot("Free cached lookup credit indicator")
+        url.typeText("/other")
+        XCTAssertFalse(credits.label.contains("(cached)"), credits.label)
+        app.buttons["Clear URL"].tap()
+        XCTAssertTrue(credits.label.contains("0 credits (cached)"), "The default URL is also cached")
+    }
+
     func testHostQueryCreditIndicatorOpensSummaryBelowURL() {
         openVC("Host")
         let url = app.textFields["URL"]
@@ -169,6 +189,9 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Lookup Credits"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Available credits"].exists)
         XCTAssertTrue(app.staticTexts["Maximum lookup cost"].exists)
+        if credits.label.contains("(cached)") {
+            XCTAssertTrue(app.staticTexts["Cached results use no NetUtils credits, including empty results."].exists)
+        }
         attachScreenshot("Credit summary from the query indicator")
         app.buttons["Cost by tool"].tap()
         XCTAssertTrue(app.staticTexts["WHOIS"].waitForExistence(timeout: 5))
