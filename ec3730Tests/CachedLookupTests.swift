@@ -88,12 +88,15 @@ final class CachedLookupTests: XCTestCase {
 
     func testUnsupportedCacheProtocolStopsBeforeLookupDispatch() async throws {
         try await withFixture {
-            CacheTestProtocol.mode = .unsupported
-            let endpoint = WhoisXml.Endpoint.balanceEndpoint(for: "1", with: nil)
-            endpoint.serverCacheTarget = URL(string: "https://google.com/")
-            do { _ = try await endpoint.data(using: WhoisXml.session); XCTFail("Expected cache protocol failure") } catch {}
-            XCTAssertEqual(CacheTestProtocol.requests.count, 1)
-            XCTAssertEqual(CacheTestProtocol.requests.first?.url?.path, "/_gateway/cache")
+            for mode in [CacheTestProtocol.Mode.unsupported, .legacy] {
+                CacheTestProtocol.reset()
+                CacheTestProtocol.mode = mode
+                let endpoint = WhoisXml.Endpoint.balanceEndpoint(for: "1", with: nil)
+                endpoint.serverCacheTarget = URL(string: "https://google.com/")
+                do { _ = try await endpoint.data(using: WhoisXml.session); XCTFail("Expected cache protocol failure") } catch {}
+                XCTAssertEqual(CacheTestProtocol.requests.count, 1)
+                XCTAssertEqual(CacheTestProtocol.requests.first?.url?.path, "/_gateway/cache")
+            }
         }
     }
 
@@ -105,6 +108,24 @@ final class CachedLookupTests: XCTestCase {
                 XCTFail("A direct endpoint must not receive free lookup dispatch")
             } catch {}
             XCTAssertTrue(CacheTestProtocol.requests.isEmpty)
+        }
+    }
+
+    func testRejectedFillCanRetryWithoutWalletAccessOrLiveFallback() async throws {
+        let storage = UnavailableCacheTestLedger()
+        try await withFixture(storage: storage) {
+            let service = WhoisXMLService(name: "cache retry", description: "", id: "1")
+            let input: [String: Any?] = ["domain": "google.com", "url": URL(string: "https://google.com/")!]
+            CacheTestProtocol.mode = .failure
+            do {
+                let _: JSONAny = try await service.query(input)
+                XCTFail("Expected an uncached fill failure")
+            } catch {}
+            CacheTestProtocol.mode = .hit
+            let _: JSONAny = try await service.query(input)
+            XCTAssertEqual(storage.calls, 0)
+            XCTAssertEqual(CacheTestProtocol.requests.filter { $0.value(forHTTPHeaderField: "x-gateway-cache-ttl") != nil }.count, 2)
+            XCTAssertTrue(CacheTestProtocol.requests.allSatisfy { $0.url?.path == "/_gateway/cache" || $0.value(forHTTPHeaderField: "x-gateway-cache-ttl") == "604800" })
         }
     }
 
@@ -166,7 +187,7 @@ private final class UnavailableCacheTestLedger: CreditLedgerStorage {
 }
 
 private final class CacheTestProtocol: URLProtocol {
-    enum Mode { case hit, unsupported, unconfirmed, expired, wrongTTL, failure }
+    enum Mode { case hit, unsupported, legacy, unconfirmed, expired, wrongTTL, failure }
     private static let lock = NSLock()
     private static var recorded = [URLRequest]()
     static var mode = Mode.hit
@@ -185,7 +206,7 @@ private final class CacheTestProtocol: URLProtocol {
         var data = Data()
         if capability {
             status = Self.mode == .unsupported ? 404 : 204
-            headers["x-gateway-cache-version"] = "1"
+            headers["x-gateway-cache-version"] = Self.mode == .legacy ? "1" : "2"
         } else {
             status = Self.mode == .failure ? 503 : 200
             let tool = request.value(forHTTPHeaderField: "x-gateway-service-id") ?? ""

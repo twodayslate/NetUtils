@@ -143,7 +143,7 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
             capability.cachePolicy = .reloadIgnoringLocalCacheData
             let (_, response) = try await session.data(for: capability, delegate: DataFeedRedirectDelegate.shared)
             guard let http = response as? HTTPURLResponse, http.statusCode == 204,
-                  http.value(forHTTPHeaderField: "x-gateway-cache-version") == "1" else {
+                  http.value(forHTTPHeaderField: "x-gateway-cache-version") == "2" else {
                 throw CachedLookupPolicy.unavailable
             }
         }
