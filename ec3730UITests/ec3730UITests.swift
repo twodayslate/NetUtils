@@ -49,8 +49,24 @@ class EC3730UITests: XCTestCase {
             XCTAssertTrue(app.otherElements["credit-usage-chart"].exists)
         }
         attachScreenshot("Credit usage with weekly graph and tool breakdown")
+        let chart = app.otherElements["credit-usage-chart"].firstMatch
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.4)).tap()
+        attachScreenshot("Selected day with hourly credit spending")
+        let clearSelection = app.buttons["credit-usage-clear-selection"]
+        XCTAssertTrue(clearSelection.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(app.otherElements["credit-usage-detail-chart"].exists)
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.4))
+            .press(forDuration: 0.1, thenDragTo: chart.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)))
+        XCTAssertTrue(clearSelection.exists, "The selection must persist after lifting a finger")
+        clearSelection.tap()
+        XCTAssertFalse(app.otherElements["credit-usage-detail-chart"].exists)
+        let chartTop = chart.frame.minY
+        chart.swipeUp()
+        XCTAssertTrue(!chart.exists || chart.frame.minY < chartTop, "A vertical swipe on the graph must scroll the page")
         let whois = app.buttons["credit-usage-tool-1"]
-        if !whois.isHittable { app.swipeUp() }
+        for _ in 0 ..< 4 where !whois.exists || !whois.isHittable {
+            app.swipeUp()
+        }
         whois.tap()
         XCTAssertTrue(app.navigationBars["WHOIS"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.otherElements["credit-usage-chart"].exists)

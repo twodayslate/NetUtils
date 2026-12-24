@@ -386,6 +386,7 @@
               "path": "Settings",
               "children": [
                 { "path": "CreditUsageView.swift", "target-membership": [ "ec3730/compile-sources" ] },
+                { "path": "CreditUsageChart.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "Settings.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "PageSettings.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "AppIconSelection.swift", "target-membership": [ "ec3730/compile-sources" ] },

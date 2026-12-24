@@ -6,6 +6,20 @@ tool for its own graph. Totals, charged lookup counts, and the most recent 20
 charges use the selected period. Empty buckets remain visible. Calendar boundaries
 and daylight-saving changes follow the user's calendar and time zone.
 
+The spending card uses stacked bars for the three leading tools and an Other
+tools group for the remaining spending. Its legend, detail chart, and tool list
+use matching colors. A dashed line shows the average per calendar bucket;
+daily and monthly averages include elapsed zero-spend days or months, excluding
+future buckets in the current period.
+
+Tap a bar or scrub horizontally to keep a selection after lifting your finger.
+Other bars become muted while the headline, legend, tool list, and recent charges
+follow the selected hour, day, or month. A selected day opens its hourly graph;
+a selected month in Year opens its daily graph. Show Day/Week/Month/Year clears
+the selection. Changing periods or choosing Current also clears it. Vertical
+gestures on the chart remain available to scroll the page. VoiceOver users can
+adjust the overview to move through buckets, including those with no spending.
+
 The source is the existing private CloudKit credit ledger, shared across devices
 and separated by App Store environment and iCloud account. A charged lookup stores
 its service ID when reserving credits and the charge time when committing. These
@@ -34,6 +48,10 @@ Simulator previews below use sample spending receipts, not real purchases or
 live paid lookups. The UI test fixture is available only in debug builds when
 both `UI-Testing` and `CreditUsage-Demo` launch arguments are present.
 
-| Settings | Overall spending | Tool spending |
+| Weekly overview | Selected day | Selected day · dark |
 | --- | --- | --- |
-| <img src="ui-previews/credit-usage/settings.png" width="250" alt="Credit Usage in the top Credits section of Settings"> | <img src="ui-previews/credit-usage/overview.png" width="250" alt="Weekly credit spending graph and totals"> | <img src="ui-previews/credit-usage/tool.png" width="250" alt="WHOIS spending graph and recent charges"> |
+| <img src="ui-previews/credit-usage/overview.png" width="250" alt="Stacked weekly credit spending, daily average, and totals"> | <img src="ui-previews/credit-usage/selected.png" width="250" alt="Selected day with muted overview bars and hourly spending"> | <img src="ui-previews/credit-usage/selected-dark.png" width="250" alt="Selected day with hourly spending in dark appearance"> |
+
+Additional previews: [Settings](ui-previews/credit-usage/settings.png),
+[tool spending](ui-previews/credit-usage/tool.png), and
+[weekly overview in dark appearance](ui-previews/credit-usage/overview-dark.png).

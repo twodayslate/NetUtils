@@ -39,6 +39,7 @@ struct CreditUsageBucket: Identifiable, Equatable {
     let end: Date
     var credits = 0
     var lookups = 0
+    var tools = [CreditToolUsage]()
     var id: Date {
         start
     }
@@ -109,6 +110,13 @@ struct CreditUsageReport: Equatable {
             if let index = buckets.firstIndex(where: { date >= $0.start && date < $0.end }) {
                 buckets[index].credits += entry.amount
                 buckets[index].lookups += 1
+                let id = Self.toolID(for: entry)
+                if let toolIndex = buckets[index].tools.firstIndex(where: { $0.id == id }) {
+                    buckets[index].tools[toolIndex].credits += entry.amount
+                    buckets[index].tools[toolIndex].lookups += 1
+                } else {
+                    buckets[index].tools.append(CreditToolUsage(id: id, credits: entry.amount, lookups: 1))
+                }
             }
             let id = Self.toolID(for: entry)
             var tool = tools[id] ?? CreditToolUsage(id: id)
@@ -121,16 +129,72 @@ struct CreditUsageReport: Equatable {
     }
 }
 
+struct CreditUsageSeries: Identifiable, Equatable {
+    static let otherID = "__other_tools__"
+    let id: String
+    let colorIndex: Int
+    var name: String {
+        id == Self.otherID ? String(localized: "Other tools") : CreditToolUsage(id: id).name
+    }
+}
+
+struct CreditUsageSegment: Identifiable, Equatable {
+    struct ID: Hashable {
+        let start: Date
+        let seriesID: String
+    }
+
+    let id: ID
+    let credits: Int
+}
+
+/// Keep series order and colors identical between the overview and its detail.
+struct CreditUsageChartData: Equatable {
+    let interval: DateInterval
+    let buckets: [CreditUsageBucket]
+    let series: [CreditUsageSeries]
+    let segments: [CreditUsageSegment]
+    let average: Double
+
+    init(report: CreditUsageReport, series: [CreditUsageSeries]? = nil, now: Date = .now) {
+        interval = report.interval
+        buckets = report.buckets
+        if let series {
+            self.series = series
+        } else {
+            var leading = report.tools.prefix(3).enumerated().map { CreditUsageSeries(id: $0.element.id, colorIndex: $0.offset) }
+            if report.tools.count > 3 { leading.append(CreditUsageSeries(id: CreditUsageSeries.otherID, colorIndex: 3)) }
+            self.series = leading
+        }
+        let leadingIDs = Set(self.series.filter { $0.id != CreditUsageSeries.otherID }.map(\.id))
+        let chartSeries = self.series
+        segments = report.buckets.flatMap { bucket in
+            chartSeries.map { series in
+                let amount = bucket.tools.filter {
+                    series.id == CreditUsageSeries.otherID ? !leadingIDs.contains($0.id) : $0.id == series.id
+                }.reduce(0) { $0 + $1.credits }
+                return CreditUsageSegment(id: .init(start: bucket.start, seriesID: series.id), credits: amount)
+            }
+        }
+        let elapsed = report.buckets.filter { $0.start <= now }
+        average = Double(elapsed.reduce(0) { $0 + $1.credits }) / Double(max(1, elapsed.count))
+    }
+}
+
 @MainActor @Observable
 final class CreditUsageModel {
     enum Status: Equatable { case loading, loaded, failed }
     let toolID: String?
     var period: CreditUsagePeriod {
-        didSet { rebuild() }
+        didSet { rebuild(resetSelection: true) }
     }
 
     private(set) var anchor: Date
     private(set) var report: CreditUsageReport
+    private(set) var chart: CreditUsageChartData
+    private(set) var selectedBucket: CreditUsageBucket?
+    private(set) var detailChart: CreditUsageChartData?
+    private(set) var focusedEntries = [CreditLedgerEntry]()
     private(set) var status = Status.loading
     private(set) var lastUpdated: Date?
     @ObservationIgnored private var entries = [CreditLedgerEntry]()
@@ -139,13 +203,17 @@ final class CreditUsageModel {
     @ObservationIgnored private var calendar: Calendar
 
     init(toolID: String? = nil, period: CreditUsagePeriod = .week, anchor: Date = .now,
-         calendar: Calendar = .autoupdatingCurrent, loader: @escaping () async throws -> [CreditLedgerEntry]) {
+         calendar: Calendar = .autoupdatingCurrent, selection: Date? = nil,
+         loader: @escaping () async throws -> [CreditLedgerEntry]) {
         self.toolID = toolID
         self.period = period
         self.anchor = anchor
         self.calendar = calendar
         self.loader = loader
-        report = .make(entries: [], period: period, anchor: anchor, toolID: toolID, calendar: calendar)
+        let initialReport = CreditUsageReport.make(entries: [], period: period, anchor: anchor, toolID: toolID, calendar: calendar)
+        report = initialReport
+        chart = CreditUsageChartData(report: initialReport)
+        select(at: selection)
     }
 
     func reload() async {
@@ -171,14 +239,14 @@ final class CreditUsageModel {
         entries = []
         lastUpdated = nil
         status = .loading
-        rebuild()
+        rebuild(resetSelection: true)
     }
 
     func move(by amount: Int) {
         guard let date = calendar.date(byAdding: period.component, value: amount, to: anchor),
               calendar.dateInterval(of: period.component, for: date)!.start <= Date.now else { return }
         anchor = date
-        rebuild()
+        rebuild(resetSelection: true)
     }
 
     var canMoveForward: Bool {
@@ -186,10 +254,59 @@ final class CreditUsageModel {
     }
 
     func showCurrent() {
-        anchor = .now; rebuild()
+        anchor = .now; rebuild(resetSelection: true)
     }
 
-    private func rebuild() {
+    var focusedTools: [CreditToolUsage] {
+        (selectedBucket?.tools ?? report.tools).sorted { $0.credits == $1.credits ? $0.id < $1.id : $0.credits > $1.credits }
+    }
+
+    var detailPeriod: CreditUsagePeriod? {
+        switch period {
+        case .week, .month: .day
+        case .year: .month
+        case .day: nil
+        }
+    }
+
+    func select(at date: Date?) {
+        let bucket = date.flatMap { date in report.buckets.first { date >= $0.start && date < $0.end } }
+        guard bucket?.id != selectedBucket?.id else { return }
+        selectedBucket = bucket
+        rebuildFocus()
+    }
+
+    /// Also used by VoiceOver's adjustable chart action, including zero-spend buckets.
+    func moveSelection(by amount: Int) {
+        let current = selectedBucket.flatMap { bucket in report.buckets.firstIndex { $0.id == bucket.id } }
+        let index = min(max((current ?? (amount > 0 ? -1 : report.buckets.count)) + amount, 0), report.buckets.count - 1)
+        select(at: report.buckets[index].start)
+    }
+
+    private func rebuild(resetSelection: Bool = false) {
+        let selected = resetSelection ? nil : selectedBucket?.id
         report = .make(entries: entries, period: period, anchor: anchor, toolID: toolID, calendar: calendar)
+        chart = CreditUsageChartData(report: report)
+        selectedBucket = report.buckets.first { $0.id == selected }
+        rebuildFocus()
+    }
+
+    private func rebuildFocus() {
+        guard let selectedBucket else {
+            focusedEntries = report.entries
+            detailChart = nil
+            return
+        }
+        focusedEntries = report.entries.filter {
+            let date = $0.spentAt ?? $0.createdAt
+            return date >= selectedBucket.start && date < selectedBucket.end
+        }
+        if let detailPeriod {
+            let detail = CreditUsageReport.make(entries: focusedEntries, period: detailPeriod,
+                                                anchor: selectedBucket.start, calendar: calendar)
+            detailChart = CreditUsageChartData(report: detail, series: chart.series)
+        } else {
+            detailChart = nil
+        }
     }
 }

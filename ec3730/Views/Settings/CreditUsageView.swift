@@ -1,4 +1,3 @@
-import Charts
 import CloudKit
 import SwiftUI
 
@@ -9,7 +8,7 @@ struct CreditUsageView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     init(wallet: CreditWallet? = nil, toolID: String? = nil,
-         period: CreditUsagePeriod = .week, anchor: Date = .now) {
+         period: CreditUsagePeriod = .week, anchor: Date = .now, selection: Date? = nil) {
         let wallet = wallet ?? StoreKitModel.shared.wallet
         self.wallet = wallet
         var loader: () async throws -> [CreditLedgerEntry] = { try await wallet.spendingHistory() }
@@ -19,7 +18,8 @@ struct CreditUsageView: View {
                 loader = { CreditUsageDemo.entries() }
             }
         #endif
-        _model = State(initialValue: CreditUsageModel(toolID: toolID, period: period, anchor: anchor, loader: loader))
+        _model = State(initialValue: CreditUsageModel(toolID: toolID, period: period, anchor: anchor,
+                                                      selection: selection, loader: loader))
     }
 
     private var title: String {
@@ -30,29 +30,35 @@ struct CreditUsageView: View {
         @Bindable var model = model
         List {
             Section {
-                Picker("Time period", selection: $model.period) {
-                    ForEach(CreditUsagePeriod.allCases) { period in
-                        Text(period.title).tag(period)
+                VStack(spacing: 8) {
+                    Picker("Time period", selection: $model.period) {
+                        ForEach(CreditUsagePeriod.allCases) { period in
+                            Text(period.title).tag(period)
+                        }
                     }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("credit-usage-period")
-                HStack {
-                    Button { model.move(by: -1) } label: { Image(systemName: "chevron.left") }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("credit-usage-period")
+                    HStack {
+                        Button { model.move(by: -1) } label: {
+                            Image(systemName: "chevron.left").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        }
                         .accessibilityLabel("Previous period")
-                        .frame(minWidth: 44, minHeight: 44)
-                    Spacer()
-                    CreditUsageDateLabel(interval: model.report.interval, period: model.period)
-                        .font(.subheadline)
-                        .multilineTextAlignment(.center)
-                        .accessibilityIdentifier("credit-usage-date-range")
-                    Spacer()
-                    Button { model.move(by: 1) } label: { Image(systemName: "chevron.right") }
+                        Spacer()
+                        CreditUsageDateLabel(interval: model.report.interval, period: model.period)
+                            .font(.subheadline)
+                            .multilineTextAlignment(.center)
+                            .accessibilityIdentifier("credit-usage-date-range")
+                        Spacer()
+                        Button { model.move(by: 1) } label: {
+                            Image(systemName: "chevron.right").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        }
                         .accessibilityLabel("Next period")
-                        .frame(minWidth: 44, minHeight: 44)
                         .disabled(!model.canMoveForward)
+                    }
+                    .buttonStyle(.borderless)
                 }
-                .buttonStyle(.borderless)
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                .listRowBackground(Color.clear)
             }
 
             if model.status == .loading, model.lastUpdated == nil {
@@ -72,21 +78,31 @@ struct CreditUsageView: View {
                 }
             }
             if model.lastUpdated != nil {
-                CreditUsageSummarySection(report: model.report, period: model.period)
+                Section {
+                    CreditUsageSpendingCard(model: model)
+                } footer: {
+                    if let date = model.lastUpdated {
+                        Text("Updated \(date, format: .dateTime.month().day().hour().minute())")
+                    }
+                }
                 if model.toolID == nil {
-                    Section("By Tool") {
-                        ForEach(model.report.tools) { tool in
+                    Section(model.selectedBucket == nil ? "By Tool" : "Tools in Selection") {
+                        ForEach(model.focusedTools) { tool in
                             NavigationLink {
-                                CreditUsageView(wallet: wallet, toolID: tool.id, period: model.period, anchor: model.anchor)
+                                CreditUsageView(wallet: wallet, toolID: tool.id,
+                                                period: model.selectedBucket == nil ? model.period : (model.detailPeriod ?? model.period),
+                                                anchor: model.selectedBucket?.start ?? model.anchor,
+                                                selection: model.period == .day ? model.selectedBucket?.start : nil)
                             } label: {
-                                CreditUsageToolRow(tool: tool)
+                                CreditUsageToolRow(tool: tool, total: model.selectedBucket?.credits ?? model.report.credits,
+                                                   colorIndex: model.chart.series.first { $0.id == tool.id }?.colorIndex ?? 3)
                             }
                             .accessibilityIdentifier("credit-usage-tool-\(tool.id)")
                         }
-                        if model.report.tools.isEmpty { Text("No credits spent in this period.").foregroundStyle(.secondary) }
+                        if model.focusedTools.isEmpty { Text("No credits spent in this period.").foregroundStyle(.secondary) }
                     }
                 }
-                CreditUsageActivitySection(entries: model.report.entries)
+                CreditUsageActivitySection(entries: model.focusedEntries)
             }
             Section {
                 Text("Only completed credit charges appear here. Failed lookups, cached results, personal API keys, and released reservations use no credits. Purchases and subscription grants are not spending.")
@@ -96,6 +112,7 @@ struct CreditUsageView: View {
             .foregroundStyle(.secondary)
         }
         .listStyle(.insetGrouped)
+        .contentMargins(.top, 12, for: .scrollContent)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -128,69 +145,24 @@ private struct CreditUsageDateLabel: View {
     }
 }
 
-private struct CreditUsageSummarySection: View {
-    let report: CreditUsageReport
-    let period: CreditUsagePeriod
-    @State private var selectedDate: Date?
-
-    private var selectedBucket: CreditUsageBucket? {
-        guard let selectedDate else { return nil }
-        return report.buckets.first { selectedDate >= $0.start && selectedDate < $0.end }
-    }
-
-    var body: some View {
-        Section {
-            LabeledContent("Credits spent") {
-                Text(report.credits, format: .number).font(.title2.bold()).monospacedDigit()
-            }
-            .accessibilityIdentifier("credit-usage-total")
-            LabeledContent("Charged lookups", value: report.lookups.formatted())
-                .accessibilityIdentifier("credit-usage-lookup-count")
-            Chart(report.buckets) { bucket in
-                BarMark(x: .value("Date", bucket.start, unit: period.bucketComponent), y: .value("Credits", bucket.credits))
-                    .foregroundStyle(.tint)
-                    .accessibilityLabel(Text(bucket.start, format: period == .day ? .dateTime.hour() : .dateTime.month().day()))
-                    .accessibilityValue(Text("\(bucket.credits.formatted()) credits, \(bucket.lookups.formatted()) charged lookups"))
-                if let selectedBucket, bucket.id == selectedBucket.id {
-                    RuleMark(x: .value("Selected date", bucket.start))
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                }
-            }
-            .chartXScale(domain: report.interval.start ... report.interval.end)
-            .chartYScale(domain: 0 ... max(1, report.buckets.map(\.credits).max() ?? 0))
-            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) }
-            .chartXSelection(value: $selectedDate)
-            .frame(height: 200)
-            .accessibilityIdentifier("credit-usage-chart")
-            if let bucket = selectedBucket {
-                LabeledContent {
-                    Text("\(bucket.credits.formatted()) credits")
-                } label: {
-                    Text(bucket.start, format: period == .day ? .dateTime.hour() : .dateTime.month().day())
-                }
-                .font(.caption)
-            }
-        } header: {
-            Text("Spending")
-        } footer: {
-            Text("Touch and drag across the graph to inspect a time period.")
-        }
-        .onChange(of: report.interval) { selectedDate = nil }
-    }
-}
-
 private struct CreditUsageToolRow: View {
     let tool: CreditToolUsage
+    let total: Int
+    let colorIndex: Int
+
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
                 Text(tool.name)
-                Text("\(tool.lookups.formatted()) charged lookups").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text("\(tool.credits.formatted()) credits").foregroundStyle(.secondary).monospacedDigit()
             }
-            Spacer()
-            Text("\(tool.credits.formatted()) credits").monospacedDigit()
+            ProgressView(value: Double(tool.credits), total: Double(max(1, total)))
+                .tint(CreditUsagePalette.color(colorIndex))
+                .accessibilityHidden(true)
+            Text("\(tool.lookups.formatted()) charged lookups").font(.caption).foregroundStyle(.secondary)
         }
+        .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
     }
 }
@@ -221,12 +193,18 @@ private struct CreditUsageActivitySection: View {
         static func entries() -> [CreditLedgerEntry] {
             let calendar = Calendar.current
             let start = calendar.dateInterval(of: .weekOfYear, for: .now)!.start
-            return (0 ..< 6).flatMap { day -> [CreditLedgerEntry] in
+            return (0 ..< 7).flatMap { day -> [CreditLedgerEntry] in
                 let date = calendar.date(byAdding: .day, value: day, to: start)!
-                let services: [String] = ["1", "26", "20"]
-                return services.enumerated().map { index, service in
-                    CreditLedgerEntry(id: "demo-\(day)-\(service)", amount: (day + 1) * (index + 1) * 14,
-                                      kind: .spent, revoked: false, createdAt: date, serviceID: service, spentAt: date)
+                let services: [String] = ["1", "26", "20", "8", "webRisk"]
+                return (0 ..< 24).flatMap { hour -> [CreditLedgerEntry] in
+                    let time = calendar.date(byAdding: .hour, value: hour, to: date)!
+                    guard time <= .now else { return [] }
+                    return services.enumerated().compactMap { index, service -> CreditLedgerEntry? in
+                        guard (hour + index + day) % 4 == 0 else { return nil }
+                        let amount = ((day + hour + index) % 5 + 1) * (index + 1) * 8
+                        return CreditLedgerEntry(id: "demo-\(day)-\(hour)-\(service)", amount: amount,
+                                                 kind: .spent, revoked: false, createdAt: time, serviceID: service, spentAt: time)
+                    }
                 }
             }
         }
