@@ -488,6 +488,7 @@
         { "path": "CachedLookupTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "HostLookupCrashTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "WhoisXMLHostTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
+        { "path": "WhoisXMLServiceTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CloudflareFamilyDNSTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "Info.plist" },
       ],
