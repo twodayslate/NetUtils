@@ -103,7 +103,7 @@ struct HostView: View {
         .background(Color(UIColor.systemGroupedBackground))
         .navigationBarTitle("Host Information", displayMode: .inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(id: "host-tool-filter", placement: .topBarTrailing) {
                 HostToolFilterMenu(showSettings: $showToolSettings)
             }
             ToolbarItem(placement: .navigationBarTrailing, content: {
@@ -246,15 +246,27 @@ private struct HostToolFilterMenu: View {
                 Button("Show All Tools") {
                     withAnimation { model.hiddenTools = [] }
                 }
-                .disabled(!isFiltered)
+                .menuActionDismissBehavior(.disabled)
             } header: {
                 Text("Shown Tools · Hidden tools still run")
             }
         } label: {
-            Label("Filter Tools", systemImage: isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+            HostToolFilterLabel()
         }
         .accessibilityIdentifier("host-tool-filter")
         .accessibilityValue(isFiltered ? "Filtered" : "All enabled tools shown")
+    }
+}
+
+/// Keep the base symbol stable so changing the filter state doesn't replace
+/// the open menu's presenting toolbar button.
+private struct HostToolFilterLabel: View {
+    @EnvironmentObject private var model: HostViewModel
+
+    var body: some View {
+        let isFiltered = model.visibleSections.count != model.sections.count
+        Label("Filter Tools", systemImage: "line.3.horizontal.decrease")
+            .symbolVariant(isFiltered ? .circle.fill : .none)
     }
 }
 

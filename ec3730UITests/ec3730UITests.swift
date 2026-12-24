@@ -513,6 +513,50 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(whois.waitForExistence(timeout: 5))
     }
 
+    func testHostToolFilterStaysOpenForMultipleSelections() {
+        openVC("Host")
+        let filter = app.buttons["host-tool-filter"]
+        let localDNS = app.otherElements["host-tool-Simple IP Lookup"]
+        let whois = app.otherElements["host-tool-Free WHOIS"]
+        XCTAssertTrue(localDNS.waitForExistence(timeout: 5))
+        XCTAssertTrue(whois.exists)
+
+        filter.tap()
+        let localDNSOption = app.collectionViews.buttons["Simple IP Lookup"]
+        let whoisOption = app.collectionViews.buttons["WHOIS"]
+        XCTAssertTrue(localDNSOption.waitForExistence(timeout: 5))
+        localDNSOption.tap()
+        XCTAssertTrue(localDNSOption.waitForExistence(timeout: 5), "Selecting a filter must keep the menu open")
+        XCTAssertTrue(whoisOption.isHittable)
+        whoisOption.tap()
+        XCTAssertTrue(whoisOption.waitForExistence(timeout: 5), "A second filter must also keep the menu open")
+        attachScreenshot("Host filter menu - two tools hidden without reopening")
+
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+        XCTAssertTrue(localDNS.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(whois.exists)
+        attachScreenshot("Host toolbar - filtered tools indicator")
+
+        filter.tap()
+        let showAll = app.buttons["Show All Tools"]
+        for _ in 0 ..< 6 where !showAll.isHittable {
+            app.collectionViews.firstMatch.swipeUp()
+        }
+        showAll.tap()
+        XCTAssertTrue(showAll.waitForExistence(timeout: 5), "Show All Tools must keep the menu open")
+        attachScreenshot("Host filter menu - Show All Tools keeps the menu open")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+        XCTAssertTrue(localDNS.waitForExistence(timeout: 5))
+        XCTAssertTrue(whois.exists)
+        attachScreenshot("Host toolbar - all tools shown")
+
+        filter.tap()
+        app.buttons["Manage Tools"].tap()
+        XCTAssertTrue(app.navigationBars["Tools"].waitForExistence(timeout: 5))
+        app.buttons["close-host-tool-settings"].tap()
+        XCTAssertTrue(localDNSOption.waitForNonExistence(timeout: 5), "Manage Tools must dismiss the filter menu")
+    }
+
     func testHostToolFilterKeepsHiddenToolsEnabled() {
         openVC("Host")
         let filter = app.buttons["host-tool-filter"]
@@ -569,6 +613,7 @@ class EC3730UITests: XCTestCase {
             app.collectionViews.firstMatch.swipeUp()
         }
         showAll.tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         app.buttons["History"].tap()
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
