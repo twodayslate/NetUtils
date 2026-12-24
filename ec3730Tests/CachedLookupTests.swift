@@ -1,0 +1,183 @@
+import AppServices
+import XCTest
+@testable import ec3730
+
+@MainActor
+final class CachedLookupTests: XCTestCase {
+    func testExactAllowlistAndInputNormalization() throws {
+        for value in ["zac.gorak.us", "https://zac.gorak.us/ios", "google.com", "https://GOOGLE.COM:443/", "https://apple.com", "https://amazon.com/"] {
+            XCTAssertNotNil(CachedLookupPolicy.target(for: CachedLookupPolicy.inputURL(value)), value)
+        }
+        XCTAssertEqual(CachedLookupPolicy.target(for: CachedLookupPolicy.inputURL("  "))?.absoluteString, "https://google.com/")
+        for value in ["http://google.com", "https://www.google.com", "https://google.com/path", "https://google.com/?q=1", "https://google.com/#fragment", "https://user@google.com", "https://google.com:8443", "https://zac.gorak.us/ios/", "https://zac.gorak.us/other", "https://example.com"] {
+            XCTAssertNil(CachedLookupPolicy.target(for: CachedLookupPolicy.inputURL(value)), value)
+        }
+    }
+
+    func testCachedTransportUsesDedicatedRouteAndExcludesPersonalCredentials() throws {
+        let endpoint = WhoisXml.Endpoint.balanceEndpoint(for: "1", with: "personal-fixture")
+        let liveKey = endpoint.cacheKey
+        endpoint.serverCacheTarget = URL(string: "https://google.com/")
+        let request = try XCTUnwrap(endpoint.request)
+        XCTAssertEqual(request.url?.path, "/_gateway/netutils-cache/v1/lookup")
+        let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
+        XCTAssertEqual(items, [URLQueryItem(name: "tool", value: "1"), URLQueryItem(name: "target", value: "https://google.com/")])
+        XCTAssertNil(request.value(forHTTPHeaderField: "x-gateway-service-token"))
+        XCTAssertNotEqual(endpoint.cacheKey, liveKey)
+        XCTAssertFalse(endpoint.cacheKey.contains("personal-fixture"))
+    }
+
+    func testAllHostedSectionsRunAtZeroBalanceWithoutICloudOrProviderBalanceRequests() async throws {
+        let storage = UnavailableCacheTestLedger()
+        try await withFixture(storage: storage) {
+            let defaults = UserDefaults(suiteName: UUID().uuidString)!
+            let model = HostViewModel(defaults: defaults)
+            let sections = HostSectionModel.availableModels().filter { $0.service.creditServiceID != nil }
+            model.sections = sections.map { HostViewSection(model: model, sectionModel: $0) }
+            let target = URL(string: "https://google.com/")!
+            XCTAssertEqual(sections.count, 23)
+            XCTAssertEqual(model.estimatedCreditCost(for: target), 0)
+            XCTAssertGreaterThan(model.estimatedCreditCost(for: URL(string: "https://example.com")), 0)
+            for section in sections { XCTAssertTrue(section.canQuery(url: target), section.service.name) }
+            for _ in 0 ..< 2 {
+                var completed = false
+                await model.query(url: target) { outcome in
+                    guard case let .completed(errors) = outcome else { return XCTFail("Cached queries must not require the wallet") }
+                    XCTAssertTrue(errors.isEmpty, errors.map(\.localizedDescription).joined(separator: "\n"))
+                    completed = true
+                }
+                XCTAssertTrue(completed)
+            }
+            XCTAssertEqual(CacheTestProtocol.requests.filter { $0.url?.path.hasSuffix("/lookup") == true }.count, 46,
+                           "Every cached lookup must revalidate the server TTL, rather than reuse live or stale device caches")
+            XCTAssertTrue(CacheTestProtocol.requests.allSatisfy { $0.url?.path.hasPrefix("/_gateway/netutils-cache/v1") == true })
+            XCTAssertEqual(storage.calls, 0)
+            XCTAssertNil(StoreKitModel.shared.creditBalance)
+            XCTAssertFalse(StoreKitModel.shared.hasCheckedEntitlements)
+        }
+    }
+
+    func testUnsupportedCacheProtocolStopsBeforeLookupDispatch() async throws {
+        try await withFixture {
+            CacheTestProtocol.mode = .unsupported
+            let endpoint = WhoisXml.Endpoint.balanceEndpoint(for: "1", with: nil)
+            endpoint.serverCacheTarget = URL(string: "https://google.com/")
+            do { _ = try await endpoint.data(using: WhoisXml.session); XCTFail("Expected cache protocol failure") } catch {}
+            XCTAssertEqual(CacheTestProtocol.requests.count, 1)
+            XCTAssertEqual(CacheTestProtocol.requests.first?.url?.path, "/_gateway/netutils-cache/v1")
+        }
+    }
+
+    func testCachedQueryCannotUseAnEndpointWithoutTheServerCacheContract() async throws {
+        try await withFixture {
+            let service = DirectCacheTestService(name: "direct", description: "", id: "1")
+            do {
+                let _: JSONAny = try await service.query(["domain": "google.com", "url": URL(string: "https://google.com/")!])
+                XCTFail("A direct endpoint must not receive free lookup dispatch")
+            } catch {}
+            XCTAssertTrue(CacheTestProtocol.requests.isEmpty)
+        }
+    }
+
+    func testUnconfirmedExpiredWrongTargetAndUnavailableResponsesNeverDeliverFreeData() async throws {
+        try await withFixture {
+            let service = WhoisXMLService(name: "cache test", description: "", id: "1")
+            for mode in [CacheTestProtocol.Mode.unconfirmed, .expired, .wrongTarget, .failure] {
+                CacheTestProtocol.mode = mode
+                do {
+                    let _: JSONAny = try await service.query(["domain": "google.com", "url": URL(string: "https://google.com/")!])
+                    XCTFail("Expected a confirmed fresh cache response")
+                } catch {}
+            }
+            XCTAssertEqual(CacheTestProtocol.requests.filter { $0.url?.path.hasSuffix("/lookup") == true }.count, 4)
+        }
+    }
+
+    private func withFixture(storage: UnavailableCacheTestLedger = UnavailableCacheTestLedger(), operation: () async throws -> Void) async throws {
+        let store = StoreKitModel.shared
+        let authentication = GatewayDataFeedEndpoint.authenticationProvider
+        let whoisSession = WhoisXml.session
+        let googleSession = GoogleWebRisk.session
+        let whoisKey = WhoisXml.current.userKey
+        let googleKey = GoogleWebRisk.current.userKey
+        StoreKitModel.shared = StoreKitModel(wallet: CreditWallet(storage: storage), defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        GatewayDataFeedEndpoint.authenticationProvider = { .developerKey("cache-fixture-developer-key") }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CacheTestProtocol.self]
+        let session = URLSession(configuration: configuration)
+        WhoisXml.session = session
+        GoogleWebRisk.session = session
+        WhoisXml.current.userKey = nil
+        GoogleWebRisk.current.userKey = nil
+        CacheTestProtocol.reset()
+        defer {
+            session.invalidateAndCancel()
+            WhoisXml.session = whoisSession
+            GoogleWebRisk.session = googleSession
+            WhoisXml.current.userKey = whoisKey
+            GoogleWebRisk.current.userKey = googleKey
+            GatewayDataFeedEndpoint.authenticationProvider = authentication
+            StoreKitModel.shared = store
+        }
+        try await operation()
+    }
+}
+
+private final class DirectCacheTestService: WhoisXMLService {
+    override func endpoint(_: [String: Any?]?) -> DataFeedEndpoint? {
+        DataFeedEndpoint(host: "provider.example", path: "/lookup")
+    }
+}
+
+private final class UnavailableCacheTestLedger: CreditLedgerStorage {
+    var calls = 0
+    func accountToken() async throws -> UUID { calls += 1; throw CreditError.unavailable }
+    func snapshot() async throws -> CreditBalanceSnapshot { calls += 1; throw CreditError.unavailable }
+    func apply(_: CreditLedgerMutation) async throws -> CreditLedgerResult { calls += 1; throw CreditError.unavailable }
+}
+
+private final class CacheTestProtocol: URLProtocol {
+    enum Mode { case hit, unsupported, unconfirmed, expired, wrongTarget, failure }
+    private static let lock = NSLock()
+    private static var recorded = [URLRequest]()
+    static var mode = Mode.hit
+    static var requests: [URLRequest] { lock.lock(); defer { lock.unlock() }; return recorded }
+    static func reset() { lock.lock(); defer { lock.unlock() }; recorded = []; mode = .hit }
+    override class func canInit(with _: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        Self.lock.lock(); Self.recorded.append(request); Self.lock.unlock()
+        let url = request.url!
+        let capability = url.path == "/_gateway/netutils-cache/v1"
+        var headers = [String: String]()
+        let status: Int
+        var data = Data()
+        if capability {
+            status = Self.mode == .unsupported ? 404 : 204
+            headers["x-netutils-cache-protocol"] = "1"
+        } else {
+            status = Self.mode == .failure ? 503 : 200
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let tool = query.first { $0.name == "tool" }?.value ?? ""
+            let target = query.first { $0.name == "target" }?.value ?? ""
+            headers["x-netutils-cache"] = Self.mode == .unconfirmed ? nil : "hit"
+            headers["x-netutils-cache-target"] = Self.mode == .wrongTarget ? "https://example.com/" : target
+            headers["x-netutils-cache-expires"] = String(Int(Date.now.timeIntervalSince1970) + (Self.mode == .expired ? -1 : 600))
+            let audit = #"{"createdDate":"2026-01-01","updatedDate":"2026-01-01"}"#
+            if tool == "1" {
+                data = Data("{\"WhoisRecord\":{\"audit\":\(audit),\"registryData\":{\"audit\":\(audit),\"domainName\":\"google.com\",\"parseCode\":0,\"rawText\":\"\",\"whoisServer\":\"\"}}}".utf8)
+            } else if tool == "26" {
+                data = Data("{\"DNSData\":{\"domainName\":\"google.com\",\"types\":[],\"dnsTypes\":\"_all\",\"audit\":\(audit),\"dnsRecords\":[]}}".utf8)
+            } else if tool == "whoisxml-website-screenshot" {
+                let fixture = try! JSONDecoder().decode([String: String].self, from: Data(WhoisXMLHostAPI.screenshot.demoJSON.utf8))
+                data = Data(fixture["imageBase64"]!.utf8)
+            } else { data = Data("{}".utf8) }
+        }
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        if !data.isEmpty { client?.urlProtocol(self, didLoad: data) }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}

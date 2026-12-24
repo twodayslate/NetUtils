@@ -123,6 +123,11 @@ extension GoogleWebRisk: DataFeedService {
             guard let endpoint = endpoint(userData), endpoint.request != nil else {
                 throw DataFeedError.invalidUrl
             }
+            let cacheTarget = CachedLookupPolicy.target(for: (userData?["uri"] as? String).flatMap(URL.init(string:)))
+            if let cacheTarget {
+                guard let gateway = endpoint as? GatewayDataFeedEndpoint else { throw CachedLookupPolicy.unavailable }
+                gateway.serverCacheTarget = cacheTarget
+            }
 
             usage += 1
 
@@ -173,7 +178,8 @@ extension GoogleWebRisk: DataFeedService {
 
             let data = try await PaidLookupCoordinator.shared.perform(key: endpoint.cacheKey, serviceID: "webRisk",
                                                                       personalKey: (endpoint as? GatewayDataFeedEndpoint)?.token != nil,
-                                                                      group: .webRisk, cache: cache) {
+                                                                      group: .webRisk, serverCached: cacheTarget != nil,
+                                                                      cache: cacheTarget == nil ? cache : nil) {
                 let data = try await endpoint.data(using: GoogleWebRisk.session)
                 _ = try decoder.decode(T.self, from: data)
                 return data

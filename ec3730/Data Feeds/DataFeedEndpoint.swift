@@ -98,6 +98,8 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
     let serviceId: String
     let token: String?
     let authenticationKey: String
+    /// A non-nil target switches to the dedicated cache-only protocol, using hosted credentials.
+    var serverCacheTarget: URL?
 
     init(host: String, path: String, queryItems: [URLQueryItem], serviceName: String,
          serviceId: String, token: String?, authenticationKey: String) {
@@ -108,22 +110,52 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
         super.init(host: host, path: path, queryItems: queryItems)
     }
 
-    override var cacheKey: String { super.cacheKey + "|" + (token ?? "") }
+    override var cacheKey: String {
+        if let serverCacheTarget { return "server-cache-v1|" + serviceId + "|" + serverCacheTarget.absoluteString }
+        return super.cacheKey + "|" + (token ?? "")
+    }
 
     override var request: URLRequest? {
         guard let url else { return nil }
-        return URLRequest(gateway: Self.gateway, url: url, serviceName: serviceName,
-                          serviceId: serviceId, token: token, authenticationType: .query,
+        guard var request = URLRequest(gateway: Self.gateway, url: url, serviceName: serviceName,
+                          serviceId: serviceId, token: serverCacheTarget == nil ? token : nil, authenticationType: .query,
                           authenticationKey: authenticationKey, authenticationPrefix: nil,
-                          appId: Self.appId)
+                          appId: Self.appId) else { return nil }
+        if let serverCacheTarget {
+            var components = URLComponents(url: Self.gateway, resolvingAgainstBaseURL: false)!
+            components.path = "/_gateway/netutils-cache/v1/lookup"
+            components.queryItems = [URLQueryItem(name: "tool", value: serviceId),
+                                     URLQueryItem(name: "target", value: serverCacheTarget.absoluteString)]
+            request.url = components.url
+        }
+        return request
     }
 
     override func response(using session: URLSession) async throws -> (Data, URLResponse) {
         guard let request else { throw DataFeedError.invalidUrl }
+        if serverCacheTarget != nil {
+            // Require an explicit handshake before sending any free lookup. Older
+            // gateway versions must never interpret this as a live provider request.
+            var capability = URLRequest(url: Self.gateway.appendingPathComponent("_gateway/netutils-cache/v1"))
+            capability.cachePolicy = .reloadIgnoringLocalCacheData
+            let (_, response) = try await session.data(for: capability, delegate: DataFeedRedirectDelegate.shared)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 204,
+                  http.value(forHTTPHeaderField: "x-netutils-cache-protocol") == "1" else {
+                throw CachedLookupPolicy.unavailable
+            }
+        }
         let client = try GatewayClient(gateway: Self.gateway, appId: Self.appId, authentication: Self.authenticationProvider(),
                                        failurePolicy: .fail, identity: Self.identity.get(), session: session)
         do {
-            return try await client.data(for: request)
+            let (data, response) = try await client.data(for: request)
+            if let serverCacheTarget {
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                      http.value(forHTTPHeaderField: "x-netutils-cache") == "hit",
+                      http.value(forHTTPHeaderField: "x-netutils-cache-target") == serverCacheTarget.absoluteString,
+                      let expiration = http.value(forHTTPHeaderField: "x-netutils-cache-expires").flatMap(TimeInterval.init),
+                      expiration > Date.now.timeIntervalSince1970 else { throw CachedLookupPolicy.unavailable }
+            }
+            return (data, response)
         } catch GatewayAuthenticationError.appAttestUnsupported {
             throw DataFeedError.custom(description: "App verification is unavailable on this device.",
                                        reason: nil, suggestion: "Use a supported physical iPhone or iPad.", help: nil)

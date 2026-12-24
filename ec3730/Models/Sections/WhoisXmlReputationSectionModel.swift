@@ -55,12 +55,13 @@ class WhoisXmlReputationSectionModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
-        guard canQuery else {
+        guard canQuery(url: url) else {
             throw MoreStoreKitError.NotPurchased
         }
 
         let response: WhoisXmlReputationRecord = try await WhoisXml.reputationService.query([
             "domain": host,
+            "url": url,
             "mode": "fast",
             "minimumBalance": 25,
         ])

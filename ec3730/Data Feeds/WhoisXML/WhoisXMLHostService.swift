@@ -216,7 +216,8 @@ final class WhoisXMLHostService: WhoisXMLService {
               !host.contains("?"), !host.contains("#"), !host.contains("@"),
               !host.contains(":") || WhoisXMLHostAPI.isAddress(host) else { return nil }
         let address = userData?["ipAddress"] as? String
-        if api.requiresAddress, !WhoisXMLHostAPI.isAddress(address ?? host, ipv4Only: api.requiresIPv4) { return nil }
+        if api.requiresAddress, CachedLookupPolicy.target(for: url) == nil,
+           !WhoisXMLHostAPI.isAddress(address ?? host, ipv4Only: api.requiresIPv4) { return nil }
         return (host, url, address)
     }
 }

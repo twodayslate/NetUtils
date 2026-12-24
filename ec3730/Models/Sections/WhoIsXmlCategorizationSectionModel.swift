@@ -127,11 +127,11 @@ class WhoIsXmlCategorizationSectionModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
-        guard canQuery else {
+        guard canQuery(url: url) else {
             throw MoreStoreKitError.NotPurchased
         }
 
-        if let record = try? cache.object(forKey: host + "v3") {
+        if CachedLookupPolicy.target(for: url) == nil, let record = try? cache.object(forKey: host + "v3") {
             return try configure(with: record)
         }
 
@@ -142,7 +142,7 @@ class WhoIsXmlCategorizationSectionModel: HostSectionModel {
             ]
         )
 
-        cache.setObject(response, forKey: host)
+        if CachedLookupPolicy.target(for: url) == nil { cache.setObject(response, forKey: host) }
 
         return try configure(with: response)
     }
