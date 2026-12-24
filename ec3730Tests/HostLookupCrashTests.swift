@@ -108,6 +108,32 @@ final class HostLookupCrashTests: XCTestCase {
         XCTAssertEqual((restored["result"] as? [[String: String]])?.count, records.count)
     }
 
+    func testLargeDiscoveryCardRemainsResponsive() async throws {
+        let suite = "DiscoveryRendering-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // This card must remain responsive even when it is the only enabled tool.
+        defaults.set(HostSectionModel.availableModels().map(\.service.name).filter {
+            $0 != WhoisXMLHostAPI.discovery.name
+        }, forKey: HostViewModel.disabledToolsKey)
+        let model = HostViewModel(defaults: defaults)
+        XCTAssertEqual(model.sections.count, 1)
+        let discovery = try XCTUnwrap(model.sections.first?.sectionModel as? WhoisXMLLookupSectionModel)
+        XCTAssertEqual(discovery.api, .discovery)
+        let domains = (0 ..< 10000).map { "host\($0).google.com" }
+        let payload = try JSONSerialization.data(withJSONObject: ["domainsList": domains, "domainsCount": domains.count])
+        _ = try discovery.configure(with: payload)
+        let context = PersistenceController(inMemory: true).container.viewContext
+        let controller = UIHostingController(rootView: NavigationStack {
+            HostView().environmentObject(model).environment(\.managedObjectContext, context)
+        }.defaultAppStorage(defaults))
+        try await assertResponsiveDisplay(controller)
+        // Rendering only visible rows must not truncate copy, share, or history.
+        let saved = try XCTUnwrap(discovery.latestData)
+        let restored = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        XCTAssertEqual(restored["domainsList"] as? [String], domains)
+    }
+
     private func assertResponsiveDisplay<Content: View>(_ controller: UIHostingController<Content>,
                                                         file: StaticString = #filePath, line: UInt = #line) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
