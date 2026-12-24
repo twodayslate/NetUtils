@@ -67,6 +67,13 @@ struct Settings: View {
         List {
             SettingsCreditsSection()
 
+            Section {
+                NavigationLink(value: PageRoute.notifications) {
+                    SimpleIconLabel(systemImage: "bell", text: "Notifications")
+                }
+                .accessibilityIdentifier("settings-notifications")
+            }
+
             if !pageLayout.wrappedValue.isVisible(.pages) {
                 Section {
                     NavigationLink(value: PageRoute.page(.pages)) {

@@ -7,10 +7,12 @@
 //
 
 import Network
+import StoreKitTest
 import XCTest
 
 class EC3730UITests: XCTestCase {
     var app: XCUIApplication!
+    private var localStoreKitSession: SKTestSession?
 
     private var tabButtons: XCUIElementQuery {
         app.tabBars.buttons
@@ -29,11 +31,105 @@ class EC3730UITests: XCTestCase {
         setupSnapshot(app)
         app.resetAuthorizationStatus(for: .location)
         XCUIDevice.shared.orientation = .portrait
+        if name.contains("testScheduledQueryCapturesSettingsCanBePausedAndHasNotificationControl") {
+            do {
+                let session = try SKTestSession(configurationFileNamed: "Store")
+                session.disableDialogs = true
+                session.clearTransactions()
+                localStoreKitSession = session
+            } catch {
+                XCTFail("Could not configure local StoreKit: \(error)")
+            }
+        }
         app.launch()
         // An open Duo display can be wider than tall even in the portrait device orientation.
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
 
         // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
+    }
+
+    override func tearDown() {
+        localStoreKitSession?.resetToDefaultState()
+        localStoreKitSession = nil
+        super.tearDown()
+    }
+
+    func testScheduledQueryCapturesSettingsCanBePausedAndHasNotificationControl() {
+        openVC("Host")
+        let schedule = app.buttons["host-schedule-query"]
+        XCTAssertTrue(schedule.waitForExistence(timeout: 5))
+        XCTAssertLessThan(schedule.frame.minX, app.buttons["host-query-submit"].frame.minX)
+        attachScreenshot("Schedule button beside Send")
+        schedule.tap()
+        XCTAssertTrue(app.navigationBars["Schedule Query"].waitForExistence(timeout: 5))
+        let newTools = app.switches["scheduled-query-new-tools"]
+        XCTAssertEqual(newTools.value as? String, "0")
+        newTools.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(newTools.value as? String, "1", app.debugDescription)
+        attachScreenshot("Local query schedule with saved tools")
+        app.buttons["save-scheduled-query"].tap()
+        XCTAssertTrue(app.buttons["host-query-history"].waitForExistence(timeout: 5))
+        app.buttons["host-query-history"].tap()
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
+        let historyBar = app.navigationBars["History"]
+        let sections = historyBar.segmentedControls["host-history-sections"]
+        XCTAssertTrue(sections.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(sections.frame.minX, historyBar.buttons["Done"].frame.maxX)
+        XCTAssertLessThanOrEqual(sections.frame.maxX, historyBar.buttons["Edit"].frame.minX)
+        XCTAssertLessThanOrEqual(sections.frame.maxY, historyBar.frame.maxY)
+        XCTAssertTrue(sections.buttons["History"].isSelected)
+        XCTAssertTrue(app.staticTexts["No Saved Lookups"].exists)
+        attachScreenshot("History and schedules header")
+        sections.buttons["Schedules"].tap()
+        XCTAssertTrue(sections.buttons["Schedules"].isSelected)
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "scheduled-query-")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Edit"].isEnabled)
+        row.tap()
+        XCTAssertEqual(app.switches["scheduled-query-new-tools"].value as? String, "1")
+        let enabled = app.switches["scheduled-query-enabled"]
+        enabled.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(enabled.value as? String, "0")
+        app.buttons["save-scheduled-query"].tap()
+        XCTAssertTrue(app.staticTexts["Paused"].waitForExistence(timeout: 5))
+        attachScreenshot("Paused scheduled query")
+        app.buttons["Notifications"].tap()
+        XCTAssertTrue(app.switches["scheduled-query-notifications"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.switches["scheduled-query-notifications"].value as? String, "0")
+        let creditAlerts = app.switches["scheduled-query-credit-notifications"]
+        XCTAssertEqual(creditAlerts.value as? String, "0")
+        let overdue = app.switches["scheduled-query-overdue-notifications"]
+        XCTAssertEqual(overdue.value as? String, "0")
+        overdue.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        let delay = app.buttons["scheduled-query-reminder-delay"]
+        XCTAssertTrue(delay.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["5 minutes"].exists)
+        delay.tap()
+        app.buttons["15 minutes"].tap()
+        XCTAssertTrue(app.staticTexts["15 minutes"].exists)
+        creditAlerts.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(creditAlerts.value as? String, "1")
+        XCTAssertEqual(app.switches["scheduled-query-notifications"].value as? String, "0")
+        attachScreenshot("Scheduled query notification setting")
+        app.navigationBars["Notifications"].buttons.firstMatch.tap()
+        sections.buttons["History"].tap()
+        XCTAssertTrue(app.staticTexts["No Saved Lookups"].waitForExistence(timeout: 5))
+        sections.buttons["Schedules"].tap()
+        XCTAssertTrue(app.staticTexts["Paused"].waitForExistence(timeout: 5))
+        row.swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["No Scheduled Queries"].waitForExistence(timeout: 5))
+        attachScreenshot("Schedules after deletion")
+        app.navigationBars["History"].buttons["Done"].tap()
+
+        openVC("Settings")
+        app.buttons["host-settings-link"].tap()
+        app.buttons["host-schedules-settings"].tap()
+        XCTAssertTrue(sections.buttons["Schedules"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sections.buttons["Schedules"].isSelected)
+        XCTAssertTrue(app.staticTexts["No Scheduled Queries"].exists)
     }
 
     func testWhoisToolsShowProvidersInHostAndToolSettings() {

@@ -28,11 +28,10 @@ struct HostView: View {
     @State private var showHistory = false
     @State private var showToolSettings = false
     @State private var showQueryTools = false
+    @State private var scheduledQuery: ScheduledQuery?
     @AppStorage(HostToolPreferences.defaultsKey) private var toolDefaults = HostToolPreferences()
 
     @StateObject var demoSheetModel = DemoSheet()
-
-    @FetchRequest(fetchRequest: HostDataGroup.fetchAllRequest(limit: 1)) var entries: FetchedResults<HostDataGroup>
 
     private var lookupURL: URL? { CachedLookupPolicy.inputURL(draft.text, defaultText: defaultUrl) }
 
@@ -89,7 +88,15 @@ struct HostView: View {
                               isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: draft.toolOverrides),
                               creditTools: model.sections.map {
                                   HostCreditToolCost(name: $0.sectionModel.title, sourceName: $0.sectionModel.sourceLabel, credits: $0.sectionModel.creditCost(for: lookupURL, configuration: $0.sectionModel.service.hostTool.map { draft.toolOverrides.configuration(for: $0, inheriting: toolDefaults) }))
-                              }, configureTools: { showQueryTools = true }) {
+                              }, configureTools: { showQueryTools = true }, scheduleQuery: {
+                                  guard let url = lookupURL else {
+                                      errors = [URLError(.badURL)]
+                                      showErrors = true
+                                      return
+                                  }
+                                  scheduledQuery = ScheduledQuery(url: url, nextRun: Date(timeIntervalSinceNow: 3600),
+                                                                  model: model, overrides: draft.toolOverrides)
+                              }) {
                 Task { await lookup() }
             }
         }
@@ -106,11 +113,14 @@ struct HostView: View {
                     Image(systemName: "clock")
                 }
                 .accessibilityLabel("History")
-                .disabled(entries.isEmpty)
+                .accessibilityIdentifier("host-query-history")
             })
         }
         .sheet(item: $demoSheetModel.model) { model in
             HostViewSectionFocusView(model: model.demoModel, url: model.demoUrl, date: model.demoDate)
+        }
+        .sheet(item: $scheduledQuery) { query in
+            NavigationStack { ScheduledQueryEditorView(query: query) }
         }
         .sheet(isPresented: $showToolSettings) {
             NavigationStack {

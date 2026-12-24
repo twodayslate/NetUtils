@@ -12,6 +12,7 @@ import SimpleCommon
 import SKVersion
 import SwiftUI
 import UIKit
+import UserNotifications
 import Version
 
 @main
@@ -34,6 +35,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         #endif
 
         StoreKitModel.shared.start()
+        LocalQueryScheduler.register()
+        UNUserNotificationCenter.current().delegate = ScheduledQueryNotifications.shared
 
         SimpleAppIcon.allIcons.insert(.dark)
         SimpleAppIcon.allIcons.insert(.light)
@@ -46,6 +49,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func handleUITests() {
         if ProcessInfo.processInfo.arguments.contains("UI-Testing") {
+            try? FileManager.default.removeItem(at: ScheduledQueryStore.storageURL)
             UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
             UserDefaults.standard.dictionaryRepresentation().keys.forEach(UserDefaults.standard.removeObject(forKey:))
             UserDefaults.standard.synchronize()
@@ -114,9 +118,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidBecomeActive(_: UIScene) {
+        #if DEBUG
+            guard NSClassFromString("XCTestCase") == nil else { return }
+        #endif
+        ScheduledQueryStore.shared.setActive(true)
         guard StoreKitModel.shared.hasCheckedEntitlements else { return }
         Task {
             await StoreKitModel.shared.refreshEntitlements()
         }
+    }
+
+    func sceneDidEnterBackground(_: UIScene) {
+        #if DEBUG
+            guard NSClassFromString("XCTestCase") == nil else { return }
+        #endif
+        ScheduledQueryStore.shared.setActive(false)
     }
 }

@@ -55,6 +55,8 @@ class HostViewModel: ObservableObject {
 
     private let defaults: UserDefaults
 
+    var savedToolPreferences: HostToolPreferences { HostToolPreferences.load(from: defaults) }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let availableNames = Set(HostSectionModel.availableModels().map(\.service.name))

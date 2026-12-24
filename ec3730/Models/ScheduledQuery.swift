@@ -1,0 +1,103 @@
+import Foundation
+
+struct ScheduledQuery: Codable, Equatable, Identifiable {
+    enum Frequency: String, Codable, CaseIterable, Identifiable {
+        case once, hourly, daily, weekly
+        var id: Self { self }
+
+        var title: LocalizedStringResource {
+            switch self {
+            case .once: "Once"
+            case .hourly: "Hourly"
+            case .daily: "Daily"
+            case .weekly: "Weekly"
+            }
+        }
+
+        /// Skip missed occurrences instead of issuing a burst of paid lookups.
+        func nextDate(after date: Date, now: Date, calendar: Calendar = .current) -> Date? {
+            guard self != .once else { return nil }
+            let component: Calendar.Component = self == .hourly ? .hour : .day
+            let step = self == .weekly ? 7 : 1
+            let elapsed = calendar.dateComponents([component], from: date, to: now).value(for: component) ?? 0
+            let count = max(1, elapsed / step + 1) * step
+            return calendar.date(byAdding: component, value: count, to: date)
+        }
+    }
+
+    enum RunResult: String, Codable {
+        case completed, completedWithErrors, completedWithCreditErrors, insufficientCredits, balanceUnavailable, failed, interrupted
+
+        var title: LocalizedStringResource {
+            switch self {
+            case .completed: "Completed"
+            case .completedWithErrors: "Completed with tool errors"
+            case .completedWithCreditErrors: "Completed with credit errors"
+            case .insufficientCredits: "Skipped: not enough credits"
+            case .balanceUnavailable: "Skipped: credit balance unavailable"
+            case .failed: "Could not save results"
+            case .interrupted: "Interrupted"
+            }
+        }
+
+        var didRun: Bool { self == .completed || self == .completedWithErrors || self == .completedWithCreditErrors }
+        var needsCredits: Bool { self == .insufficientCredits || self == .completedWithCreditErrors }
+    }
+
+    var id = UUID()
+    var url: URL
+    var nextRun: Date
+    var frequency: Frequency = .daily
+    var isEnabled = true
+    var includeNewTools = false
+    /// Both catalog membership and effective options are frozen at creation.
+    let knownToolIDs: [String]
+    let selectedToolIDs: [String]
+    let settings: String
+    var lastAttempt: Date?
+    var lastResult: RunResult?
+
+    @MainActor
+    init(url: URL, nextRun: Date, frequency: Frequency = .daily,
+         model: HostViewModel, overrides: HostToolPreferences) {
+        self.url = url
+        self.nextRun = nextRun
+        self.frequency = frequency
+        knownToolIDs = HostTool.allCases.map(\.rawValue)
+        let tools = model.sections.compactMap(\.sectionModel.service.hostTool)
+        let defaults = model.savedToolPreferences
+        selectedToolIDs = tools.filter { overrides.configuration(for: $0, inheriting: defaults).isEnabled }.map(\.rawValue)
+        var snapshot = HostToolPreferences()
+        for tool in tools {
+            let configuration = overrides.configuration(for: tool, inheriting: defaults)
+            for option in tool.options {
+                snapshot.set(configuration.values[option.id] ?? option.defaultValue, for: tool, option: option)
+            }
+        }
+        settings = snapshot.rawValue
+    }
+
+    func toolIDs(available: [HostTool] = HostTool.allCases) -> [String] {
+        let availableIDs = Set(available.map(\.rawValue))
+        let selected = selectedToolIDs.filter { availableIDs.contains($0) }
+        guard includeNewTools else { return selected }
+        let known = Set(knownToolIDs)
+        return selected + available.map(\.rawValue).filter { !known.contains($0) && !selected.contains($0) }
+    }
+
+    func configuration(for tool: HostTool) -> HostToolConfiguration {
+        // Newly released tools use factory options, independently of later user defaults.
+        HostToolPreferences(rawValue: settings).configuration(for: tool)
+    }
+
+    mutating func beginAttempt(at date: Date, calendar: Calendar = .current) {
+        lastAttempt = date
+        // Persist the claim before issuing requests so a terminated app doesn't repeat a charge.
+        lastResult = .interrupted
+        if let next = frequency.nextDate(after: nextRun, now: date, calendar: calendar) {
+            nextRun = next
+        } else {
+            isEnabled = false
+        }
+    }
+}

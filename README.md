@@ -8,6 +8,7 @@ NetUtils is a Network Utility application that can do a whole lot, including:
    - WiFi information
    - VPN information
 - Host information
+- Local scheduled queries with saved tool settings and optional completion notifications ([details](docs/ScheduledQueries.md))
 - Direct WHOIS registration lookups using [SwiftWhois](https://github.com/isaced/SwiftWhois), including the raw response
 - WHOIS information from WhoisXML API
 - DNS information from WhoisXML API
