@@ -73,8 +73,16 @@ class WhoisXMLService: Service {
 
     func query<T: Codable>(_ userData: [String: Any?]?) async throws -> T {
         try Task.checkCancellation()
-        guard let endpoint = endpoint(userData) else { throw DataFeedError.invalidUrl }
         let cacheTarget = CachedLookupPolicy.target(for: userData?["url"] as? URL)
+        var input = userData
+        if let cacheTarget {
+            input?["url"] = cacheTarget
+            input?["domain"] = cacheTarget.host
+            if let service = self as? WhoisXMLHostService, service.api.requiresAddress {
+                input?["ipAddress"] = try await CachedLookupPolicy.address(for: cacheTarget, ipv4Only: service.api.requiresIPv4)
+            }
+        }
+        guard let endpoint = endpoint(input) else { throw DataFeedError.invalidUrl }
         if let cacheTarget {
             guard let gateway = endpoint as? GatewayDataFeedEndpoint else { throw CachedLookupPolicy.unavailable }
             gateway.serverCacheTarget = cacheTarget

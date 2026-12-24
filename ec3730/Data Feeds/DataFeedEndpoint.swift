@@ -98,7 +98,7 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
     let serviceId: String
     let token: String?
     let authenticationKey: String
-    /// A non-nil target switches to the dedicated cache-only protocol, using hosted credentials.
+    /// The app's free URL policy opts normal provider requests into shared caching.
     var serverCacheTarget: URL?
 
     init(host: String, path: String, queryItems: [URLQueryItem], serviceName: String,
@@ -111,7 +111,7 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
     }
 
     override var cacheKey: String {
-        if let serverCacheTarget { return "server-cache-v1|" + serviceId + "|" + serverCacheTarget.absoluteString }
+        if serverCacheTarget != nil { return super.cacheKey + "|server-cache-ttl=\(Int(CachedLookupPolicy.lifetime))" }
         return super.cacheKey + "|" + (token ?? "")
     }
 
@@ -121,12 +121,15 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
                           serviceId: serviceId, token: serverCacheTarget == nil ? token : nil, authenticationType: .query,
                           authenticationKey: authenticationKey, authenticationPrefix: nil,
                           appId: Self.appId) else { return nil }
-        if let serverCacheTarget {
-            var components = URLComponents(url: Self.gateway, resolvingAgainstBaseURL: false)!
-            components.path = "/_gateway/netutils-cache/v1/lookup"
-            components.queryItems = [URLQueryItem(name: "tool", value: serviceId),
-                                     URLQueryItem(name: "target", value: serverCacheTarget.absoluteString)]
-            request.url = components.url
+        if serverCacheTarget != nil {
+            request.setValue(String(Int(CachedLookupPolicy.lifetime)), forHTTPHeaderField: "x-gateway-cache-ttl")
+            // Keep the cached application request identical across devices and app versions.
+            request.setValue("NetUtils-Shared-Cache/1", forHTTPHeaderField: "User-Agent")
+            request.setValue("en", forHTTPHeaderField: "Accept-Language")
+            request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.httpShouldHandleCookies = false
+            request.cachePolicy = .reloadIgnoringLocalCacheData
         }
         return request
     }
@@ -136,11 +139,11 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
         if serverCacheTarget != nil {
             // Require an explicit handshake before sending any free lookup. Older
             // gateway versions must never interpret this as a live provider request.
-            var capability = URLRequest(url: Self.gateway.appendingPathComponent("_gateway/netutils-cache/v1"))
+            var capability = URLRequest(url: Self.gateway.appendingPathComponent("_gateway/cache"))
             capability.cachePolicy = .reloadIgnoringLocalCacheData
             let (_, response) = try await session.data(for: capability, delegate: DataFeedRedirectDelegate.shared)
             guard let http = response as? HTTPURLResponse, http.statusCode == 204,
-                  http.value(forHTTPHeaderField: "x-netutils-cache-protocol") == "1" else {
+                  http.value(forHTTPHeaderField: "x-gateway-cache-version") == "1" else {
                 throw CachedLookupPolicy.unavailable
             }
         }
@@ -148,11 +151,12 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
                                        failurePolicy: .fail, identity: Self.identity.get(), session: session)
         do {
             let (data, response) = try await client.data(for: request)
-            if let serverCacheTarget {
+            if serverCacheTarget != nil {
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                      http.value(forHTTPHeaderField: "x-netutils-cache") == "hit",
-                      http.value(forHTTPHeaderField: "x-netutils-cache-target") == serverCacheTarget.absoluteString,
-                      let expiration = http.value(forHTTPHeaderField: "x-netutils-cache-expires").flatMap(TimeInterval.init),
+                      http.value(forHTTPHeaderField: "x-gateway-cache-status") == "HIT",
+                      let fetched = http.value(forHTTPHeaderField: "x-gateway-cache-fetched-at").flatMap(TimeInterval.init),
+                      let expiration = http.value(forHTTPHeaderField: "x-gateway-cache-expires-at").flatMap(TimeInterval.init),
+                      expiration - fetched == CachedLookupPolicy.lifetime,
                       expiration > Date.now.timeIntervalSince1970 else { throw CachedLookupPolicy.unavailable }
             }
             return (data, response)

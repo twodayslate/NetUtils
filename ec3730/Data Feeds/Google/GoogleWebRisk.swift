@@ -105,7 +105,8 @@ extension GoogleWebRisk: DataFeedService {
             guard let uri = userData?["uri"] as? String else {
                 return nil
             }
-            return GoogleWebRisk.Endpoint.lookup(uri: uri)
+            let canonical = CachedLookupPolicy.target(for: URL(string: uri))?.absoluteString ?? uri
+            return GoogleWebRisk.Endpoint.lookup(uri: canonical)
         }
 
         func query<T: Codable>(_ userData: [String: Any?]?, completion block: ((Error?, T?) -> Void)?) {

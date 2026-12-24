@@ -1,6 +1,6 @@
 import Foundation
 
-/// Keep in sync with the gateway's netutils_cache_targets.ts allowlist.
+/// App-owned free lookup policy; the gateway only implements generic request caching.
 enum CachedLookupPolicy {
     static let lifetime: TimeInterval = 7 * 24 * 60 * 60
     static let targets: Set<String> = [
@@ -27,6 +27,17 @@ enum CachedLookupPolicy {
         if parts.percentEncodedPath.isEmpty { parts.percentEncodedPath = "/" }
         guard let canonical = parts.url, targets.contains(canonical.absoluteString) else { return nil }
         return canonical
+    }
+
+    /// IP tools use the same cached DNS snapshot on every device. Resolving with
+    /// device DNS would vary their provider requests and create extra cache entries.
+    static func address(for target: URL, ipv4Only: Bool) async throws -> String {
+        let result: DnsCoordinate = try await WhoisXml.dnsService.query(["domain": target.host, "url": target])
+        let addresses = Set((result.dnsData.dnsRecords ?? []).compactMap(\.address))
+        let ipv4 = addresses.filter { WhoisXMLHostAPI.isAddress($0, ipv4Only: true) }.sorted()
+        if let address = ipv4.first { return address }
+        if !ipv4Only, let address = addresses.filter({ WhoisXMLHostAPI.isAddress($0) }).sorted().first { return address }
+        throw unavailable
     }
 
     static var unavailable: DataFeedError {

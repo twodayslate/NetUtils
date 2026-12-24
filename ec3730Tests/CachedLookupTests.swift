@@ -14,17 +14,34 @@ final class CachedLookupTests: XCTestCase {
         }
     }
 
-    func testCachedTransportUsesDedicatedRouteAndExcludesPersonalCredentials() throws {
-        let endpoint = WhoisXml.Endpoint.balanceEndpoint(for: "1", with: "personal-fixture")
+    func testCachedTransportKeepsNormalRequestAndOptsInWithTTLHeader() throws {
+        let endpoint = WhoisXml.Endpoint(host: "www.whoisxmlapi.com", path: "/whoisserver/WhoisService",
+                                         queryItems: [URLQueryItem(name: "domainName", value: "google.com")],
+                                         serviceName: "WHOIS", serviceId: "1", token: "personal-fixture", authenticationKey: "apiKey")
         let liveKey = endpoint.cacheKey
+        let liveRequest = try XCTUnwrap(endpoint.request)
+        XCTAssertNil(liveRequest.value(forHTTPHeaderField: "x-gateway-cache-ttl"))
         endpoint.serverCacheTarget = URL(string: "https://google.com/")
         let request = try XCTUnwrap(endpoint.request)
-        XCTAssertEqual(request.url?.path, "/_gateway/netutils-cache/v1/lookup")
-        let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
-        XCTAssertEqual(items, [URLQueryItem(name: "tool", value: "1"), URLQueryItem(name: "target", value: "https://google.com/")])
+        XCTAssertEqual(request.url, liveRequest.url)
+        XCTAssertEqual(request.url?.path, "/whoisserver/WhoisService")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-cache-ttl"), "604800")
+        XCTAssertFalse(request.httpShouldHandleCookies)
         XCTAssertNil(request.value(forHTTPHeaderField: "x-gateway-service-token"))
         XCTAssertNotEqual(endpoint.cacheKey, liveKey)
         XCTAssertFalse(endpoint.cacheKey.contains("personal-fixture"))
+    }
+
+    func testCachedPOSTPreservesTheProviderPathAndBody() throws {
+        let endpoint = try XCTUnwrap(WhoisXMLHostService(.reverseWhois).endpoint(["domain": "google.com"]) as? GatewayDataFeedEndpoint)
+        let original = try XCTUnwrap(endpoint.request)
+        endpoint.serverCacheTarget = URL(string: "https://google.com/")
+        let cached = try XCTUnwrap(endpoint.request)
+        XCTAssertEqual(cached.url, original.url)
+        XCTAssertEqual(cached.url?.path, "/api/v2")
+        XCTAssertEqual(cached.httpMethod, "POST")
+        XCTAssertEqual(cached.httpBody, original.httpBody)
+        XCTAssertEqual(cached.value(forHTTPHeaderField: "x-gateway-cache-ttl"), "604800")
     }
 
     func testAllHostedSectionsRunAtZeroBalanceWithoutICloudOrProviderBalanceRequests() async throws {
@@ -48,9 +65,21 @@ final class CachedLookupTests: XCTestCase {
                 }
                 XCTAssertTrue(completed)
             }
-            XCTAssertEqual(CacheTestProtocol.requests.filter { $0.url?.path.hasSuffix("/lookup") == true }.count, 46,
-                           "Every cached lookup must revalidate the server TTL, rather than reuse live or stale device caches")
-            XCTAssertTrue(CacheTestProtocol.requests.allSatisfy { $0.url?.path.hasPrefix("/_gateway/netutils-cache/v1") == true })
+            let lookups = CacheTestProtocol.requests.filter { $0.value(forHTTPHeaderField: "x-gateway-cache-ttl") != nil }
+            for section in sections {
+                XCTAssertGreaterThanOrEqual(lookups.filter { $0.value(forHTTPHeaderField: "x-gateway-service-id") == section.service.creditServiceID }.count, 2,
+                                            "Every new query must consult the server, including \(section.service.name)")
+            }
+            XCTAssertTrue(lookups.allSatisfy { $0.value(forHTTPHeaderField: "x-gateway-cache-ttl") == "604800" })
+            XCTAssertTrue(CacheTestProtocol.requests.allSatisfy { $0.url?.path == "/_gateway/cache" || $0.value(forHTTPHeaderField: "x-gateway-cache-ttl") != nil })
+            for request in lookups {
+                let id = request.value(forHTTPHeaderField: "x-gateway-service-id")
+                if ["whoisxml-reverse-ip", "whoisxml-ip-netblocks", "whoisxml-vpn-proxy-detection"].contains(id) {
+                    let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
+                    XCTAssertEqual(items?.first { ["ip", "ipAddress"].contains($0.name) }?.value, "192.0.2.1",
+                                   "Use the sorted shared DNS snapshot rather than device DNS")
+                }
+            }
             XCTAssertEqual(storage.calls, 0)
             XCTAssertNil(StoreKitModel.shared.creditBalance)
             XCTAssertFalse(StoreKitModel.shared.hasCheckedEntitlements)
@@ -64,7 +93,7 @@ final class CachedLookupTests: XCTestCase {
             endpoint.serverCacheTarget = URL(string: "https://google.com/")
             do { _ = try await endpoint.data(using: WhoisXml.session); XCTFail("Expected cache protocol failure") } catch {}
             XCTAssertEqual(CacheTestProtocol.requests.count, 1)
-            XCTAssertEqual(CacheTestProtocol.requests.first?.url?.path, "/_gateway/netutils-cache/v1")
+            XCTAssertEqual(CacheTestProtocol.requests.first?.url?.path, "/_gateway/cache")
         }
     }
 
@@ -79,17 +108,17 @@ final class CachedLookupTests: XCTestCase {
         }
     }
 
-    func testUnconfirmedExpiredWrongTargetAndUnavailableResponsesNeverDeliverFreeData() async throws {
+    func testUnconfirmedExpiredWrongTTLAndUnavailableResponsesNeverDeliverFreeData() async throws {
         try await withFixture {
             let service = WhoisXMLService(name: "cache test", description: "", id: "1")
-            for mode in [CacheTestProtocol.Mode.unconfirmed, .expired, .wrongTarget, .failure] {
+            for mode in [CacheTestProtocol.Mode.unconfirmed, .expired, .wrongTTL, .failure] {
                 CacheTestProtocol.mode = mode
                 do {
                     let _: JSONAny = try await service.query(["domain": "google.com", "url": URL(string: "https://google.com/")!])
                     XCTFail("Expected a confirmed fresh cache response")
                 } catch {}
             }
-            XCTAssertEqual(CacheTestProtocol.requests.filter { $0.url?.path.hasSuffix("/lookup") == true }.count, 4)
+            XCTAssertEqual(CacheTestProtocol.requests.filter { $0.value(forHTTPHeaderField: "x-gateway-cache-ttl") != nil }.count, 4)
         }
     }
 
@@ -137,7 +166,7 @@ private final class UnavailableCacheTestLedger: CreditLedgerStorage {
 }
 
 private final class CacheTestProtocol: URLProtocol {
-    enum Mode { case hit, unsupported, unconfirmed, expired, wrongTarget, failure }
+    enum Mode { case hit, unsupported, unconfirmed, expired, wrongTTL, failure }
     private static let lock = NSLock()
     private static var recorded = [URLRequest]()
     static var mode = Mode.hit
@@ -150,26 +179,28 @@ private final class CacheTestProtocol: URLProtocol {
     override func startLoading() {
         Self.lock.lock(); Self.recorded.append(request); Self.lock.unlock()
         let url = request.url!
-        let capability = url.path == "/_gateway/netutils-cache/v1"
+        let capability = url.path == "/_gateway/cache"
         var headers = [String: String]()
         let status: Int
         var data = Data()
         if capability {
             status = Self.mode == .unsupported ? 404 : 204
-            headers["x-netutils-cache-protocol"] = "1"
+            headers["x-gateway-cache-version"] = "1"
         } else {
             status = Self.mode == .failure ? 503 : 200
-            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            let tool = query.first { $0.name == "tool" }?.value ?? ""
-            let target = query.first { $0.name == "target" }?.value ?? ""
-            headers["x-netutils-cache"] = Self.mode == .unconfirmed ? nil : "hit"
-            headers["x-netutils-cache-target"] = Self.mode == .wrongTarget ? "https://example.com/" : target
-            headers["x-netutils-cache-expires"] = String(Int(Date.now.timeIntervalSince1970) + (Self.mode == .expired ? -1 : 600))
+            let tool = request.value(forHTTPHeaderField: "x-gateway-service-id") ?? ""
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-cache-ttl"), "604800")
+            headers["x-gateway-cache-status"] = Self.mode == .unconfirmed ? nil : "HIT"
+            let expiration = Int(Date.now.timeIntervalSince1970) + (Self.mode == .expired ? -1 : 600)
+            headers["x-gateway-cache-expires-at"] = String(expiration)
+            headers["x-gateway-cache-fetched-at"] = String(expiration - (Self.mode == .wrongTTL ? 60 : 604800))
             let audit = #"{"createdDate":"2026-01-01","updatedDate":"2026-01-01"}"#
             if tool == "1" {
                 data = Data("{\"WhoisRecord\":{\"audit\":\(audit),\"registryData\":{\"audit\":\(audit),\"domainName\":\"google.com\",\"parseCode\":0,\"rawText\":\"\",\"whoisServer\":\"\"}}}".utf8)
             } else if tool == "26" {
-                data = Data("{\"DNSData\":{\"domainName\":\"google.com\",\"types\":[],\"dnsTypes\":\"_all\",\"audit\":\(audit),\"dnsRecords\":[]}}".utf8)
+                let records = ["192.0.2.2", "192.0.2.1"].map { ["type": 1, "dnsType": "A", "name": "google.com", "ttl": 300, "rRsetType": 1, "rawText": $0, "address": $0] as [String: Any] }
+                let recordsJSON = String(data: try! JSONSerialization.data(withJSONObject: records), encoding: .utf8)!
+                data = Data("{\"DNSData\":{\"domainName\":\"google.com\",\"types\":[1],\"dnsTypes\":\"_all\",\"audit\":\(audit),\"dnsRecords\":\(recordsJSON)}}".utf8)
             } else if tool == "whoisxml-website-screenshot" {
                 let fixture = try! JSONDecoder().decode([String: String].self, from: Data(WhoisXMLHostAPI.screenshot.demoJSON.utf8))
                 data = Data(fixture["imageBase64"]!.utf8)
