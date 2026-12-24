@@ -161,6 +161,36 @@ final class CreditUsageTests: XCTestCase {
     }
 
     @MainActor
+    func testWhoisUsageLabelsDistinguishProvidersAndKeepCountsSeparate() throws {
+        let events = [ToolUsageEvent(id: "paid", toolID: "1", date: date()),
+                      ToolUsageEvent(id: "direct", toolID: "directWhois", date: date()),
+                      ToolUsageEvent(id: "direct-again", toolID: "directWhois", date: date())]
+        let report = CreditUsageReport.make(entries: [spent("charge", at: date())], period: .day, anchor: date(),
+                                            calendar: calendar, usageEvents: events)
+        let paid = try XCTUnwrap(report.tools.first { $0.id == "1" })
+        let direct = try XCTUnwrap(report.tools.first { $0.id == "directWhois" })
+        XCTAssertEqual(report.tools.count, 2)
+        XCTAssertEqual(paid.name, "WHOIS")
+        XCTAssertEqual(paid.sourceLabel, "WhoisXML API")
+        XCTAssertEqual(paid.nameWithSource, "WHOIS WhoisXML API")
+        XCTAssertEqual(paid.uses, 1)
+        XCTAssertEqual(paid.credits, 60)
+        XCTAssertEqual(direct.name, "WHOIS")
+        XCTAssertNil(direct.sourceLabel)
+        XCTAssertEqual(direct.nameWithSource, "WHOIS")
+        XCTAssertEqual(direct.uses, 2)
+        XCTAssertEqual(direct.credits, 0)
+
+        let chart = CreditUsageChartData(report: report, metric: .uses, now: date())
+        XCTAssertEqual(chart.series.map(\.nameWithSource), ["WHOIS", "WHOIS WhoisXML API"])
+        XCTAssertEqual(chart.series.map(\.sourceLabel), [nil, "WhoisXML API"])
+        XCTAssertEqual(CreditToolUsage(id: "webRisk").sourceLabel, "Google")
+        XCTAssertNil(CreditToolUsage(id: "familyDNS").sourceLabel)
+        XCTAssertNil(CreditToolUsage(id: CreditUsageReport.unattributedID).sourceLabel)
+        XCTAssertEqual(CreditUsageSeries(id: CreditUsageSeries.otherID, colorIndex: 3).nameWithSource, "Other tools")
+    }
+
+    @MainActor
     func testUsesAndCreditsKeepTheSameSelectionAndFilterIndependently() async {
         let events = [ToolUsageEvent(id: "chosen", toolID: "familyDNS", date: date()),
                       ToolUsageEvent(id: "other-day", toolID: "1", date: date(2026, 12, 22))]

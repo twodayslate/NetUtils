@@ -18,10 +18,12 @@ struct CreditUsageView: View {
         var loader: () async throws -> [CreditLedgerEntry] = { try await wallet.spendingHistory() }
         var usageLoader: () async throws -> [ToolUsageEvent] = { try await ToolUsageStore.history() }
         #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("UI-Testing"),
-               ProcessInfo.processInfo.arguments.contains("CreditUsage-Demo") {
-                loader = { CreditUsageDemo.entries() }
-                usageLoader = { CreditUsageDemo.uses() }
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("UI-Testing"),
+               arguments.contains("CreditUsage-Demo") || arguments.contains("WhoisUsage-Demo") {
+                let whoisOnly = arguments.contains("WhoisUsage-Demo")
+                loader = { CreditUsageDemo.entries().filter { !whoisOnly || $0.serviceID == "1" } }
+                usageLoader = { whoisOnly ? CreditUsageDemo.whoisUses() : CreditUsageDemo.uses() }
             }
         #endif
         let model = CreditUsageModel(toolID: toolID, period: period, anchor: anchor,
@@ -31,7 +33,7 @@ struct CreditUsageView: View {
     }
 
     private var title: String {
-        model.toolID.map { CreditToolUsage(id: $0).name } ?? String(localized: "Usage")
+        model.toolID.map { CreditToolUsage(id: $0).nameWithSource } ?? String(localized: "Usage")
     }
 
     var body: some View {
@@ -107,9 +109,7 @@ struct CreditUsageView: View {
                                                 anchor: model.selectedBucket?.start ?? model.anchor,
                                                 selection: model.period == .day ? model.selectedBucket?.start : nil, metric: model.metric)
                             } label: {
-                                CreditUsageToolRow(tool: tool, metric: model.metric, otherAvailable: model.metric == .uses ? model.lastUpdated != nil : model.usageLastUpdated != nil,
-                                                   total: model.selectedBucket.map { model.metric.value($0) } ?? (model.metric == .uses ? model.report.uses : model.report.credits),
-                                                   colorIndex: model.chart.series.first { $0.id == tool.id }?.colorIndex ?? 3)
+                                toolRow(tool)
                             }
                             .accessibilityIdentifier("credit-usage-tool-\(tool.id)")
                         }
@@ -136,16 +136,25 @@ struct CreditUsageView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Menu("Usage options", systemImage: "ellipsis") {
-                Menu("API Keys", systemImage: "key") {
-                    ForEach(UsageKeyProvider.allCases) { provider in
-                        Button { keyProvider = provider } label: { Text(provider.title) }
-                    }
+            if let id = model.toolID {
+                ToolbarItem(placement: .principal) {
+                    let tool = CreditToolUsage(id: id)
+                    HostServiceTitle(serviceName: tool.name, sourceName: tool.sourceLabel)
+                        .font(.headline)
                 }
-                Button("Clear Tool Use History", systemImage: "trash", role: .destructive) { confirmsClear = true }
             }
-            Button("Current") { model.showCurrent() }
-                .accessibilityIdentifier("credit-usage-current")
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Menu("Usage options", systemImage: "ellipsis") {
+                    Menu("API Keys", systemImage: "key") {
+                        ForEach(UsageKeyProvider.allCases) { provider in
+                            Button { keyProvider = provider } label: { Text(provider.title) }
+                        }
+                    }
+                    Button("Clear Tool Use History", systemImage: "trash", role: .destructive) { confirmsClear = true }
+                }
+                Button("Current") { model.showCurrent() }
+                    .accessibilityIdentifier("credit-usage-current")
+            }
         }
         .sheet(item: $keyProvider) { provider in
             UIViewControllerView(DataFeedUserApiKeyController(subscriber: provider.feed))
@@ -183,6 +192,14 @@ struct CreditUsageView: View {
             if phase == .active { Task { await model.reload() } }
         }
     }
+
+    private func toolRow(_ tool: CreditToolUsage) -> some View {
+        let otherAvailable = model.metric == .uses ? model.lastUpdated != nil : model.usageLastUpdated != nil
+        let total = model.selectedBucket.map { model.metric.value($0) } ?? (model.metric == .uses ? model.report.uses : model.report.credits)
+        let colorIndex = model.chart.series.first { $0.id == tool.id }?.colorIndex ?? 3
+        return CreditUsageToolRow(tool: tool, metric: model.metric, otherAvailable: otherAvailable,
+                                  total: total, colorIndex: colorIndex)
+    }
 }
 
 private struct CreditUsageDateLabel: View {
@@ -209,7 +226,7 @@ private struct CreditUsageToolRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(tool.name)
+                HostServiceTitle(serviceName: tool.name, sourceName: tool.sourceLabel)
                 Spacer()
                 Text("\(metric.value(tool).formatted()) \(metric.unit)").foregroundStyle(.secondary).monospacedDigit()
             }
@@ -231,9 +248,10 @@ private struct CreditUsageActivitySection: View {
     var body: some View {
         Section("Recent Charges") {
             ForEach(Array(entries.prefix(20)), id: \.id) { entry in
+                let tool = CreditToolUsage(id: CreditUsageReport.toolID(for: entry))
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(CreditToolUsage(id: CreditUsageReport.toolID(for: entry)).name)
+                        HostServiceTitle(serviceName: tool.name, sourceName: tool.sourceLabel)
                         Text(entry.spentAt ?? entry.createdAt, format: .dateTime.month().day().hour().minute())
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -241,6 +259,7 @@ private struct CreditUsageActivitySection: View {
                     Text("\(entry.amount.formatted()) credits").monospacedDigit()
                 }
                 .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("credit-usage-charge-\(entry.id)")
             }
             if entries.isEmpty { Text("No charged lookups.").foregroundStyle(.secondary) }
         }
@@ -249,6 +268,13 @@ private struct CreditUsageActivitySection: View {
 
 #if DEBUG
     private enum CreditUsageDemo {
+        static func whoisUses() -> [ToolUsageEvent] {
+            entries().filter { $0.serviceID == "1" }.flatMap { entry in
+                [ToolUsageEvent(id: "use-" + entry.id, toolID: "1", date: entry.createdAt),
+                 ToolUsageEvent(id: "direct-" + entry.id, toolID: "directWhois", date: entry.createdAt)]
+            }
+        }
+
         static func uses() -> [ToolUsageEvent] {
             let charges = entries().map { ToolUsageEvent(id: "use-" + $0.id, toolID: $0.serviceID!, date: $0.createdAt) }
             let free = charges.enumerated().flatMap { index, event in
@@ -321,9 +347,10 @@ private struct ToolUsageActivitySection: View {
     var body: some View {
         Section("Recent Tool Uses") {
             ForEach(Array(events.prefix(20))) { event in
+                let tool = CreditToolUsage(id: event.toolID)
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(CreditToolUsage(id: event.toolID).name)
+                        HostServiceTitle(serviceName: tool.name, sourceName: tool.sourceLabel)
                         Text(event.date, format: .dateTime.month().day().hour().minute())
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -331,6 +358,7 @@ private struct ToolUsageActivitySection: View {
                     Text("1 use").foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("tool-usage-event-\(event.id)")
             }
             if events.isEmpty { Text("No tool uses.").foregroundStyle(.secondary) }
         }

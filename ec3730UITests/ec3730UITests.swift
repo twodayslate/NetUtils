@@ -92,13 +92,63 @@ class EC3730UITests: XCTestCase {
             app.swipeUp()
         }
         whois.tap()
-        XCTAssertTrue(app.navigationBars["WHOIS"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["WHOIS WhoisXML API"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.otherElements["credit-usage-chart"].exists)
         attachScreenshot("WHOIS credit usage graph")
         app.buttons["Previous period"].tap()
         XCTAssertTrue(app.buttons["Next period"].isEnabled)
         app.buttons["credit-usage-current"].tap()
         XCTAssertFalse(app.buttons["Next period"].isEnabled)
+    }
+
+    func testWhoisUsageDistinguishesProvidersInChartsDetailsAndActivity() {
+        app.terminate()
+        app.launchArguments += ["WhoisUsage-Demo"]
+        app.launch()
+        openVC("Settings")
+        app.buttons["settings-credit-usage"].tap()
+        XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout: 5))
+
+        let paidLegend = app.descendants(matching: .any).matching(identifier: "credit-usage-series-1").firstMatch
+        let directLegend = app.descendants(matching: .any).matching(identifier: "credit-usage-series-directWhois").firstMatch
+        XCTAssertTrue(paidLegend.waitForExistence(timeout: 5))
+        XCTAssertTrue(paidLegend.label.contains("WHOIS WhoisXML API"), paidLegend.label)
+        XCTAssertTrue(directLegend.label.contains("WHOIS"), directLegend.label)
+        XCTAssertFalse(directLegend.label.contains("WhoisXML API"), directLegend.label)
+        attachScreenshot("WHOIS providers in Usage overview")
+
+        let paid = app.buttons["credit-usage-tool-1"]
+        let direct = app.buttons["credit-usage-tool-directWhois"]
+        for _ in 0 ..< 4 where !direct.isHittable { app.swipeUp() }
+        XCTAssertTrue(paid.label.contains("WHOIS WhoisXML API"), paid.label)
+        XCTAssertTrue(direct.label.contains("WHOIS"), direct.label)
+        XCTAssertFalse(direct.label.contains("WhoisXML API"), direct.label)
+        attachScreenshot("WHOIS providers in Usage tool rows")
+        direct.tap()
+        XCTAssertTrue(app.navigationBars["WHOIS"].waitForExistence(timeout: 5))
+        XCTAssertTrue(directLegend.exists)
+        XCTAssertFalse(directLegend.label.contains("WhoisXML API"), directLegend.label)
+        attachScreenshot("Direct WHOIS usage details")
+        app.navigationBars["WHOIS"].buttons["Usage"].tap()
+
+        paid.tap()
+        XCTAssertTrue(app.navigationBars["WHOIS WhoisXML API"].waitForExistence(timeout: 5))
+        app.segmentedControls["usage-metric"].buttons["Credits"].tap()
+        XCTAssertTrue(paidLegend.label.contains("WHOIS WhoisXML API"), paidLegend.label)
+        attachScreenshot("Paid WHOIS credit usage details")
+        let charge = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "credit-usage-charge-")).firstMatch
+        for _ in 0 ..< 4 where !charge.isHittable { app.swipeUp() }
+        XCTAssertTrue(charge.label.contains("WHOIS WhoisXML API"), charge.label)
+        attachScreenshot("Paid WHOIS recent charges")
+        app.navigationBars["WHOIS WhoisXML API"].buttons["Usage"].tap()
+
+        let paidUse = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "tool-usage-event-use-")).firstMatch
+        let directUse = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "tool-usage-event-direct-")).firstMatch
+        for _ in 0 ..< 4 where !paidUse.isHittable { app.swipeUp() }
+        XCTAssertTrue(paidUse.label.contains("WHOIS WhoisXML API"), paidUse.label)
+        XCTAssertTrue(directUse.label.contains("WHOIS"), directUse.label)
+        XCTAssertFalse(directUse.label.contains("WhoisXML API"), directUse.label)
+        attachScreenshot("WHOIS providers in recent tool uses")
     }
 
     func testUnifiedUsageCountsFreeToolsAndKeepsSelectionWhenSwitchingMetrics() {
