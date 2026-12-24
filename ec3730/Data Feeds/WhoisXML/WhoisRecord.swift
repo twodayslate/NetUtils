@@ -479,7 +479,7 @@ extension WhoisRecordBillingContact {
 struct WhoisRecordNameServers: Codable {
     let hostNames: [String]
     let ips: [JSONAny]?
-    let rawText: String
+    let rawText: String?
 }
 
 // MARK: WhoisRecordNameServers convenience initializers and mutators
@@ -503,7 +503,7 @@ extension WhoisRecordNameServers {
     func with(
         hostNames: [String]? = nil,
         ips: [JSONAny]?? = nil,
-        rawText: String? = nil
+        rawText: String?? = nil
     ) -> WhoisRecordNameServers {
         WhoisRecordNameServers(
             hostNames: hostNames ?? self.hostNames,
@@ -538,7 +538,7 @@ struct Registrant: Codable {
     let country, countryCode: String?
     let email, fax, faxEXT, name: String?
     let organization, postalCode: String?
-    let rawText: String
+    let rawText: String?
     let state, street1, street2, street3: String?
     let street4, telephone, telephoneEXT, unparsable: String?
 
@@ -579,7 +579,7 @@ extension Registrant {
         name: String?? = nil,
         organization: String?? = nil,
         postalCode: String?? = nil,
-        rawText: String? = nil,
+        rawText: String?? = nil,
         state: String?? = nil,
         street1: String?? = nil,
         street2: String?? = nil,

@@ -146,8 +146,7 @@
            },
            "required": [
              "country",
-             "countryCode",
-             "rawText"
+             "countryCode"
            ]
          },
          "administrativeContact": {
@@ -567,7 +566,6 @@
            "$id": "#/properties/WhoisRecord/properties/nameServers",
            "type": "object",
            "required": [
-             "rawText",
              "hostNames"
            ],
            "properties": {
@@ -808,7 +806,6 @@
                "$id": "#/properties/WhoisRecord/properties/registryData/properties/nameServers",
                "type": "object",
                "required": [
-                 "rawText",
                  "hostNames"
                ],
                "properties": {
