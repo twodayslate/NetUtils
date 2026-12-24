@@ -7,7 +7,7 @@ final class CreditLedgerTests: XCTestCase {
         let services = WhoisXml.current.services.compactMap { $0 as? WhoisXMLService }.map(\.id) + ["webRisk"]
         XCTAssertEqual(Set(services), Set(CreditCatalog.serviceCharges.keys))
         let completeLookup = try services.reduce(0) { try $0 + XCTUnwrap(CreditCatalog.serviceCharges[$1]) }
-        XCTAssertEqual(completeLookup, 4100)
+        XCTAssertEqual(completeLookup, 4160)
         XCTAssertLessThan(try XCTUnwrap(CreditCatalog.pack(for: "credits.tier1")).credits, completeLookup)
     }
 
@@ -44,6 +44,8 @@ final class CreditLedgerTests: XCTestCase {
         XCTAssertEqual(Set(quotes.map(\.serviceID)), Set(CreditCatalog.serviceCharges.keys))
         for quote in quotes {
             let charge = try XCTUnwrap(CreditCatalog.serviceCharges[quote.serviceID])
+            XCTAssertGreaterThanOrEqual(charge, 10, quote.serviceID)
+            XCTAssertEqual(charge % 10, 0, quote.serviceID)
             // Compare in microdollars without rounding fractional provider unit costs.
             XCTAssertGreaterThanOrEqual(charge * 500 * quote.providerUnits,
                                         quote.priceCents * 10000 * quote.unitsPerLookup, quote.serviceID)

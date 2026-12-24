@@ -18,14 +18,15 @@ enum CreditCatalog {
     private static let creditsPerDRSCredit = 60
 
     /// Stable gateway service IDs also identify the charge shown in the app.
+    /// Paid charges round up to multiples of 10, with a minimum of 10 credits.
     static let serviceCharges: [String: Int] = [
         "1": 60, // WHOIS
-        "26": 14, // DNS
+        "26": 20, // DNS
         "20": 780, // Reputation, fast mode: $39 / 100 queries
-        "29": 79, // Contacts: $79 / 2,000 queries
+        "29": 80, // Contacts: $79 / 2,000 queries
         "21": 50, // Website Categorization: $25 / 1,000 queries
-        "8": 1, // Geolocation
-        "webRisk": 1,
+        "8": 10, // Geolocation
+        "webRisk": 10,
         "whoisxml-domain-availability": 60,
         "whoisxml-reverse-ip": 5 * creditsPerDRSCredit,
         "whoisxml-reverse-mx": 5 * creditsPerDRSCredit,
@@ -34,13 +35,13 @@ enum CreditCatalog {
         "whoisxml-reverse-whois": creditsPerDRSCredit,
         "whoisxml-subdomains": 10 * creditsPerDRSCredit,
         "whoisxml-domains-subdomains-discovery": 11 * creditsPerDRSCredit,
-        "whoisxml-ip-netblocks": 14,
-        "whoisxml-ssl-certificates": 34,
-        "whoisxml-threat-intelligence": 52,
+        "whoisxml-ip-netblocks": 20,
+        "whoisxml-ssl-certificates": 40,
+        "whoisxml-threat-intelligence": 60,
         "whoisxml-website-screenshot": creditsPerDRSCredit,
         "whoisxml-domain-info": 5 * creditsPerDRSCredit,
-        "whoisxml-vpn-proxy-detection": 1,
-        "whoisxml-techrecon": 14,
+        "whoisxml-vpn-proxy-detection": 10,
+        "whoisxml-techrecon": 20,
         "whoisxml-bulk-registration-risk": creditsPerDRSCredit,
     ]
 

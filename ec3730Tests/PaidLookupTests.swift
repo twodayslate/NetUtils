@@ -264,12 +264,16 @@ final class PaidLookupTests: XCTestCase {
         XCTAssertEqual(wallet.balance, 0)
     }
 
-    func testRepricedToolsRequireAndDeductTheirFullCharge() async throws {
-        for (serviceID, charge) in [("20", 780), ("29", 79), ("21", 50)] {
+    func testRoundedToolsRequireAndDeductTheirFullCharge() async throws {
+        let prices = [("20", 780), ("29", 80), ("21", 50), ("26", 20), ("8", 10), ("webRisk", 10),
+                      ("whoisxml-ip-netblocks", 20), ("whoisxml-ssl-certificates", 40),
+                      ("whoisxml-threat-intelligence", 60), ("whoisxml-vpn-proxy-detection", 10), ("whoisxml-techrecon", 20)]
+        for (serviceID, charge) in prices {
+            let group: PurchaseGroup = serviceID == "webRisk" ? .webRisk : .whois
             let insufficient = try await wallet(credits: charge - 1)
             let coordinator = PaidLookupCoordinator()
             do {
-                _ = try await coordinator.perform(key: "insufficient", serviceID: serviceID, personalKey: false, group: .whois) {
+                _ = try await coordinator.perform(key: "insufficient", serviceID: serviceID, personalKey: false, group: group) {
                     XCTFail("An underfunded lookup must not dispatch: \(serviceID)")
                     return Data("{}".utf8)
                 }
@@ -281,7 +285,7 @@ final class PaidLookupTests: XCTestCase {
 
             let funded = try await wallet(credits: charge)
             var requests = 0
-            _ = try await coordinator.perform(key: "funded", serviceID: serviceID, personalKey: false, group: .whois) {
+            _ = try await coordinator.perform(key: "funded", serviceID: serviceID, personalKey: false, group: group) {
                 requests += 1
                 return Data("{}".utf8)
             }

@@ -34,7 +34,7 @@ The first consumables require review screenshots and submission with a new app v
 
 ## Cost model
 
-Use one shared NetUtils credit balance. One NetUtils credit budgets **$0.0005 of provider cost**. Convert a service's cost to whole credits by rounding up, with a minimum of one credit for a billable operation. Provider credits and NetUtils credits are different units. Use the highest published paid unit rate for each provider product, with any higher owner-confirmed rate retained as a conservative budget. Compare all published pack sizes and subscription periods; annual provider prices are divided by twelve monthly allowances. Subscriptions assume their full allowance is consumed. Custom quotes and unused allowances are outside this unit-cost comparison.
+Use one shared NetUtils credit balance. One NetUtils credit budgets **$0.0005 of provider cost**. Convert a service's cost to credits and round up to the next multiple of **10**, with a minimum charge of **10 credits** for a billable operation. For example, 79 becomes 80, 14 becomes 20, and 1 becomes 10; existing multiples of 10 stay the same. Provider credits and NetUtils credits are different units. Use the highest published paid unit rate for each provider product, with any higher owner-confirmed rate retained as a conservative budget. Compare all published pack sizes and subscription periods; annual provider prices are divided by twelve monthly allowances. Subscriptions assume their full allowance is consumed. Custom quotes and unused allowances are outside this unit-cost comparison.
 
 The selected USD prices are $9.99, $49.99, and $99.99 with 10,000, 60,000, and 130,000 credits, plus a 500-credit top-up for $0.99. The largest pack leaves room for the same-priced annual plan to offer more credits while both meet the 10% margin floor. Correcting provider charges changes how many lookups each pack funds; pack quantities, purchase prices, subscription allowances, and previously granted credits are unchanged.
 
@@ -52,11 +52,11 @@ These charges are configured in `CreditCatalog.swift`. A complete lookup means o
 | --- | ---: | ---: |
 | WHOIS | $0.03000 | 60 |
 | Domain Availability (WHOIS balance) | $0.03000 | 60 |
-| DNS | $0.00700 | 14 |
+| DNS | $0.00700 | 20 |
 | Reputation (current `fast` mode) | $0.39000 | 780 |
-| Contacts | $0.03950 | 79 |
+| Contacts | $0.03950 | 80 |
 | Website Categorization | $0.02500 | 50 |
-| Geolocation | $0.00049 | 1 |
+| Geolocation | $0.00049 | 10 |
 | Reverse IP (5 DRS credits) | $0.15000 | 300 |
 | Reverse MX (5 DRS credits) | $0.15000 | 300 |
 | Reverse NS (5 DRS credits) | $0.15000 | 300 |
@@ -64,18 +64,18 @@ These charges are configured in `CreditCatalog.swift`. A complete lookup means o
 | Reverse WHOIS (1 DRS credit) | $0.03000 | 60 |
 | Subdomains (10 DRS credits) | $0.30000 | 600 |
 | Domains & Subdomains Discovery (11 DRS credits) | $0.33000 | 660 |
-| IP Netblocks | $0.00690 | 14 |
-| SSL Certificates | $0.01700 | 34 |
-| Threat Intelligence (current 100-result limit) | $0.02580 | 52 |
+| IP Netblocks | $0.00690 | 20 |
+| SSL Certificates | $0.01700 | 40 |
+| Threat Intelligence (current 100-result limit) | $0.02580 | 60 |
 | Website Screenshot (1 DRS credit) | $0.03000 | 60 |
 | Domain Info (5 DRS credits) | $0.15000 | 300 |
-| VPN & Proxy Detection | $0.00010 | 1 |
-| Website Technologies (TechRecon) | $0.00690 | 14 |
+| VPN & Proxy Detection | $0.00010 | 10 |
+| Website Technologies (TechRecon) | $0.00690 | 20 |
 | Typosquatting (`checkDomain`, 1 DRS credit) | $0.03000 | 60 |
-| Google Web Risk (Lookup API) | $0.00050 | 1 |
-| **Complete catalog lookup** | **$2.04919** | **4,100** |
+| Google Web Risk (Lookup API) | $0.00050 | 10 |
+| **Complete catalog lookup** | **$2.04919** | **4,160** |
 
-Five complete lookups cost **20,500 credits**. The 10,000-credit base pack covers **two** complete catalog lookups, so the earlier five-lookup target cannot be met with the current pack quantity and service charges. Preserving that target requires a separate decision about pack price and quantity; increasing its grant alone to 20,500 would budget $10.25 of provider cost against $8.4915 after Apple's commission on a $9.99 sale. Reputation remains in `fast` mode; switching to `full` would require 2,340 credits for Reputation and raise a complete lookup to 5,660 credits.
+Five complete lookups cost **20,800 credits**. The 10,000-credit base pack covers **two** complete catalog lookups, so the earlier five-lookup target cannot be met with the current pack quantity and service charges. Preserving that target requires a separate decision about pack price and quantity; increasing its grant alone to 20,800 would budget $10.40 of provider cost against $8.4915 after Apple's commission on a $9.99 sale. Reputation remains in `fast` mode; switching to `full` would require 2,340 credits for Reputation and raise a complete lookup to 5,720 credits.
 
 Brand Alerts is not implemented or included in these totals. The existing Typosquatting tool calls Bulk Registration Risk's basic `checkDomain` endpoint for one DRS credit. If Brand Alerts is added later, a standard purchased report costs ten DRS credits ($0.30; 600 NetUtils credits); including typos costs 300 DRS credits ($9.00; 18,000 NetUtils credits). It must not inherit the basic Typosquatting charge.
 
