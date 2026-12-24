@@ -119,7 +119,6 @@ enum PageRoute: Hashable {
     case pingHistory
     case pingResult(NSManagedObjectID)
     case hostSectionOrder
-    case hostTools
     case appIcon
     case credits
     case creditUsage

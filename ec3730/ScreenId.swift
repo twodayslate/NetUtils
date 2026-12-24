@@ -131,7 +131,6 @@ struct PageRouteDestination: View {
                 Text("Ping result is no longer available.")
             }
         case .hostSectionOrder: HostModelWrapperView(view: HostSectionOrganizerView())
-        case .hostTools: HostToolDefaultsView()
         case .appIcon: AppIconChooser()
         case .credits: UIViewControllerView(DataFeedSubscriptionTableViewController())
         case .creditUsage: CreditUsageView()

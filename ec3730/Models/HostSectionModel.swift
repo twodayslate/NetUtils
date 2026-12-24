@@ -60,12 +60,18 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
 
     @MainActor
     func canQuery(url: URL?) -> Bool {
-        CachedLookupPolicy.target(for: url) != nil || canQuery
+        usesFreeCache(for: url) || canQuery
+    }
+
+    @MainActor
+    func usesFreeCache(for url: URL?, configuration: HostToolConfiguration? = nil) -> Bool {
+        guard service.creditServiceID != nil else { return false }
+        return CachedLookupPolicy.target(for: url, configuration: configuration ?? querySettings ?? service.toolSettings(for: nil)) != nil
     }
 
     @MainActor
     func creditCost(for url: URL?, configuration: HostToolConfiguration? = nil) -> Int {
-        guard CachedLookupPolicy.target(for: url) == nil else { return 0 }
+        guard !usesFreeCache(for: url, configuration: configuration) else { return 0 }
         return creditCost(configuration: configuration ?? querySettings ?? service.toolSettings(for: nil))
     }
 

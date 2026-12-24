@@ -661,43 +661,122 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.textFields["scanner-host"].exists)
     }
 
+    func testCachedQueriesOnlyMakeDefaultToolSettingsFree() {
+        openVC("Host")
+        let estimate = app.buttons["host-credit-estimate"]
+        let submit = app.buttons["host-query-submit"]
+        XCTAssertTrue(estimate.waitForExistence(timeout: 5))
+        XCTAssertEqual(estimate.label, "0 credits (cached)")
+        XCTAssertTrue(submit.isEnabled)
+        attachScreenshot("Cached query - default options are free")
+
+        app.buttons["host-query-tools"].tap()
+        app.buttons["tool-settings-reputation"].tap()
+        app.buttons["tool-option-reputation-mode"].tap()
+        app.buttons["Full (2,340 credits)"].tap()
+        app.navigationBars["Reputation"].buttons.firstMatch.tap()
+        app.buttons["close-host-query-tools"].tap()
+        XCTAssertEqual(estimate.label, "2,340 credits")
+        XCTAssertFalse(submit.isEnabled)
+        XCTAssertTrue(app.staticTexts["This tool uses 2,340 credits per hosted lookup."].exists)
+        attachScreenshot("Cached query - custom Reputation uses normal pricing")
+
+        app.buttons["host-query-tools"].tap()
+        app.buttons["tool-settings-reputation"].tap()
+        app.buttons["reset-tool-reputation"].tap()
+        app.navigationBars["Reputation"].buttons.firstMatch.tap()
+        app.buttons["close-host-query-tools"].tap()
+        XCTAssertEqual(estimate.label, "0 credits (cached)")
+        XCTAssertTrue(submit.isEnabled)
+    }
+
     func testHostToolDefaultsAndQueryOverridesStayIndependent() {
         openVC("Settings")
         openPageSettings("host")
         app.buttons["host-tools-settings"].tap()
         XCTAssertTrue(app.navigationBars["Tools"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-manage-tools-settings"].exists)
+        let enabled = app.switches["host-tool-enabled-Reputation"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        XCTAssertEqual(enabled.value as? String, "1")
+        attachScreenshot("Saved Tools - tap a tool name for options")
         app.buttons["tool-settings-reputation"].tap()
+        XCTAssertTrue(app.staticTexts["Saved Defaults"].waitForExistence(timeout: 5))
         app.buttons["tool-option-reputation-mode"].tap()
+        attachScreenshot("Saved tool options - Analysis picker")
         app.buttons["Full (2,340 credits)"].tap()
         assertToolCreditCost(2340)
         attachScreenshot("Host tool defaults - full reputation")
         app.navigationBars["Reputation"].buttons.firstMatch.tap()
-        app.buttons["tool-settings-geolocation"].tap()
-        assertToolCreditCost(10)
-        attachScreenshot("Host tool minimum - geolocation")
-        app.navigationBars["Geolocation"].buttons.firstMatch.tap()
         app.navigationBars["Tools"].buttons.firstMatch.tap()
         backToSettings()
         app.buttons["close-pages-settings"].tap()
 
         openVC("Host")
-        app.buttons["host-query-settings"].tap()
+        XCTAssertFalse(app.buttons["host-query-settings"].exists)
+        let url = app.textFields["URL"]
+        url.tap()
+        url.typeText("example.com")
+        let queryTools = app.buttons["host-query-tools"]
+        let creditEstimate = app.buttons["host-credit-estimate"]
+        XCTAssertTrue(queryTools.waitForExistence(timeout: 5))
+        // Opening Tools dismisses the keyboard without submitting a lookup.
+        // Wait for keyboard avoidance to update the bar's accessibility frame.
+        let barAboveKeyboard = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            queryTools.frame.maxY < self.app.keyboards.firstMatch.frame.minY
+        }, object: queryTools)
+        XCTAssertEqual(XCTWaiter.wait(for: [barAboveKeyboard], timeout: 5), .completed)
+        queryTools.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.navigationBars["Query Tools"].waitForExistence(timeout: 5))
+        app.buttons["close-host-query-tools"].tap()
+        XCTAssertGreaterThanOrEqual(queryTools.frame.minX, creditEstimate.frame.maxX)
+        XCTAssertEqual(queryTools.frame.midY, creditEstimate.frame.midY, accuracy: 2)
+        let defaultEstimate = creditEstimate.label
+        attachScreenshot("Host query bar - Tools beside credits")
+        queryTools.tap()
+        XCTAssertTrue(app.navigationBars["Query Tools"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Edit"].exists)
+        XCTAssertTrue(app.buttons["tool-settings-freeWhois"].exists)
+        attachScreenshot("Query Tools - changes apply to next lookup")
         app.buttons["tool-settings-reputation"].tap()
+        XCTAssertTrue(app.staticTexts["Next Lookup"].waitForExistence(timeout: 5))
         assertToolCreditCost(2340)
         app.buttons["tool-option-reputation-mode"].tap()
+        attachScreenshot("Query tool options - Analysis picker")
         app.buttons["Fast (780 credits)"].tap()
         assertToolCreditCost(780)
         attachScreenshot("Host query override - fast reputation")
         app.navigationBars["Reputation"].buttons.firstMatch.tap()
-        app.buttons["Done"].tap()
-        app.buttons["host-query-settings"].tap()
+        app.buttons["close-host-query-tools"].tap()
+        XCTAssertNotEqual(creditEstimate.label, defaultEstimate)
+        attachScreenshot("Host query bar - updated credit estimate")
+        queryTools.tap()
         app.buttons["tool-settings-reputation"].tap()
         assertToolCreditCost(780)
         app.buttons["reset-tool-reputation"].tap()
         assertToolCreditCost(2340)
         attachScreenshot("Host query inherited defaults")
         app.navigationBars["Reputation"].buttons.firstMatch.tap()
-        app.buttons["Done"].tap()
+        let included = app.switches["host-query-tool-enabled-Reputation"]
+        toggleSwitch(included)
+        XCTAssertTrue(app.navigationBars["Query Tools"].exists)
+        attachScreenshot("Query Tools - Reputation excluded for this lookup")
+        app.buttons["close-host-query-tools"].tap()
+        XCTAssertNotEqual(creditEstimate.label, defaultEstimate)
+        queryTools.tap()
+        XCTAssertEqual(included.value as? String, "0")
+        app.buttons["close-host-query-tools"].tap()
+
+        // Manage Tools keeps editing saved defaults, independently of this query.
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["Manage Tools"].tap()
+        XCTAssertTrue(app.navigationBars["Tools"].waitForExistence(timeout: 5))
+        XCTAssertEqual(enabled.value as? String, "1")
+        app.buttons["tool-settings-reputation"].tap()
+        XCTAssertTrue(app.staticTexts["Saved Defaults"].waitForExistence(timeout: 5))
+        assertToolCreditCost(2340)
+        app.navigationBars["Reputation"].buttons.firstMatch.tap()
+        app.buttons["close-host-tool-settings"].tap()
 
         openVC("Settings")
         openPageSettings("host")
@@ -705,6 +784,16 @@ class EC3730UITests: XCTestCase {
         app.buttons["tool-settings-reputation"].tap()
         XCTAssertTrue(app.navigationBars["Reputation"].waitForExistence(timeout: 5))
         assertToolCreditCost(2340)
+        app.navigationBars["Reputation"].buttons.firstMatch.tap()
+        // Tapping the switch must disable the tool rather than open its options.
+        enabled.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -30, dy: 0)).tap()
+        XCTAssertTrue(app.navigationBars["Tools"].exists)
+        XCTAssertFalse(app.navigationBars["Reputation"].exists)
+        app.navigationBars["Tools"].buttons.firstMatch.tap()
+        backToSettings()
+        app.buttons["close-pages-settings"].tap()
+        openVC("Host")
+        XCTAssertFalse(app.otherElements["host-tool-Reputation"].exists)
     }
 
     func testLANDiscoveryFillsPortScanner() {
@@ -1359,7 +1448,7 @@ class EC3730UITests: XCTestCase {
     func testSettingsNavigation() {
         openVC("Settings")
         openPageSettings("host")
-        app.buttons["host-manage-tools-settings"].tap()
+        app.buttons["host-tools-settings"].tap()
         XCTAssertTrue(app.navigationBars["Tools"].waitForExistence(timeout: 5))
         app.navigationBars["Tools"].buttons["Edit"].tap()
         XCTAssertTrue(app.navigationBars["Tools"].buttons["Done"].waitForExistence(timeout: 5))

@@ -36,7 +36,7 @@ final class HostToolSettingsTests: XCTestCase {
     func testEveryHostToolHasSettingsAndStableServiceMapping() {
         let tools = HostViewModel().sections.compactMap(\.sectionModel.service.hostTool)
         // Hidden sections are still configurable in Settings.
-        let services: [Service] = [LocalDns.lookupService, WhoisXml.whoisService, WhoisXml.dnsService,
+        let services: [Service] = [LocalDns.lookupService, FreeWhois.lookupService, WhoisXml.whoisService, WhoisXml.dnsService,
                                    WhoisXml.reputationService, WhoisXml.contactsService, WhoisXml.GeoLocationService,
                                    WhoisXml.CategorizationService, GoogleWebRisk.lookupService,
                                    CloudflareFamilyDNS.lookupService, URLParsedFeed.lookupService] + WhoisXml.additionalServices
@@ -74,13 +74,88 @@ final class HostToolSettingsTests: XCTestCase {
         XCTAssertEqual(model.estimatedCreditCost, 4160)
         let full = preferences(.reputation, ["mode": "full"])
         XCTAssertEqual(model.estimatedCreditCost(for: URL(string: "https://example.com"), toolOverrides: full), 5720)
-        XCTAssertEqual(model.estimatedCreditCost(for: URL(string: "https://google.com"), toolOverrides: full), 0)
+        XCTAssertEqual(model.estimatedCreditCost(for: URL(string: "https://google.com"), toolOverrides: full), 2340)
         let section = try XCTUnwrap(model.sections.first { $0.sectionModel.service.hostTool == .reputation })
         section.sectionModel.querySettings = full.configuration(for: .reputation)
         XCTAssertEqual(model.estimatedCreditCost, 4160)
         storage.set(full.rawValue, forKey: HostToolPreferences.defaultsKey)
         XCTAssertEqual(model.estimatedCreditCost, 5720)
         XCTAssertEqual(model.estimatedCreditCost(for: nil, toolOverrides: preferences(.reputation, ["enabled": "0"])), 3380)
+    }
+
+    func testFreeCacheRequiresFactoryRequestOptionsForEveryTool() throws {
+        let url = try XCTUnwrap(URL(string: "https://google.com/"))
+        for tool in HostTool.allCases {
+            let defaults = HostToolPreferences().configuration(for: tool)
+            XCTAssertNotNil(CachedLookupPolicy.target(for: url, configuration: defaults), tool.rawValue)
+            for option in tool.options where option.id != "enabled" {
+                let alternate: String
+                switch option.kind {
+                case .toggle: alternate = option.defaultValue == "1" ? "0" : "1"
+                case .choice: alternate = try XCTUnwrap(option.choices.first { $0.id != option.defaultValue }?.id)
+                case .multiple: alternate = try XCTUnwrap(option.choices.first { $0.id != option.defaultValue }?.id)
+                case .confidence: alternate = "0.8"
+                }
+                let custom = preferences(tool, [option.id: alternate]).configuration(for: tool)
+                XCTAssertNil(CachedLookupPolicy.target(for: url, configuration: custom), "\(tool.rawValue).\(option.id)")
+            }
+        }
+        let reorderedThreats = preferences(.webRisk, ["threatTypes": "UNWANTED_SOFTWARE,MALWARE,SOCIAL_ENGINEERING"]).configuration(for: .webRisk)
+        XCTAssertNotNil(CachedLookupPolicy.target(for: url, configuration: reorderedThreats))
+        let sameConfidence = preferences(.categorization, ["minConfidence": "0.550"]).configuration(for: .categorization)
+        XCTAssertNotNil(CachedLookupPolicy.target(for: url, configuration: sameConfidence))
+        XCTAssertNil(CachedLookupPolicy.target(for: url, configuration: HostToolConfiguration(tool: .whois, values: ["rdap": "invalid"])))
+    }
+
+    func testCachedEstimateUsesEffectiveFactorySettingsInsteadOfSavedDefaults() throws {
+        let suite = "HostToolSettingsTests.\(UUID())"
+        let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { storage.removePersistentDomain(forName: suite) }
+        let model = HostViewModel(defaults: storage)
+        let url = try XCTUnwrap(URL(string: "https://google.com/"))
+        XCTAssertTrue(model.usesFreeCache(for: url))
+        XCTAssertEqual(model.estimatedCreditCost(for: url), 0)
+
+        var saved = preferences(.reputation, ["mode": "full"])
+        try saved.set("1", for: .whois, option: XCTUnwrap(HostTool.whois.options.first { $0.id == "rdap" }))
+        storage.set(saved.rawValue, forKey: HostToolPreferences.defaultsKey)
+        XCTAssertFalse(model.usesFreeCache(for: url))
+        XCTAssertEqual(model.estimatedCreditCost(for: url), 2400)
+
+        var query = preferences(.reputation, ["mode": "fast"])
+        XCTAssertEqual(model.estimatedCreditCost(for: url, toolOverrides: query), 60)
+        try query.set("0", for: .whois, option: XCTUnwrap(HostTool.whois.options.first { $0.id == "rdap" }))
+        XCTAssertTrue(model.usesFreeCache(for: url, toolOverrides: query))
+        XCTAssertEqual(model.estimatedCreditCost(for: url, toolOverrides: query), 0)
+        XCTAssertEqual(HostToolPreferences.load(from: storage), saved)
+
+        let excluded = preferences(.reputation, ["enabled": "0"])
+        storage.set(preferences(.reputation, ["mode": "full"]).rawValue, forKey: HostToolPreferences.defaultsKey)
+        XCTAssertTrue(model.usesFreeCache(for: url, toolOverrides: excluded))
+        XCTAssertEqual(model.estimatedCreditCost(for: url, toolOverrides: excluded), 0)
+    }
+
+    func testCustomOptionsOnAllowlistedURLUsePaidTransportAndConfiguredCharges() async throws {
+        try await withNetworkFixture { recorder, wallet in
+            recorder.balance = 100
+            let url = URL(string: "https://google.com/")!
+            let full = self.preferences(.reputation, ["mode": "full"]).configuration(for: .reputation)
+            let _: SettingsTestResponse = try await WhoisXml.reputationService.query(["domain": "google.com", "url": url, "toolSettings": full])
+            XCTAssertEqual(wallet.balance, 7660)
+
+            // A setting with no price uplift must also leave the free shared cache.
+            let rdap = self.preferences(.whois, ["rdap": "1"]).configuration(for: .whois)
+            let _: SettingsTestResponse = try await WhoisXml.whoisService.query(["domain": "google.com", "url": url, "toolSettings": rdap])
+            XCTAssertEqual(wallet.balance, 7600)
+
+            let threats = self.preferences(.webRisk, ["threatTypes": "MALWARE"]).configuration(for: .webRisk)
+            let google = GoogleWebRisk.GoogleWebRiskLookupService()
+            let _: SettingsTestResponse = try await google.query(["uri": url.absoluteString, "toolSettings": threats])
+            XCTAssertEqual(wallet.balance, 7590)
+            XCTAssertEqual(recorder.lookupCount, 3)
+            XCTAssertTrue(recorder.requests.allSatisfy { $0.value(forHTTPHeaderField: "x-gateway-cache-ttl") == nil })
+            XCTAssertFalse(recorder.requests.contains { $0.url?.path == "/_gateway/cache" })
+        }
     }
 
     func testEndpointOptionsAreForwardedWithoutDuplicateOrUnrelatedParameters() throws {
@@ -171,6 +246,29 @@ final class HostToolSettingsTests: XCTestCase {
         XCTAssertTrue(section.content.isEmpty)
     }
 
+    func testDirectWhoisCanBeExcludedForOneQueryWithoutDisablingSavedTool() async throws {
+        let savedOrder = UserDefaults.standard.object(forKey: HostViewModel.orderKey)
+        defer { UserDefaults.standard.set(savedOrder, forKey: HostViewModel.orderKey) }
+        let service = FreeWhois.LookupService { _ in
+            XCTFail("A tool excluded from the query must not contact its WHOIS server")
+            return nil
+        }
+        let section = FreeWhoisSectionModel(FreeWhois.current, service: service)
+        _ = try section.configure(with: XCTUnwrap(loadJson(filename: "FreeWhoisSectionModel")))
+        let model = HostViewModel()
+        model.sections = [HostViewSection(model: model, sectionModel: section)]
+        let saved = HostToolPreferences.load()
+        await model.query(url: URL(string: "https://example.com"), toolOverrides: preferences(.freeWhois, ["enabled": "0"])) { outcome in
+            guard case let .completed(errors) = outcome else { return XCTFail("A free tool must not require credits") }
+            XCTAssertTrue(errors.isEmpty)
+        }
+        XCTAssertEqual(service.hostTool, .freeWhois)
+        XCTAssertFalse(model.disabledTools.contains(service.name))
+        XCTAssertEqual(HostToolPreferences.load(), saved)
+        XCTAssertNil(section.dataToCopy)
+        XCTAssertTrue(section.content.isEmpty)
+    }
+
     func testAsyncRequestsRespectCostAndCacheSettings() async throws {
         try await withNetworkFixture { recorder, wallet in
             let domain = "settings-\(UUID().uuidString.lowercased()).example"
@@ -247,9 +345,11 @@ final class HostToolSettingsTests: XCTestCase {
 
     private func withNetworkFixture(_ operation: (SettingsRequestRecorder, CreditWallet) async throws -> Void) async throws {
         let previousSession = WhoisXml.session
+        let previousGoogleSession = GoogleWebRisk.session
         let previousStore = StoreKitModel.shared
         let authentication = GatewayDataFeedEndpoint.authenticationProvider
         let previousKey = WhoisXml.current.userKey
+        let previousGoogleKey = GoogleWebRisk.current.userKey
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [SettingsURLProtocol.self]
         let session = URLSession(configuration: configuration)
@@ -260,10 +360,14 @@ final class HostToolSettingsTests: XCTestCase {
         await wallet.refresh()
         GatewayDataFeedEndpoint.authenticationProvider = { .developerKey("settings-fixture") }
         WhoisXml.current.userKey = nil
+        GoogleWebRisk.current.userKey = nil
         WhoisXml.session = session
+        GoogleWebRisk.session = session
         defer {
             WhoisXml.session = previousSession
+            GoogleWebRisk.session = previousGoogleSession
             WhoisXml.current.userKey = previousKey
+            GoogleWebRisk.current.userKey = previousGoogleKey
             StoreKitModel.shared = previousStore
             GatewayDataFeedEndpoint.authenticationProvider = authentication
             session.invalidateAndCancel()
@@ -299,8 +403,10 @@ private struct SettingsTestResponse: Codable { let mode: String }
 private final class SettingsRequestRecorder {
     var balance = 0
     var lookupCount = 0
+    var requests = [URLRequest]()
 
     func response(for request: URLRequest) -> Data {
+        requests.append(request)
         if request.url?.path == "/service/account-balance" {
             return Data("{\"data\":[{\"credits\":\(balance)}]}".utf8)
         }

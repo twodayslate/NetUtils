@@ -142,6 +142,15 @@ class HostViewModel: ObservableObject {
         }
     }
 
+    func usesFreeCache(for url: URL?, toolOverrides: HostToolPreferences = .init()) -> Bool {
+        let hostedTools = sections.map(\.sectionModel).filter {
+            $0.service.creditServiceID != nil && configuration(for: $0, overrides: toolOverrides)?.isEnabled != false
+        }
+        return !hostedTools.isEmpty && hostedTools.allSatisfy {
+            $0.usesFreeCache(for: url, configuration: configuration(for: $0, overrides: toolOverrides))
+        }
+    }
+
     func query(url: URL? = nil, toolOverrides: HostToolPreferences = .init(), completion block: ((QueryOutcome) -> Void)? = nil) async {
         cancel()
         let requestID = UUID()

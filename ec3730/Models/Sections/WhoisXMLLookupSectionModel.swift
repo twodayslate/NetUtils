@@ -71,7 +71,7 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
 
         let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         var input: [String: Any?] = ["domain": host, "url": url, "minimumBalance": api.creditsPerLookup - 1]
-        if api.requiresAddress, CachedLookupPolicy.target(for: url) == nil {
+        if api.requiresAddress, !usesFreeCache(for: url) {
             input["ipAddress"] = try await Self.resolve(host, ipv4Only: api.requiresIPv4)
         }
         try Task.checkCancellation()

@@ -27,7 +27,7 @@ struct HostView: View {
     @State var errors: [Error]?
     @State private var showHistory = false
     @State private var showToolSettings = false
-    @State private var showQuerySettings = false
+    @State private var showQueryTools = false
     @AppStorage(HostToolPreferences.defaultsKey) private var toolDefaults = HostToolPreferences()
 
     @StateObject var demoSheetModel = DemoSheet()
@@ -63,7 +63,8 @@ struct HostView: View {
 
                     ForEach(model.visibleSections) { section in
                         section
-                            .environment(\.hostUsesFreeCache, CachedLookupPolicy.target(for: lookupURL) != nil)
+                            .environment(\.hostUsesFreeCache, section.sectionModel.usesFreeCache(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: draft.toolOverrides)))
+                            .environment(\.hostToolCreditCost, section.sectionModel.creditCost(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: draft.toolOverrides)))
                             .id(section.id)
                             .onDrag {
                                 dragging = section
@@ -85,25 +86,16 @@ struct HostView: View {
         .safeAreaBar(edge: .bottom, spacing: 0) {
             HostLookupBarView(text: $draft.text, defaultText: defaultUrl, isQuerying: model.isQuerying,
                               creditBalance: store.creditBalance,
-                              isServerCached: CachedLookupPolicy.target(for: lookupURL) != nil,
+                              isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: draft.toolOverrides),
                               creditTools: model.sections.map {
                                   HostCreditToolCost(name: $0.sectionModel.title, sourceName: $0.sectionModel.sourceLabel, credits: $0.sectionModel.creditCost(for: lookupURL, configuration: $0.sectionModel.service.hostTool.map { draft.toolOverrides.configuration(for: $0, inheriting: toolDefaults) }))
-                              }) {
+                              }, configureTools: { showQueryTools = true }) {
                 Task { await lookup() }
             }
         }
         .background(Color(UIColor.systemGroupedBackground))
         .navigationBarTitle("Host Information", displayMode: .inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showQuerySettings = true
-                } label: {
-                    Label("Query Settings", systemImage: "slider.horizontal.3")
-                }
-                .accessibilityIdentifier("host-query-settings")
-                .disabled(model.isQuerying)
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 HostToolFilterMenu(showSettings: $showToolSettings)
             }
@@ -120,9 +112,6 @@ struct HostView: View {
         .sheet(item: $demoSheetModel.model) { model in
             HostViewSectionFocusView(model: model.demoModel, url: model.demoUrl, date: model.demoDate)
         }
-        .sheet(isPresented: $showQuerySettings) {
-            HostQuerySettingsView(overrides: $draft.toolOverrides)
-        }
         .sheet(isPresented: $showToolSettings) {
             NavigationStack {
                 HostSectionOrganizerView()
@@ -130,6 +119,17 @@ struct HostView: View {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { showToolSettings = false }
                                 .accessibilityIdentifier("close-host-tool-settings")
+                        }
+                    }
+            }
+        }
+        .sheet(isPresented: $showQueryTools) {
+            NavigationStack {
+                HostSectionOrganizerView(queryOverrides: $draft.toolOverrides)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showQueryTools = false }
+                                .accessibilityIdentifier("close-host-query-tools")
                         }
                     }
             }
@@ -212,6 +212,12 @@ private struct HostToolFilterMenu: View {
 
     var body: some View {
         Menu {
+            Button {
+                showSettings = true
+            } label: {
+                Label("Manage Tools", systemImage: "wrench.and.screwdriver")
+            }
+            .disabled(model.isQuerying)
             Section {
                 ForEach(model.sections) { section in
                     let name = section.sectionModel.service.name
@@ -234,13 +240,8 @@ private struct HostToolFilterMenu: View {
             } header: {
                 Text("Shown Tools · Hidden tools still run")
             }
-            Button {
-                showSettings = true
-            } label: {
-                Label("Manage Tools", systemImage: "slider.horizontal.3")
-            }
         } label: {
-            Label("Filter Tools", systemImage: isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+            Text("Tools")
         }
         .accessibilityIdentifier("host-tool-filter")
         .accessibilityValue(isFiltered ? "Filtered" : "All enabled tools shown")

@@ -2,7 +2,7 @@ import Foundation
 
 /// Stable IDs are independent of the display names used by services and history.
 enum HostTool: String, CaseIterable, Identifiable {
-    case localDNS, whois, dns, reputation, contacts, geolocation, categorization, webRisk, familyDNS, urlParse
+    case localDNS, freeWhois, whois, dns, reputation, contacts, geolocation, categorization, webRisk, familyDNS, urlParse
     case domainAvailability, reverseIP, reverseMX, reverseNS, reverseDNS, reverseWhois, subdomains, discovery
     case ipNetblocks, sslCertificates, threatIntelligence, screenshot, domainInfo, vpnProxy, techRecon, typosquatting
 
@@ -11,6 +11,7 @@ enum HostTool: String, CaseIterable, Identifiable {
     var serviceName: String {
         switch self {
         case .localDNS: "Simple IP Lookup"
+        case .freeWhois: "Free WHOIS"
         case .whois: "WHOIS"
         case .dns: "DNS"
         case .reputation: "Reputation"
@@ -171,6 +172,13 @@ struct HostToolConfiguration: Equatable {
     let tool: HostTool
     let values: [String: String]
     var isEnabled: Bool { values["enabled"] != "0" }
+
+    /// Shared cache entries cover the built-in request options, not user-saved defaults.
+    var usesDefaultRequestSettings: Bool {
+        tool.options.filter { $0.id != "enabled" }.allSatisfy { option in
+            option.validated(values[option.id] ?? option.defaultValue) == option.validated(option.defaultValue)
+        }
+    }
 
     var creditCost: Int {
         guard let id = tool.serviceID else { return 0 }

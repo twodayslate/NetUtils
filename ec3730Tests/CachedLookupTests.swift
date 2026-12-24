@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class CachedLookupTests: XCTestCase {
-    func testExactAllowlistAndInputNormalization() throws {
+    func testExactAllowlistAndInputNormalization() {
         for value in ["zac.gorak.us", "https://zac.gorak.us/ios", "google.com", "https://GOOGLE.COM:443/", "https://apple.com", "https://amazon.com/"] {
             XCTAssertNotNil(CachedLookupPolicy.target(for: CachedLookupPolicy.inputURL(value)), value)
         }
@@ -115,6 +115,26 @@ final class CachedLookupTests: XCTestCase {
         }
     }
 
+    func testCachedAddressDependencyIgnoresCustomSavedDNSSettings() async throws {
+        let storage = UnavailableCacheTestLedger()
+        try await withFixture(storage: storage) {
+            var preferences = HostToolPreferences()
+            let option = try XCTUnwrap(HostTool.dns.options.first { $0.id == "type" })
+            preferences.set("MX", for: .dns, option: option)
+            UserDefaults.standard.set(preferences.rawValue, forKey: HostToolPreferences.defaultsKey)
+
+            let _: JSONAny = try await WhoisXMLHostService(.vpnProxy).query([
+                "domain": "google.com", "url": URL(string: "https://google.com/")!,
+                "toolSettings": HostToolPreferences().configuration(for: .vpnProxy),
+            ])
+            let dns = try XCTUnwrap(CacheTestProtocol.requests.first { $0.value(forHTTPHeaderField: "x-gateway-service-id") == "26" })
+            let items = URLComponents(url: dns.url!, resolvingAgainstBaseURL: false)?.queryItems
+            XCTAssertEqual(items?.first { $0.name == "type" }?.value, "_all")
+            XCTAssertTrue(CacheTestProtocol.requests.allSatisfy { $0.url?.path == "/_gateway/cache" || $0.value(forHTTPHeaderField: "x-gateway-cache-ttl") == "604800" })
+            XCTAssertEqual(storage.calls, 0)
+        }
+    }
+
     func testCachedQueryCannotUseAnEndpointWithoutTheServerCacheContract() async throws {
         try await withFixture {
             let service = DirectCacheTestService(name: "direct", description: "", id: "1")
@@ -165,6 +185,8 @@ final class CachedLookupTests: XCTestCase {
         let googleSession = GoogleWebRisk.session
         let whoisKey = WhoisXml.current.userKey
         let googleKey = GoogleWebRisk.current.userKey
+        let toolDefaults = UserDefaults.standard.object(forKey: HostToolPreferences.defaultsKey)
+        UserDefaults.standard.removeObject(forKey: HostToolPreferences.defaultsKey)
         StoreKitModel.shared = StoreKitModel(wallet: CreditWallet(storage: storage), defaults: UserDefaults(suiteName: UUID().uuidString)!)
         GatewayDataFeedEndpoint.authenticationProvider = { .developerKey("cache-fixture-developer-key") }
         let configuration = URLSessionConfiguration.ephemeral
@@ -181,6 +203,7 @@ final class CachedLookupTests: XCTestCase {
             GoogleWebRisk.session = googleSession
             WhoisXml.current.userKey = whoisKey
             GoogleWebRisk.current.userKey = googleKey
+            UserDefaults.standard.set(toolDefaults, forKey: HostToolPreferences.defaultsKey)
             GatewayDataFeedEndpoint.authenticationProvider = authentication
             StoreKitModel.shared = store
         }
@@ -243,7 +266,7 @@ private final class CacheTestProtocol: URLProtocol {
             headers["x-gateway-cache-status"] = Self.mode == .unconfirmed ? nil : "HIT"
             let expiration = Int(Date.now.timeIntervalSince1970) + (Self.mode == .expired ? -1 : 600)
             headers["x-gateway-cache-expires-at"] = String(expiration)
-            headers["x-gateway-cache-fetched-at"] = String(expiration - (Self.mode == .wrongTTL ? 60 : 604800))
+            headers["x-gateway-cache-fetched-at"] = String(expiration - (Self.mode == .wrongTTL ? 60 : 604_800))
             let audit = #"{"createdDate":"2026-01-01","updatedDate":"2026-01-01"}"#
             if tool == "1" {
                 data = Data("{\"WhoisRecord\":{\"audit\":\(audit),\"registryData\":{\"audit\":\(audit),\"domainName\":\"google.com\",\"parseCode\":0,\"rawText\":\"\",\"whoisServer\":\"\"}}}".utf8)

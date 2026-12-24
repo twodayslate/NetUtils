@@ -74,7 +74,7 @@ class WhoisXMLService: Service {
     func query<T: Codable>(_ userData: [String: Any?]?) async throws -> T {
         try Task.checkCancellation()
         let configuration = toolSettings(for: userData)
-        let cacheTarget = CachedLookupPolicy.target(for: userData?["url"] as? URL)
+        let cacheTarget = CachedLookupPolicy.target(for: userData?["url"] as? URL, configuration: configuration)
         var input = userData
         input?["toolSettings"] = configuration
         if let cacheTarget {

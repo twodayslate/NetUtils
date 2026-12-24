@@ -1,82 +1,6 @@
 import SwiftUI
 
-struct HostToolDefaultsView: View {
-    @AppStorage(HostToolPreferences.defaultsKey) private var defaults = HostToolPreferences()
-
-    var body: some View {
-        HostToolSettingsList(preferences: $defaults, inherited: .init(), isQuery: false)
-            .navigationTitle("Tools")
-            .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-struct HostQuerySettingsView: View {
-    @Binding var overrides: HostToolPreferences
-    @AppStorage(HostToolPreferences.defaultsKey) private var defaults = HostToolPreferences()
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            HostToolSettingsList(preferences: $overrides, inherited: defaults, isQuery: true)
-                .navigationTitle("Query Settings")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                    }
-                }
-        }
-    }
-}
-
-private struct HostToolSettingsList: View {
-    @Binding var preferences: HostToolPreferences
-    let inherited: HostToolPreferences
-    let isQuery: Bool
-
-    var body: some View {
-        List {
-            Section {
-                ForEach(HostTool.allCases) { tool in
-                    NavigationLink {
-                        HostToolEditor(tool: tool, preferences: $preferences, inherited: inherited, isQuery: isQuery)
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(tool.serviceName)
-                                if isQuery, preferences.hasOverrides(for: tool) {
-                                    Text("Custom Settings").font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                            HostToolCostView(configuration: preferences.configuration(for: tool, inheriting: inherited))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .accessibilityIdentifier("tool-settings-\(tool.rawValue)")
-                }
-            } footer: {
-                if isQuery {
-                    Text("Changes apply to your next lookup only. Other options follow Settings → Host → Tools. Disabled tools are excluded. Hidden tools still run.")
-                } else {
-                    Text("Default settings for new host lookups. You can override individual options for a single query. Disabled tools are excluded. Hidden tools still run.")
-                }
-            }
-            Section {
-                if isQuery {
-                    Button("Use Defaults for All Tools") { preferences = .init() }
-                        .accessibilityIdentifier("reset-query-tool-settings")
-                } else {
-                    Button("Restore All Tool Defaults") { preferences = .init() }
-                }
-            } footer: {
-                Text("Paid requests use your shared NetUtils credits, with a minimum of 10 credits per tool. Cached results and personal API keys do not spend NetUtils credits.")
-            }
-        }
-    }
-}
-
-private struct HostToolEditor: View {
+struct HostToolEditor: View {
     let tool: HostTool
     @Binding var preferences: HostToolPreferences
     let inherited: HostToolPreferences
@@ -87,11 +11,13 @@ private struct HostToolEditor: View {
     var body: some View {
         List {
             Section {
-                ForEach(tool.options) { option in
+                ForEach(tool.options.filter { isQuery || $0.id != "enabled" }) { option in
                     HostToolOptionRow(option: option, value: value(for: option))
                         .disabled(option.id != "enabled" && !configuration.isEnabled)
                         .accessibilityIdentifier("tool-option-\(tool.rawValue)-\(option.id)")
                 }
+            } header: {
+                Text(isQuery ? "Next Lookup" : "Saved Defaults")
             } footer: {
                 if tool == .whois {
                     Text("Freshest Available costs \(tool.formattedCreditCost(settings: ["freshness": "live"])) credits and requests a record within the provider’s minimum 24-hour refresh window. Exact IP Range Match applies to IP lookups.")
@@ -118,6 +44,12 @@ private struct HostToolEditor: View {
             Section {
                 Button(isQuery ? "Use Defaults" : "Restore Defaults") { preferences.reset(tool) }
                     .accessibilityIdentifier("reset-tool-\(tool.rawValue)")
+            } footer: {
+                if isQuery {
+                    Text("These options apply to your next lookup. Use Defaults restores your saved choices.")
+                } else {
+                    Text("Changes are saved automatically as defaults for future lookups.")
+                }
             }
         }
         .navigationTitle(tool.serviceName)
@@ -133,7 +65,7 @@ private struct HostToolEditor: View {
     }
 }
 
-private struct HostToolCostView: View {
+struct HostToolCostView: View {
     let configuration: HostToolConfiguration
 
     var body: some View {

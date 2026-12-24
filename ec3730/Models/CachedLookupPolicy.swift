@@ -17,8 +17,9 @@ enum CachedLookupPolicy {
         return url
     }
 
-    static func target(for url: URL?) -> URL? {
-        guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+    static func target(for url: URL?, configuration: HostToolConfiguration? = nil) -> URL? {
+        guard configuration?.usesDefaultRequestSettings != false,
+              let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
               parts.query == nil, parts.fragment == nil, parts.port == nil || parts.port == 443 else { return nil }
         parts.scheme = "https"
@@ -32,7 +33,10 @@ enum CachedLookupPolicy {
     /// IP tools use the same cached DNS snapshot on every device. Resolving with
     /// device DNS would vary their provider requests and create extra cache entries.
     static func address(for target: URL, ipv4Only: Bool) async throws -> String {
-        let result: DnsCoordinate = try await WhoisXml.dnsService.query(["domain": target.host, "url": target])
+        let result: DnsCoordinate = try await WhoisXml.dnsService.query([
+            "domain": target.host, "url": target,
+            "toolSettings": HostToolPreferences().configuration(for: .dns),
+        ])
         let addresses = Set((result.dnsData.dnsRecords ?? []).compactMap(\.address))
         let ipv4 = addresses.filter { WhoisXMLHostAPI.isAddress($0, ipv4Only: true) }.sorted()
         if let address = ipv4.first { return address }
