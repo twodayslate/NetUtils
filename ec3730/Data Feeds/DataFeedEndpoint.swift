@@ -116,11 +116,25 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
     }
 
     override var request: URLRequest? {
-        guard let url else { return nil }
-        guard var request = URLRequest(gateway: Self.gateway, url: url, serviceName: serviceName,
-                          serviceId: serviceId, token: serverCacheTarget == nil ? token : nil, authenticationType: .query,
-                          authenticationKey: authenticationKey, authenticationPrefix: nil,
-                          appId: Self.appId) else { return nil }
+        guard let url, var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let upstreamHost = components.host, !upstreamHost.isEmpty else { return nil }
+        components.scheme = Self.gateway.scheme
+        components.host = Self.gateway.host
+        components.port = Self.gateway.port
+        guard let gatewayURL = components.url else { return nil }
+
+        // The SDK's convenience initializer reads UIDevice.identifierForVendor synchronously.
+        // Keep parallel request construction free of UIKit; GatewayClient authenticates on send.
+        var request = URLRequest(url: gatewayURL)
+        request.setValue(Self.appId, forHTTPHeaderField: "x-gateway-app-id")
+        request.setValue(upstreamHost, forHTTPHeaderField: "x-gateway-service-host")
+        request.setValue(serviceName, forHTTPHeaderField: "x-gateway-service-name")
+        request.setValue(serviceId, forHTTPHeaderField: "x-gateway-service-id")
+        request.setValue(GatewayServiceAuthType.query.rawValue, forHTTPHeaderField: "x-gateway-service-auth-type")
+        request.setValue(authenticationKey, forHTTPHeaderField: "x-gateway-service-auth-key")
+        request.setValue(serverCacheTarget == nil ? token : nil, forHTTPHeaderField: "x-gateway-service-token")
+        request.setValue(Bundle.main.bundleIdentifier, forHTTPHeaderField: "x-gateway-bundle-identifier")
+        request.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, forHTTPHeaderField: "x-gateway-bundle-version")
         if serverCacheTarget != nil {
             request.setValue(String(Int(CachedLookupPolicy.lifetime)), forHTTPHeaderField: "x-gateway-cache-ttl")
             // Keep the cached application request identical across devices and app versions.

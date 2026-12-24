@@ -2,6 +2,8 @@
 
 NetUtils uses the `AppServices` product from [app-services-swift](https://github.com/twodayslate/app-services-swift) to send WhoisXML and Google Web Risk requests through `https://gateway-service.app` (Cloudflare Worker `gateway`). User-provided keys use the SDK's token header; default keys remain encrypted Worker secrets.
 
+`GatewayDataFeedEndpoint` builds routing requests with Foundation and omits optional device-identifier telemetry, avoiding synchronous UIKit lookups during concurrent tool requests. `GatewayClient` authenticates the completed requests with App Attest. The cache regression test executes the full default catalog twice with mocked responses and no wallet access.
+
 | Tools | Upstream host | Worker secret |
 | --- | --- | --- |
 | WHOIS, DNS | `www.whoisxmlapi.com` | `WWW_WHOISXMLAPI_COM_API_KEY` |

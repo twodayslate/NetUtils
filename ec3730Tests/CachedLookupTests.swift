@@ -44,13 +44,25 @@ final class CachedLookupTests: XCTestCase {
         XCTAssertEqual(cached.value(forHTTPHeaderField: "x-gateway-cache-ttl"), "604800")
     }
 
-    func testAllHostedSectionsRunAtZeroBalanceWithoutICloudOrProviderBalanceRequests() async throws {
+    func testAllDefaultToolsRunAtZeroBalanceWithoutICloudOrProviderBalanceRequests() async throws {
         let storage = UnavailableCacheTestLedger()
         try await withFixture(storage: storage) {
-            let defaults = UserDefaults(suiteName: UUID().uuidString)!
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
             let model = HostViewModel(defaults: defaults)
-            let sections = HostSectionModel.availableModels().filter { $0.service.creditServiceID != nil }
-            model.sections = sections.map { HostViewSection(model: model, sectionModel: $0) }
+            XCTAssertTrue(model.disabledTools.isEmpty)
+            XCTAssertEqual(model.sections.count, 26)
+            let sections = model.sections.map(\.sectionModel).filter { $0.service.creditServiceID != nil }
+            var localSections = [CachedLocalLookupSpy]()
+            // Keep the actual default catalog and stub only the three local tools' network work.
+            model.sections = model.sections.map { section in
+                let original = section.sectionModel
+                guard original.service.creditServiceID == nil else { return section }
+                let spy = CachedLocalLookupSpy(original.dataFeed, service: original.service)
+                localSections.append(spy)
+                return HostViewSection(model: model, sectionModel: spy)
+            }
             let target = URL(string: "https://google.com/")!
             XCTAssertEqual(sections.count, 23)
             XCTAssertEqual(model.estimatedCreditCost(for: target), 0)
@@ -83,6 +95,9 @@ final class CachedLookupTests: XCTestCase {
             XCTAssertEqual(storage.calls, 0)
             XCTAssertNil(StoreKitModel.shared.creditBalance)
             XCTAssertFalse(StoreKitModel.shared.hasCheckedEntitlements)
+            XCTAssertEqual(localSections.count, 3)
+            XCTAssertTrue(localSections.allSatisfy { $0.queryCount == 2 })
+            XCTAssertFalse(model.isQuerying)
         }
     }
 
@@ -170,6 +185,20 @@ final class CachedLookupTests: XCTestCase {
             StoreKitModel.shared = store
         }
         try await operation()
+    }
+}
+
+@MainActor
+private final class CachedLocalLookupSpy: HostSectionModel {
+    var queryCount = 0
+
+    override func query(url: URL? = nil) async throws -> Data {
+        queryCount += 1
+        latestQueriedUrl = url
+        latestQueryDate = .now
+        let data = Data("{}".utf8)
+        latestData = data
+        return data
     }
 }
 
