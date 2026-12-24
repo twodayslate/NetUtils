@@ -203,6 +203,42 @@ final class CloudKitCreditLedgerTests: XCTestCase {
     }
 }
 
+extension CloudKitCreditLedgerTests {
+    func testSpendingHistorySharesCommittedChargesAcrossDevicesAndKeepsLegacyAttributionUnknown() async throws {
+        let database = FakeCreditRecordDatabase()
+        let first = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        let second = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        _ = try await first.apply(.grant(id: "grant", amount: 1000, revoked: false, date: .now))
+        _ = try await first.apply(.reserve(id: "paid", amount: 60, date: .now, serviceID: "1"))
+        _ = try await first.apply(.commit(id: "paid"))
+        _ = try await first.apply(.reserve(id: "released", amount: 60, date: .now, serviceID: "1"))
+        _ = try await first.apply(.release(id: "released"))
+        _ = try await first.apply(.reserve(id: "pending", amount: 60, date: .now, serviceID: "1"))
+        let history = try await second.spendingHistory()
+        XCTAssertEqual(history.map(\.id), ["paid"])
+        XCTAssertEqual(history.first?.serviceID, "1")
+        _ = try await first.apply(.commit(id: "paid"))
+        _ = try await first.apply(.reserve(id: "legacy", amount: 7, date: .now))
+        _ = try await first.apply(.commit(id: "legacy"))
+        let updated = try await second.spendingHistory()
+        XCTAssertEqual(updated.count, 2)
+        XCTAssertEqual(updated.reduce(0) { $0 + $1.amount }, 67)
+        XCTAssertNil(updated.first { $0.id == "legacy" }?.serviceID)
+    }
+
+    func testHistoryReadRecoversFromExpiredCursorButReportsOutagesAndAccountChanges() async throws {
+        let database = FakeCreditRecordDatabase()
+        let storage = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        await database.failNextHistory(CKError(.changeTokenExpired))
+        let recovered = try await storage.spendingHistory()
+        XCTAssertTrue(recovered.isEmpty)
+        await database.failNextHistory(CKError(.networkUnavailable))
+        do { _ = try await storage.spendingHistory(); XCTFail("A failed sync must not return an empty success") } catch {}
+        await database.changeAccount()
+        do { _ = try await storage.spendingHistory(); XCTFail("Never return another account's usage") } catch { XCTAssertEqual(error as? CreditError, .accountChanged) }
+    }
+}
+
 /// Models atomic saves and optimistic concurrency without a live iCloud account.
 private actor FakeCreditRecordDatabase: CreditRecordDatabase {
     private var records = [CKRecord.ID: CKRecord]()
@@ -212,9 +248,25 @@ private actor FakeCreditRecordDatabase: CreditRecordDatabase {
     private var shouldDropResponse = false
     private var shouldFailSave = false
     private var shouldConflict = false
+    private var historyError: CKError?
 
-    func accountID() async throws -> CKRecord.ID { account }
-    func changeAccount() { account = CKRecord.ID(recordName: "second-account") }
+    func failNextHistory(_ error: CKError) {
+        historyError = error
+    }
+
+    func changes(in zone: CKRecordZone.ID, since _: CKServerChangeToken?) async throws -> CreditRecordChanges {
+        if let error = historyError { historyError = nil; throw error }
+        return CreditRecordChanges(records: records.values.filter { $0.recordID.zoneID == zone }.map(clone), token: nil)
+    }
+
+    func accountID() async throws -> CKRecord.ID {
+        account
+    }
+
+    func changeAccount() {
+        account = CKRecord.ID(recordName: "second-account")
+    }
+
     func ensureZone(_: CKRecordZone.ID) async throws {}
     func dropNextResponse() { shouldDropResponse = true }
     func failNextSave() { shouldFailSave = true }

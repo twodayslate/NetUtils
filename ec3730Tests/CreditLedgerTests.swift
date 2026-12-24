@@ -103,8 +103,17 @@ actor MemoryCreditLedgerStorage: CreditLedgerStorage {
     private var revision = 0
     private var entries = [String: CreditLedgerEntry]()
 
-    func snapshot() -> CreditBalanceSnapshot { CreditBalanceSnapshot(balance: available, revision: revision) }
-    func accountToken() -> UUID { token }
+    func snapshot() -> CreditBalanceSnapshot {
+        CreditBalanceSnapshot(balance: available, revision: revision)
+    }
+
+    func accountToken() -> UUID {
+        token
+    }
+
+    func spendingHistory() async throws -> [CreditLedgerEntry] {
+        entries.values.filter { $0.kind == .spent }
+    }
 
     func apply(_ mutation: CreditLedgerMutation) throws -> CreditLedgerResult {
         let old = entries[mutation.id]

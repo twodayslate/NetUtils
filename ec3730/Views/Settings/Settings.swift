@@ -231,6 +231,10 @@ private struct SettingsCreditsSection: View {
                 }
             }
             .accessibilityIdentifier("settings-credits")
+            NavigationLink(value: PageRoute.creditUsage) {
+                SimpleIconLabel(systemImage: "chart.bar", text: "Credit Usage")
+            }
+            .accessibilityIdentifier("settings-credit-usage")
         } header: {
             Text("Credits")
         } footer: {

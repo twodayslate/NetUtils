@@ -36,6 +36,31 @@ class EC3730UITests: XCTestCase {
         // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
     }
 
+    func testCreditUsageShowsChartsAndPerToolSpending() {
+        app.terminate()
+        app.launchArguments += ["CreditUsage-Demo"]
+        app.launch()
+        openVC("Settings")
+        app.buttons["settings-credit-usage"].tap()
+        XCTAssertTrue(app.navigationBars["Credit Usage"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.otherElements["credit-usage-chart"].waitForExistence(timeout: 5))
+        for period in ["Day", "Month", "Year", "Week"] {
+            app.segmentedControls["credit-usage-period"].buttons[period].tap()
+            XCTAssertTrue(app.otherElements["credit-usage-chart"].exists)
+        }
+        attachScreenshot("Credit usage with weekly graph and tool breakdown")
+        let whois = app.buttons["credit-usage-tool-1"]
+        if !whois.isHittable { app.swipeUp() }
+        whois.tap()
+        XCTAssertTrue(app.navigationBars["WHOIS"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.otherElements["credit-usage-chart"].exists)
+        attachScreenshot("WHOIS credit usage graph")
+        app.buttons["Previous period"].tap()
+        XCTAssertTrue(app.buttons["Next period"].isEnabled)
+        app.buttons["credit-usage-current"].tap()
+        XCTAssertFalse(app.buttons["Next period"].isEnabled)
+    }
+
     func testSharedCreditCatalogAndICloudRequirementAreVisible() {
         openVC("Settings")
         let credits = app.buttons["settings-credits"]
