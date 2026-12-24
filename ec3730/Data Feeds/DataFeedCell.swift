@@ -26,12 +26,12 @@ final class DataFeedCell: UITableViewCell {
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        if !feed.paid, let id = feed.purchaseGroup.productIDs.first, let product = store.products[id] {
-            let button = UIButton(configuration: .filled(), primaryAction: UIAction(title: product.purchaseTitle) { _ in
+        if let product = store.products["credits.tier2"] {
+            let button = UIButton(configuration: .filled(), primaryAction: UIAction(title: product.creditPurchaseTitle) { _ in
                 buy(product)
             })
             button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-            button.isEnabled = store.hasCheckedEntitlements && !store.isProcessing
+            button.isEnabled = store.hasCheckedEntitlements && !store.isProcessing && store.wallet.accountToken != nil
             stack.addArrangedSubview(button)
         }
 

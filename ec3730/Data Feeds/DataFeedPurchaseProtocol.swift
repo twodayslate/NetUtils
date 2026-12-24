@@ -7,7 +7,7 @@ protocol DataFeedPurchaseProtocol: DataFeedService {
 @MainActor
 extension DataFeedPurchaseProtocol {
     var paid: Bool {
-        StoreKitModel.shared.owns(purchaseGroup)
+        (StoreKitModel.shared.creditBalance ?? 0) > 0 || StoreKitModel.shared.hasLegacyAccessAwaitingConversion(purchaseGroup)
     }
 
     var owned: Bool {

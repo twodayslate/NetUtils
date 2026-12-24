@@ -1,0 +1,97 @@
+# Consumable credit pricing
+
+Pricing decision for [issue #200](https://github.com/twodayslate/NetUtils/issues/200), December 23, 2026. The App Store Connect products below are saved drafts. The app implementation uses the configurable catalog in `CreditCatalog.swift`. See [credit accounting](Credits.md) for persistence, migration, charging rules, and release checks.
+
+## Packs
+
+| Product ID | Credits granted | USD base price | Extra credits per dollar versus the 10,000-credit base pack | App Store Connect ID |
+| --- | ---: | ---: | ---: | --- |
+| `credits.tier1` | 500 | $0.99 | Small top-up | 6851272247 |
+| `credits.tier2` | 10,000 | $9.99 | — | 6851272948 |
+| `credits.tier3` | 60,000 | $49.99 | 19.90% | 6851273447 |
+| `credits.tier4` | 130,000 | $99.99 | 29.88% | 6851273889 |
+
+All four are consumables with English (U.S.) display names and descriptions, availability in all 175 current storefronts and future storefronts, and Apple-calculated regional prices. The bonus comparison uses USD; regional price rounding can change the effective comparison.
+
+Product IDs and internal reference names (`NetUtils Credits Tier 1` through `NetUtils Credits Tier 4`) intentionally omit quantities and prices so they can remain stable when pack values change. Customer display names currently include the quantity, such as `10,000 NetUtils Credits`, and descriptions use `10,000 shared credits for paid NetUtils lookups.` Update this editable text when changing a pack's grant.
+
+The implementation must map each stable product ID to its configured credit grant; do not parse quantities from product IDs. Record the granted quantity with each fulfilled transaction so later configuration changes do not recalculate credits already granted. Coordinate future grant changes with the quantities shown to customers.
+
+The earlier quantity-based drafts below are set to **Remove from Sale** and must be excluded from the app's new purchase catalog. They are retained as drafts rather than deleted.
+
+| Retired product ID | App Store Connect ID |
+| --- | --- |
+| `credits.500` | 6851271427 |
+| `credits.1000` | 6851242876 |
+| `credits.5000` | 6851243443 |
+| `credits.10000` | 6851244648 |
+| `credits.55000` | 6851260778 |
+| `credits.60000` | 6851269844 |
+| `credits.125000` | 6851261642 |
+| `credits.150000` | 6851270250 |
+
+The first consumables require review screenshots and submission with a new app version. None has been submitted for review.
+
+## Cost model
+
+Use one shared NetUtils credit balance. One NetUtils credit budgets **$0.0005 of provider cost**. Convert a service's estimated cost to whole credits by rounding up, with a minimum of one credit for a billable operation. Provider credits and NetUtils credits are different units.
+
+The selected USD prices are $9.99, $49.99, and $99.99 with 10,000, 60,000, and 130,000 credits, plus a 500-credit top-up for $0.99. The largest pack leaves room for the same-priced annual plan to offer more credits while both meet the 10% margin floor. The 10,000-credit pack remains the base pack for the five-complete-lookup requirement; the smaller top-up does not meet that requirement.
+
+The base pack budgets $5.00 in provider cost. With the owner's confirmed 15% Apple commission, its $9.99 price yields $8.4915 before other costs and taxes: a 69.83% markup over the provider budget. The 60,000-credit pack budgets $30.00 and yields $42.4915, a 41.64% markup. The largest pack budgets $65.00 and yields $84.9915, a 30.76% markup. The 500-credit top-up budgets $0.25 and yields $0.8415, a 236.60% markup. The requirement is at least 10% of the USD customer price remaining after the 15% Apple commission and provider budget. The 130,000-credit pack leaves $19.9915, or 19.99% of its price. Gateway overhead, taxes, refunds, and unused subscription allowances remain additional costs.
+
+## Planned service charges
+
+These charges are configured in `CreditCatalog.swift`. A complete lookup means one invocation of each of the 23 current paid tools, without extra pages or retries. Some tools require a different kind of input, so this budget sums the catalog even when every tool would not be applicable to the same hostname.
+
+| Tool | Provider cost basis per invocation (USD) | NetUtils credits |
+| --- | ---: | ---: |
+| WHOIS | $0.03000 | 60 |
+| Domain Availability (WHOIS balance) | $0.03000 | 60 |
+| DNS | $0.00700 | 14 |
+| Reputation (current `fast` mode) | $0.15800 | 316 |
+| Contacts | $0.00050 | 1 |
+| Website Categorization | $0.00170 | 4 |
+| Geolocation | $0.00049 | 1 |
+| Reverse IP | $0.02900 | 58 |
+| Reverse MX | $0.02900 | 58 |
+| Reverse NS | $0.02900 | 58 |
+| Reverse DNS | $0.02900 | 58 |
+| Reverse WHOIS | $0.02900 | 58 |
+| Subdomains | $0.02900 | 58 |
+| Domains & Subdomains Discovery (11 DRS credits) | $0.31900 | 638 |
+| IP Netblocks | $0.00690 | 14 |
+| SSL Certificates | $0.01700 | 34 |
+| Threat Intelligence (current 100-result limit) | $0.02580 | 52 |
+| Website Screenshot | $0.02900 | 58 |
+| Domain Info (5 DRS credits) | $0.14500 | 290 |
+| VPN & Proxy Detection | $0.00010 | 1 |
+| Website Technologies (TechRecon) | $0.00690 | 14 |
+| Typosquatting | $0.02900 | 58 |
+| Google Web Risk (Lookup API) | $0.00050 | 1 |
+| **Complete catalog lookup** | **$0.98089** | **1,964** |
+
+Five complete lookups cost **9,820 credits**, within the base pack's 10,000-credit allowance. Recheck this invariant when changing service prices, query modes, result limits, or the catalog. Reputation currently requests `fast` mode; switching it to the provider's `full` mode would increase a complete lookup to 2,596 credits and require resizing the base pack to preserve five complete lookups.
+
+## Sources and assumptions
+
+- Paid WHOIS, Reputation, Categorization, and Contacts costs use the owner's actual purchase history, viewed in [WhoisXML Payments](https://user.whoisxmlapi.com/payments): WHOIS $30/1,000 in October 2022; Reputation $79/500, Categorization $85/50,000, and Contacts $25/50,000 in September 2023. These are historical acquisition costs, not verified current renewal quotes.
+- Products still on trials use paid replacement-rate estimates rather than a permanent zero cost: [DRS](https://drs.whoisxmlapi.com/pricing) $29/1,000; [DNS](https://dns-lookup.whoisxmlapi.com/api/pricing) $14/2,000; [Geolocation](https://ip-geolocation.whoisxmlapi.com/api/pricing) $49/100,000; [IP Netblocks](https://ip-netblocks.whoisxmlapi.com/api/pricing) $69/10,000; [SSL Certificates](https://ssl-certificates.whoisxmlapi.com/api/pricing) $17/1,000; [Threat Intelligence](https://threat-intelligence.whoisxmlapi.com/api/pricing) $129/5,000. These one-time rates were read from the vendor's live pricing pages on December 23, 2026.
+- [TechRecon](https://techrecon.whoisxmlapi.com/api/pricing) uses $69/month for 10,000 credits and [VPN & Proxy Detection](https://vpn-proxy-detection.whoisxmlapi.com/api/pricing) uses $1/month for 10,000 lookups, as displayed on the same date. Their estimates assume the monthly allowance is used; unused allowance increases effective cost. No provider subscription was purchased or changed.
+- [Google Web Risk](https://cloud.google.com/web-risk/pricing) allows 100,000 Lookup API calls per month free, then charges $0.50/1,000. The budget uses the paid Lookup API rate. It does not apply to the more expensive Lookup + Update confirmation flow.
+- Provider query counts follow the current app's single-response settings and the larger DRS costs documented in [Gateway.md](Gateway.md). The provider's [Reputation documentation](https://domain-reputation.whoisxmlapi.com/api/documentation/making-requests) specifies one provider credit for `fast` mode and three for `full` mode.
+- Revalidate historical acquisition costs against replenishment quotes before release, and preserve the five-lookup allowance if the planned service charges change. This provider-only budget does not include gateway overhead, taxes, refunds, or the fixed cost of unused provider subscription allowances.
+
+## Credit subscriptions and legacy conversion
+
+The new shared subscription catalog replaces provider-specific subscriptions for new purchases. No free introductory allowances are configured for the new plans. The annual plan grants 144,000 credits over its paid year, 10.77% more than the same-priced 130,000-credit pack. Weekly and monthly discounts compare their recurring allowances with ordinary one-time packs; the largest pack can offer a better rate than those shorter subscriptions.
+
+| Product ID | USD price | Grant schedule | Provider budget per paid term | Remaining after Apple and provider budget | Percentage of customer price |
+| --- | ---: | --- | ---: | ---: | ---: |
+| `credits.weekly` | $0.99/week | 800 on purchase and each weekly renewal | $0.40 | $0.4415 | 44.60% |
+| `credits.monthly` | $9.99/month | 11,000 on purchase and each monthly renewal | $5.50 | $2.9915 | 29.94% |
+| `credits.yearly` | $99.99/year | 12,000 at purchase and on each of the next 11 monthly anniversaries | $72.00 | $12.9915 | 12.99% |
+
+Existing subscriptions keep their prices and paid periods. WHOIS monthly and annual plans grant 1,100 per month; monapi monthly and annual plans grant 1,700 per month. The stored USD test prices are $0.99/$10.49 for WHOIS and $1.49/$14.99 for monapi. Their provider-only margins are 29.44%, 22.08%, 27.95%, and 16.95%, respectively. Existing introductory trials receive one normal installment, without advancing a whole annual allowance. Revalidate these legacy storefront prices before release.
+
+Lifetime conversions are one-time grants: `whois.onetime` gets 300,000, `monapi.onetime` gets 375,000, and `googlewebrisk.onetime` gets 10,000 shared credits. They do not expire. These are migration commitments for previously paid purchases, not the economics of new sales.

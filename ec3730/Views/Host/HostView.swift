@@ -10,6 +10,7 @@ class DemoSheet: ObservableObject {
 
 struct HostView: View {
     @EnvironmentObject var model: HostViewModel
+    @ObservedObject private var store = StoreKitModel.shared
 
     @State var dragging: HostViewSection?
 
@@ -77,7 +78,11 @@ struct HostView: View {
             .environmentObject(demoSheetModel)
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            HostLookupBarView(text: $draft.text, defaultText: defaultUrl, isQuerying: model.isQuerying) {
+            HostLookupBarView(text: $draft.text, defaultText: defaultUrl, isQuerying: model.isQuerying,
+                              creditBalance: store.creditBalance,
+                              creditTools: model.sections.map {
+                                  HostCreditToolCost(name: $0.sectionModel.service.name, credits: $0.sectionModel.creditCost)
+                              }) {
                 Task { await lookup() }
             }
         }
@@ -170,22 +175,24 @@ struct HostView: View {
             return
         }
 
-        await model.query(url: url, completion: { errors in
-            let actualErrors = errors.filter {
+        await model.query(url: url, completion: { outcome in
+            let actualErrors = outcome.errors.filter {
                 if let se = $0 as? MoreStoreKitError {
                     return se != .NotPurchased
                 }
                 return true
             }
 
-            var datas = Set<HostData>()
-            for section in model.sections {
-                if let str = section.sectionModel.dataToCopy, let data = str.data(using: .utf8) {
-                    datas.insert(HostData(context: PersistenceController.shared.container.viewContext, service: section.sectionModel.service, data: data))
+            if case .completed = outcome {
+                var datas = Set<HostData>()
+                for section in model.sections {
+                    if let str = section.sectionModel.dataToCopy, let data = str.data(using: .utf8) {
+                        datas.insert(HostData(context: PersistenceController.shared.container.viewContext, service: section.sectionModel.service, data: data))
+                    }
                 }
+                let group = HostDataGroup(context: PersistenceController.shared.container.viewContext, url: url, data: datas)
+                try? group.managedObjectContext?.save()
             }
-            let group = HostDataGroup(context: PersistenceController.shared.container.viewContext, url: url, data: datas)
-            try? group.managedObjectContext?.save()
 
             block?(actualErrors)
         })

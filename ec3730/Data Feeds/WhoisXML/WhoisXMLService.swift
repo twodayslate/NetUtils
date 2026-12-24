@@ -57,6 +57,9 @@ class WhoisXMLService: Service {
         )
     }
 
+    /// Converts non-JSON success responses (such as screenshots) into a saved JSON payload.
+    func responseData(_ data: Data) throws -> Data { data }
+
     func query<T: Codable>(_ userData: [String: Any?]?, completion block: ((Error?, T?) -> Void)?) {
         Task {
             do {
@@ -68,87 +71,98 @@ class WhoisXMLService: Service {
         }
     }
 
-    func balance(key: String?, completion block: ((Error?, Int?) -> Void)? = nil) {
-        Task {
-            do { try await block?(nil, balance(for: key)) } catch { block?(error, nil) }
+    func query<T: Codable>(_ userData: [String: Any?]?) async throws -> T {
+        try Task.checkCancellation()
+        guard let endpoint = endpoint(userData), endpoint.request != nil else { throw DataFeedError.invalidUrl }
+        let cacheKey = endpoint.cacheKey
+        let key = (endpoint as? GatewayDataFeedEndpoint)?.token
+        let minimumBalance = userData?["minimumBalance"] as? Int ?? 50
+        let data = try await PaidLookupCoordinator.shared.perform(key: cacheKey, serviceID: id,
+                                                                  personalKey: key != nil, group: .whois,
+                                                                  cache: cache, preflight: {
+            let availableBalance = try await self.balance(for: key)
+            guard availableBalance > minimumBalance else {
+                throw DataFeedError.lowBalance(balance: availableBalance)
+            }
+        }) {
+            let (data, response) = try await endpoint.response(using: WhoisXml.session)
+            try Task.checkCancellation()
+            try Self.validate(data, response: response)
+            let normalized = try self.responseData(data)
+            _ = try Self.decoder().decode(T.self, from: normalized)
+            return normalized
         }
+        let result = try Self.decoder().decode(T.self, from: data)
+        usage += 1
+        return result
     }
 
-    func query<T: Decodable & Encodable>(_ userData: [String: Any?]?) async throws -> T {
-        guard let endpoint = endpoint(userData), endpoint.request != nil else {
-            throw DataFeedError.invalidUrl
-        }
-
-        let minimumBalance = userData?["minimumBalance"] as? Int ?? 50
-
-        if let cached: T = cache.value(for: endpoint.cacheKey) {
-            usage += 1
-            return cached
-        }
-
-        let balance = try await balance(for: WhoisXml.current.userKey)
-
-        guard balance > minimumBalance else {
-            throw DataFeedError.lowBalance(balance: balance)
-        }
-
-        usage += 1
-
-        let data = try await endpoint.data(using: WhoisXml.session)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .custom {
-            decoder in
-            let container = try decoder.singleValueContainer()
-            let dateString = try container.decode(String.self)
-
-            let formatter = DateFormatter()
-            let formats = [
-                "yyyy-MM-dd HH:mm:ss",
-                "yyyy-MM-dd",
-                "yyyy-MM-dd HH:mm:ss.SSS ZZZ",
-                "yyyy-MM-dd HH:mm:ss ZZZ", // 1997-09-15 07:00:00 UTC,
-                "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", // 2016-11-05T04:45:03.00Z
-            ]
-
-            for format in formats {
-                formatter.dateFormat = format
-                if let date = formatter.date(from: dateString) {
-                    return date
-                }
+    func balance(key: String?, completion block: ((Error?, Int?) -> Void)? = nil) {
+        Task {
+            do {
+                let credits = try await balance(for: key)
+                block?(nil, credits)
+            } catch {
+                block?(error, nil)
             }
-
-            let iso = ISO8601DateFormatter()
-            iso.timeZone = TimeZone(abbreviation: "UTC")
-            if let date = iso.date(from: dateString) {
-                return date
-            }
-
-            if let date = ISO8601DateFormatter().date(from: dateString) {
-                return date
-            }
-
-            throw DecodingError.dataCorruptedError(in: container,
-                                                   debugDescription: "Cannot decode date string \(dateString)")
         }
-
-        let coordinator = try decoder.decode(T.self, from: data)
-        cache.add(coordinator, for: endpoint.cacheKey)
-        return coordinator
     }
 
     func balance(for key: String?) async throws -> Int {
         let endpoint = WhoisXml.Endpoint.balanceEndpoint(for: id, with: key)
-        let data = try await endpoint.data(using: WhoisXml.session)
-
-        guard let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
-              let jsonDataArray = json["data"] as? [Any?],
-              jsonDataArray.count == 1,
-              let first = jsonDataArray[0] as? [String: Any?],
-              let balance = first["credits"] as? Int else {
+        let (data, response) = try await endpoint.response(using: WhoisXml.session)
+        try Self.validate(data, response: response)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entries = json["data"] as? [[String: Any]],
+              let first = entries.first, entries.count == 1,
+              let credits = first["credits"] as? Int else {
             throw DataFeedError.parse
         }
+        return credits
+    }
 
-        return balance
+    static func validate(_ data: Data, response: URLResponse) throws {
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        // WhoisXML services use several different error envelopes, sometimes with HTTP 200.
+        let failure = json?["ErrorMessage"] ?? json?["error"] ?? json?["Error"]
+        if let failure, !(failure is NSNull), (failure as? Bool) != false {
+            let details = failure as? [String: Any]
+            let message = (failure as? String) ?? (details?["msg"] as? String)
+                ?? (details?["message"] as? String) ?? (json?["message"] as? String)
+                ?? "WhoisXML API could not complete the lookup."
+            throw DataFeedError.custom(description: message, reason: nil, suggestion: nil, help: nil)
+        }
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard (200 ..< 300).contains(http.statusCode) else {
+            if let message = json?["message"] as? String {
+                throw DataFeedError.custom(description: message, reason: nil, suggestion: nil, help: nil)
+            }
+            throw DataFeedError.custom(description: "The data service returned HTTP \(http.statusCode).",
+                                       reason: nil, suggestion: "Try again later or check your API key in Data Feeds.", help: nil)
+        }
+        guard !data.isEmpty else { throw DataFeedError.empty }
+    }
+
+    static func decoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let value = try container.decode(String.self)
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            let formats = [
+                "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd", "yyyy-MM-dd HH:mm:ss.SSS ZZZ",
+                "yyyy-MM-dd HH:mm:ss ZZZ", "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            ]
+            for format in formats {
+                formatter.dateFormat = format
+                if let date = formatter.date(from: value) { return date }
+            }
+            if let date = ISO8601DateFormatter().date(from: value) { return date }
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Cannot decode date string \(value)")
+        }
+        return decoder
     }
 }
 

@@ -36,6 +36,60 @@ class EC3730UITests: XCTestCase {
         // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
     }
 
+    func testSharedCreditCatalogAndICloudRequirementAreVisible() {
+        openVC("Settings")
+        let credits = app.buttons["settings-credits"]
+        XCTAssertTrue(credits.waitForExistence(timeout: 5))
+        XCTAssertLessThan(credits.frame.minY, app.buttons["Data Feeds"].frame.minY)
+        attachScreenshot("Credits at the top of Settings")
+        credits.tap()
+        XCTAssertTrue(app.navigationBars["NetUtils Credits"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.cells["credit-balance"].waitForExistence(timeout: 5))
+        for id in ["credits.tier1", "credits.tier2", "credits.tier3", "credits.tier4"] {
+            XCTAssertTrue(app.cells[id].waitForExistence(timeout: 10))
+        }
+        attachScreenshot("Shared credit packs and iCloud requirement")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "iCloud and an internet connection")).firstMatch.exists,
+                      app.debugDescription)
+        app.tables.firstMatch.swipeUp()
+        for id in ["credits.weekly", "credits.monthly", "credits.yearly"] {
+            XCTAssertTrue(app.cells[id].waitForExistence(timeout: 5))
+        }
+        attachScreenshot("Shared credit subscription allowances")
+        XCTAssertFalse(app.staticTexts["API Key"].exists)
+    }
+
+    func testHostQueryCreditIndicatorOpensSummaryBelowURL() {
+        openVC("Host")
+        let url = app.textFields["URL"]
+        let credits = app.buttons["host-credit-estimate"]
+        let send = app.buttons["host-query-submit"]
+        XCTAssertTrue(credits.waitForExistence(timeout: 5))
+        XCTAssertTrue(url.exists)
+        XCTAssertTrue(send.exists)
+        XCTAssertLessThanOrEqual(url.frame.maxY, credits.frame.minY)
+        XCTAssertLessThanOrEqual(url.frame.maxY, send.frame.minY)
+        if (credits.value as? String)?.contains("Balance unavailable") == true {
+            XCTAssertFalse(send.isEnabled)
+        }
+        attachScreenshot("URL with credits and send inside glass")
+
+        credits.tap()
+        XCTAssertTrue(app.navigationBars["Lookup Credits"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Available credits"].exists)
+        XCTAssertTrue(app.staticTexts["Maximum lookup cost"].exists)
+        attachScreenshot("Credit summary from the query indicator")
+        app.buttons["Cost by tool"].tap()
+        XCTAssertTrue(app.staticTexts["WHOIS"].waitForExistence(timeout: 5))
+        attachScreenshot("Credit summary with tool breakdown")
+        app.buttons["close-host-credit-summary"].tap()
+        XCTAssertTrue(credits.waitForExistence(timeout: 5))
+        credits.tap()
+        XCTAssertTrue(app.buttons["host-credit-plans"].waitForExistence(timeout: 5))
+        app.buttons["host-credit-plans"].tap()
+        XCTAssertTrue(app.navigationBars["NetUtils Credits"].waitForExistence(timeout: 5))
+    }
+
     func testHostToolContextReorderingSkipsHiddenTools() {
         app.terminate()
         if let snapshotArgument = app.launchArguments.firstIndex(of: "-FASTLANE_SNAPSHOT") {

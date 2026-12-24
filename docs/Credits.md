@@ -1,0 +1,78 @@
+# Shared credit accounting
+
+Implements the app portion of [#200](https://github.com/twodayslate/NetUtils/issues/200). Prices, grants, and service charges are centralized in `CreditCatalog.swift`; USD assumptions are documented in [CreditPricing.md](CreditPricing.md).
+
+Settings uses native inset grouped sections and starts with a Credits section showing the wallet balance and a direct Balance & Plans link to the shared store. That store includes packs, subscriptions, migration details, and restore/manage actions without selecting a provider. Data Feeds remains the entry point for provider-specific usage and API key settings.
+
+## Purchases and migration
+
+Only verified StoreKit transactions enter the grant planner. Pack receipts use individual transaction IDs. Subscription installments use the individual renewal transaction ID plus installment index, so renewal transactions sharing an original ID still grant independently. Lifetime conversion uses the original purchase ID. Each receipt retains its original amount if future catalog configuration changes.
+
+The fixed migration cutover is December 23, 2026, 00:00 UTC. Completed subscription periods before that date receive no historical backfill. A paid interval spanning cutover receives its current installment. Annual subscriptions grant on the purchase anniversary each month in UTC, anchored to the original day to handle month ends. Launch, foreground refresh, restore, live updates, and an anniversary timer reconcile eligible installments. Reopening after a gap catches up installments from all eligible renewals, including expired paid periods.
+
+Purchased and granted credits do not expire after cancellation or subscription expiration. Billing failures do not create a new verified renewal and therefore do not create extra credits. A refund or revocation reverses its grants; if already spent, the wallet can be negative and future purchases repay that amount. Annual refunds also record revocation for future installments. Stale transaction delivery cannot undo a recorded refund.
+
+When a subscription duration change is deferred, StoreKit returns the current plan's transaction. The app accepts a verified transaction from the requested subscription group and reconciles only its existing paid period. The selected plan's allowance starts when its renewal transaction arrives.
+
+The app includes finished consumables in StoreKit history using `SKIncludeConsumableInAppPurchaseHistory`. A transaction is finished only after its grant is durably stored. Pending purchases receive no credits. Unverified transactions receive no credits. Failed saves leave transactions unfinished for later reconciliation.
+
+Restore checks verified purchase history independently of the remaining balance. Fully spent credit packs are still recognized as previous purchases without replenishing their spent credits.
+
+Existing access remains available until the conversion grant is durable. The app records completion locally for this access transition; that marker is not the balance or the source of grant deduplication. Existing WHOIS and monapi subscriptions remain honored with affordable allowances at their existing prices; new purchase screens only offer the shared subscriptions. Customers can manage old plans from the credit screen.
+
+## Persistence and accounts
+
+Credit purchases and hosted spending require iCloud and an internet connection. Personal API keys and local/public tools do not require a credit wallet. Existing access awaiting conversion is retained during an iCloud outage.
+
+CloudKit private database custom zones are separated by StoreKit environment. `CloudKitCreditLedgerStorage` atomically saves the wallet balance and each ledger receipt with `ifServerRecordUnchanged`. Concurrent clients re-read after conflicts, so a second reservation cannot consume funds already reserved on another device. Monotonic revisions prevent a delayed response from replacing a newer displayed balance. No iCloud Key-Value Storage balance is used: its conflict model cannot enforce this invariant.
+
+A shared, randomly generated wallet UUID is passed as StoreKit `appAccountToken` on new purchases. Restoring a token-bound purchase into a different iCloud wallet does not regrant it. An iCloud account change clears the visible balance and in-flight generation, creates a fresh storage binding, and reconciles the selected account. Legacy purchases without account tokens can only be deduplicated within their iCloud wallet; monitor migration abuse through the existing gateway controls. Reinstalling preserves the private CloudKit receipts and debits; restore does not replenish previously spent credits.
+
+Restore and background reconciliation skip receipts bound to another wallet without reporting an account-change error. They leave foreign unfinished purchases available for their original wallet to fulfill. Interactive purchases still require a transaction bound to the current wallet; ledger and account-access failures continue to surface as errors.
+
+CloudKit accounting coordinates the app's clients. Existing gateway App Attest and usage monitoring remain in place; the gateway does not independently validate this credit balance. No authentication policy or provider key handling is weakened.
+
+## Charging rules
+
+The glass URL control places its credit indicator and send button below the text field. The indicator shows only the lookup credit cost (for example, “397 credits”) beside a progress ring representing the maximum charge divided by the available balance. The balance and maximum-cost explanation are in the summary sheet; the indicator has no chevron. The ring is green when the balance covers at least two lookups at the estimated cost, yellow when it covers this lookup but not the next, and red when it cannot cover this lookup. A zero or negative paid balance uses the red `exclamationmark.triangle.fill` SF Symbol instead. The ring is empty for a free lookup and dashed when the paid balance is unavailable. Tapping the indicator opens a summary sheet with a native zoom transition. The sheet includes the balance remaining or shortfall, per-tool costs, balance refresh, and a link to credit packs and plans. Send is unavailable when the displayed balance cannot cover the enabled tools; keyboard submission opens the summary instead. Free lookups do not require a credit balance.
+
+The lookup screen shows the maximum cost of enabled hosted tools, including hidden enabled tools, and checks that budget before starting. Each uncached billable operation reserves its configured amount atomically. The reservation becomes a debit only after the response passes HTTP/vendor validation and decoding. A successful empty result is a billable success. Failed responses and decoding failures release reservations. Service cache hits incur no new charge. Preflight still requires the maximum enabled-tool budget even when some responses may be cached.
+
+Concurrent delivery of an identical uncached request shares the provider balance check, provider operation, and reservation. Cache checks and registration of pending requests are serialized, and validated response data enters the cache after payment completes, before the pending request is removed. A later explicit uncached lookup is a new operation. Requests already dispatched can finish successfully after the caller cancels; such validated successes remain charged. A network cancellation or other failed operation releases its reservation. Abandoned reservations expire after 20 minutes. A late failure cannot reverse a committed charge, including when a successful commit's response was lost.
+
+Each shared lookup tracks its active callers. Cancelling one caller preserves the lookup for the others. If all callers cancel before provider dispatch, preflight is cancelled and any unused credit reservation is released. A new caller can start a fresh lookup while an abandoned preflight finishes; its completion cannot remove the replacement's pending request. Once provider dispatch begins, cancellation of callers does not interrupt validation, charging, or caching, but cancelled callers discard the result.
+
+Lost CloudKit confirmations are reconciled using the same operation receipt. If reservation creation fails, the app attempts to release any hold the server may have saved before failing the lookup. If a debit confirmation is lost, reconciliation delivers the validated provider result when the receipt confirms it was committed; otherwise it releases the reservation and reports the error. If CloudKit also prevents reconciliation, abandoned-reservation cleanup remains the fallback.
+
+Queries rejected during credit preflight preserve the previous visible results and do not create history entries. Queries that run tools can still save partial results when an individual tool fails.
+
+Provider balance checks are uncharged. Personal API keys bypass NetUtils credit accounting while retaining existing App Attest and provider balance checks. Provider credits and NetUtils credits are separate units.
+
+## CloudKit schema and release validation
+
+Use the existing container `iCloud.com.twodayslate.netutils`, private custom zone `NetUtilsCredits-<StoreKit environment>`.
+
+- `NetUtilsCreditWallet`: `balance` (Int64), `revision` (Int64), `accountToken` (String), `reservations` (Bytes).
+- `NetUtilsCreditEntry`: `payload` (Bytes, encoded `CreditLedgerEntry`).
+
+Deploy these record types and fields from CloudKit development to production before shipping. All access uses deterministic record IDs; no query indexes are needed. Never delete a deployed ledger zone as a migration step.
+
+Validate on two physical devices using the same iCloud account, then sign out and change accounts. Check simultaneous reservations, relaunch with an unfinished purchase, annual anniversary catch-up, refund delivery, and reinstall/restore. Unit tests inject memory storage and mocked gateway transport; they do not prove live CloudKit configuration or production StoreKit availability. Test and production transactions remain isolated.
+
+The shared subscription drafts are configured in App Store Connect under [NetUtils Credits](https://appstoreconnect.apple.com/apps/1434360325/distribution/subscription-groups/22747168), group ID `22747168`. English (U.S.) allowance descriptions, all 175 storefronts plus future storefronts, individual App Store purchases, and USD prices are saved. Family Sharing and multiseat purchases are off. The annual product uses upfront billing; monthly billing with a 12-month commitment is not enabled.
+
+| Product | Apple ID | USD price |
+| --- | --- | ---: |
+| `credits.weekly` | 6851285351 | $0.99 |
+| `credits.monthly` | 6851286212 | $9.99 |
+| `credits.yearly` | 6851286827 | $99.99 |
+
+The annual plan grants 12,000 credits each month at $99.99/year (144,000 credits per paid year). Its App Store Connect draft USD starting price and English (U.S.) description, `12,000 credits each month. Billed annually.`, are saved and verified. Regional starting prices were recalculated from the $99.99 USD base.
+
+**Release blocker: assign all three shared subscriptions to level 1 in App Store Connect.** The local StoreKit catalog uses this grouping. The App Store Connect level editor rejected automated drag and keyboard interactions, so its saved draft levels remain weekly 1, monthly 2, annual 3. Equal levels with different durations make changes effective at the next renewal, preventing immediate upgrades and prorated refunds from overlapping full credit grants. See [Apple's plan-change timing](https://developer.apple.com/app-store/subscriptions/). Verify this timing in sandbox before release.
+
+The largest consumable grants 130,000 credits for $99.99. Its App Store Connect English display name and description are saved as `130,000 NetUtils Credits` and `130,000 shared credits for paid NetUtils lookups.` The unchanged $99.99 USD pack price is verified. The same-priced annual plan grants 10.77% more credits over the paid year. Review screenshots, the CloudKit production schema deployment, physical-device account/concurrency checks, and a new app version are still required. Coordinate removal of legacy products from new sale with the credit release while preserving existing subscription renewals. No app release or review submission was performed.
+
+## Automated validation
+
+The affected suite covers grants, concurrent CloudKit compare-and-swap through an injected record database, lost save responses, account binding, abandoned reservations, annual catch-up, refund debt, StoreKit purchases and missed renewals, pending/failed purchases, lifetime conversion, cache hits, decoding errors, and personal API keys. A UI test checks the shared catalog and iCloud explanation. Simulator UI runs require signing with the iCloud entitlements (`CODE_SIGN_IDENTITY=-` for local ad-hoc simulator signing); an unsigned app cannot initialize CloudKit.

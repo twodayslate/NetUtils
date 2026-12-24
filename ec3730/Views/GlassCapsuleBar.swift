@@ -3,6 +3,7 @@ import SwiftUI
 /// Shared floating surface for address controls and connectivity status.
 struct GlassCapsuleBar<Content: View>: View {
     var isInteractive = false
+    var shape = AnyShape(Capsule())
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -11,12 +12,12 @@ struct GlassCapsuleBar<Content: View>: View {
                 GlassEffectContainer(spacing: 8) {
                     content
                         .padding(6)
-                        .glassEffect(.regular.interactive(isInteractive), in: .capsule)
+                        .glassEffect(.regular.interactive(isInteractive), in: shape)
                 }
             } else {
                 content
                     .padding(6)
-                    .background(.regularMaterial, in: Capsule())
+                    .background(.regularMaterial, in: shape)
             }
         }
         .padding(.horizontal, 16)

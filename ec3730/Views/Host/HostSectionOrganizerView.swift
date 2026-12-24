@@ -50,12 +50,21 @@ struct HostSectionOrganizerView: View {
     }
 
     private func toolToggle(_ name: String) -> some View {
-        Toggle(name, isOn: Binding(
+        Toggle(isOn: Binding(
             get: { !model.disabledTools.contains(name) },
             set: { isEnabled in
                 withAnimation { model.setToolEnabled(name, isEnabled: isEnabled) }
             }
-        ))
+        )) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name)
+                if let api = WhoisXMLHostAPI.allCases.first(where: { $0.name == name }) {
+                    Text(api.description)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
         .accessibilityIdentifier("host-tool-enabled-\(name)")
     }
 }

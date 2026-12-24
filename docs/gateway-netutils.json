@@ -36,6 +36,70 @@
     "google-web-risk": {
       "host": "webrisk.googleapis.com",
       "authMode": "enforce"
+    },
+    "whoisxml-domain-availability": {
+      "host": "domain-availability.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-reverse-ip": {
+      "host": "reverse-ip.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-reverse-mx": {
+      "host": "reverse-mx.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-reverse-ns": {
+      "host": "reverse-ns.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-reverse-dns": {
+      "host": "reverse-dns.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-reverse-whois": {
+      "host": "reverse-whois.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-subdomains": {
+      "host": "subdomains.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-domains-subdomains-discovery": {
+      "host": "domains-subdomains-discovery.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-ip-netblocks": {
+      "host": "ip-netblocks.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-ssl-certificates": {
+      "host": "ssl-certificates.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-threat-intelligence": {
+      "host": "threat-intelligence.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-website-screenshot": {
+      "host": "website-screenshot.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-domain-info": {
+      "host": "domain-info.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-vpn-proxy-detection": {
+      "host": "vpn-proxy-detection.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-techrecon": {
+      "host": "techrecon.whoisxmlapi.com",
+      "authMode": "enforce"
+    },
+    "whoisxml-bulk-registration-risk": {
+      "host": "bulk-registration-risk.whoisxmlapi.com",
+      "authMode": "enforce"
     }
   },
   "developmentApp": {
@@ -53,5 +117,23 @@
         ]
       }
     }
+  },
+  "gatewayKeyAliases": {
+    "DOMAIN_AVAILABILITY_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "REVERSE_IP_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "REVERSE_MX_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "REVERSE_NS_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "REVERSE_DNS_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "REVERSE_WHOIS_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "SUBDOMAINS_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "DOMAINS_SUBDOMAINS_DISCOVERY_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "IP_NETBLOCKS_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "SSL_CERTIFICATES_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "THREAT_INTELLIGENCE_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "WEBSITE_SCREENSHOT_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "DOMAIN_INFO_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "VPN_PROXY_DETECTION_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "TECHRECON_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
+    "BULK_REGISTRATION_RISK_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY"
   }
 }

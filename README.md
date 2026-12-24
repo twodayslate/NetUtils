@@ -16,6 +16,12 @@ NetUtils is a Network Utility application that can do a whole lot, including:
 - TCP/UDP port scanner and Bonjour service discovery ([capabilities](docs/Scanner.md))
 - View page source
 
+## Additional WhoisXML Host tools
+
+Host includes Domain Availability, reverse IP/MX/NS/DNS/WHOIS, Subdomains, Domains & Subdomains Discovery, IP Netblocks, SSL Certificates, Threat Intelligence, Website Screenshot, Domain Info, VPN & Proxy Detection, Website Technologies, and Typosquatting. Enable them individually under **Host → Filter Tools → Manage Tools**; they start disabled to avoid additional credit use. New results support copy, sharing, demos, and saved history.
+
+All WhoisXML requests and balances use the shared AppServices gateway with App Attest. See [Gateway integration](docs/Gateway.md#additional-host-tools) for the deployed host registrations, shared key aliases, and verification results.
+
 ## Query history and changes
 
 Open **Host → History** to see one thread per exact URL, sorted by the latest lookup. Each thread shows its latest date, result count, and number of saved lookups. Open a thread to view its latest saved result in the regular result view.
@@ -38,7 +44,9 @@ Use Xcode 27 or later to open `ec3730.xcworkspace`. The project uses the [JSON p
 
 NetUtils requires iOS 26 or later and uses StoreKit 2. StoreKit verifies purchases on the device. Building the app requires no App Store shared secret.
 
-WhoisXML supports monthly and yearly subscriptions and a one-time purchase. Google Web Risk has a separate one-time purchase. Users can also enter their own service API keys under **Settings → Data Feeds**. The default service keys are stored as secrets on the [shared Cloudflare gateway](https://gateway-service.app). WhoisXML lookups, product balances, and Google Web Risk use [AppServices](https://github.com/twodayslate/app-services-swift) to route requests through that gateway. User-provided keys override the hosted key through a request header.
+Hosted paid tools share a credit balance. Consumable packs and weekly, monthly, or annual subscriptions add credits; unused credits roll over. Existing lifetime purchases receive a one-time conversion, and existing subscriptions receive credits for their paid periods. Purchases and hosted credit lookups require iCloud. See [Credits](docs/Credits.md) for migration, billing rules, CloudKit setup, and release checks, and [Credit pricing](docs/CreditPricing.md) for allowances and cost assumptions.
+
+Users can enter their own service API keys under **Settings → Data Feeds** to run lookups without spending NetUtils credits. The default service keys are stored as secrets on the [shared Cloudflare gateway](https://gateway-service.app). WhoisXML lookups, product balances, and Google Web Risk use [AppServices](https://github.com/twodayslate/app-services-swift) to route requests through that gateway. User-provided keys override the hosted key through a request header.
 
 Open `ec3730.xcworkspace` and run the `ec3730` scheme to test purchases locally with `ec3730/Store.storekit`. The `ec3730Tests` target uses the same catalog for its StoreKit tests.
 

@@ -1,3 +1,4 @@
+import CloudKit
 import Combine
 import Foundation
 import StoreKit
@@ -8,6 +9,7 @@ enum MoreStoreKitError: Error {
 }
 
 enum PurchaseGroup: CaseIterable {
+    case credits
     case whois
     case webRisk
     case monapi
@@ -15,6 +17,8 @@ enum PurchaseGroup: CaseIterable {
     /// Display order, with the default purchase first.
     var productIDs: [String] {
         switch self {
+        case .credits:
+            return CreditCatalog.activeProductIDs
         case .whois:
             return ["whois.monthly.auto", "whois.yearly.auto", "whois.onetime"]
         case .webRisk:
@@ -29,7 +33,7 @@ enum PurchaseGroup: CaseIterable {
 
 @MainActor
 final class StoreKitModel: ObservableObject {
-    static let shared = StoreKitModel()
+    static var shared = StoreKitModel()
 
     enum PurchaseOutcome {
         case purchased
@@ -42,6 +46,34 @@ final class StoreKitModel: ObservableObject {
     @Published private(set) var isLoadingProducts = false
     @Published private(set) var isProcessing = false
     @Published private(set) var hasCheckedEntitlements = false
+    @Published private(set) var hasPurchaseHistory = false
+    @Published private(set) var creditError: String?
+    @Published private(set) var convertedLegacyProducts: Set<String>
+
+    let wallet: CreditWallet
+    var creditBalance: Int? {
+        wallet.balance
+    }
+
+    private let defaults: UserDefaults
+    private var walletChanges: AnyCancellable?
+    private var appliedGrants = Set<String>()
+    private var accountObserver: NSObjectProtocol?
+
+    init(wallet: CreditWallet? = nil, defaults: UserDefaults = .standard) {
+        self.wallet = wallet ?? CreditWallet()
+        self.defaults = defaults
+        convertedLegacyProducts = Set(defaults.stringArray(forKey: "credits.convertedLegacyProducts") ?? [])
+        walletChanges = self.wallet.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in
+            self?.objectWillChange.send()
+        }
+        accountObserver = NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.appliedGrants.removeAll()
+                await self?.refreshEntitlements()
+            }
+        }
+    }
 
     private var updates: Task<Void, Never>?
     private var storefrontUpdates: Task<Void, Never>?
@@ -76,6 +108,7 @@ final class StoreKitModel: ObservableObject {
         updates?.cancel()
         storefrontUpdates?.cancel()
         expiration?.cancel()
+        if let accountObserver { NotificationCenter.default.removeObserver(accountObserver) }
     }
 
     func products(for group: PurchaseGroup) -> [Product] {
@@ -84,6 +117,16 @@ final class StoreKitModel: ObservableObject {
 
     func owns(_ group: PurchaseGroup) -> Bool {
         !purchasedIdentifiers.isDisjoint(with: group.productIDs)
+    }
+
+    func hasLegacyAccessAwaitingConversion(_ group: PurchaseGroup) -> Bool {
+        group.productIDs.contains { purchasedIdentifiers.contains($0) && !convertedLegacyProducts.contains($0) }
+    }
+
+    func canUseHostedService(id: String, group: PurchaseGroup) -> Bool {
+        if hasLegacyAccessAwaitingConversion(group) { return true }
+        guard let charge = CreditCatalog.serviceCharges[id], let balance = creditBalance else { return false }
+        return balance >= charge
     }
 
     func loadProducts() async {
@@ -111,7 +154,7 @@ final class StoreKitModel: ObservableObject {
 
     func purchase(_ product: Product) async throws -> PurchaseOutcome {
         guard !isProcessing else { return .cancelled }
-        guard PurchaseGroup.allProductIDs.contains(product.id) else {
+        guard CreditCatalog.activeProductIDs.contains(product.id) else {
             throw DataFeedError.invalidProduct(id: product.id)
         }
 
@@ -120,10 +163,11 @@ final class StoreKitModel: ObservableObject {
 
         let purchaseResult: Product.PurchaseResult
         do {
+            let options = try await wallet.purchaseOptions()
             if let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene {
-                purchaseResult = try await product.purchase(confirmIn: scene)
+                purchaseResult = try await product.purchase(confirmIn: scene, options: options)
             } else {
-                purchaseResult = try await product.purchase()
+                purchaseResult = try await product.purchase(options: options)
             }
         } catch StoreKitError.userCancelled {
             return .cancelled
@@ -132,10 +176,11 @@ final class StoreKitModel: ObservableObject {
         switch purchaseResult {
         case let .success(result):
             let transaction = try result.payloadValue
-            guard transaction.productID == product.id else {
+            guard matchesPurchase(transaction, product: product) else {
                 throw DataFeedError.invalidProduct(id: transaction.productID)
             }
-            await process(transaction)
+            guard try await reconcile(transaction) else { throw CreditError.accountChanged }
+            await refreshEntitlements()
             return .purchased
         case .userCancelled:
             return .cancelled
@@ -146,6 +191,16 @@ final class StoreKitModel: ObservableObject {
         }
     }
 
+    private func matchesPurchase(_ transaction: Transaction, product: Product) -> Bool {
+        if transaction.productID == product.id { return true }
+        // Deferred plan changes return the current plan's transaction. Grant
+        // only that verified paid period; the new plan grants on renewal.
+        guard let subscription = product.subscription else { return false }
+        return transaction.productType == .autoRenewable &&
+            transaction.subscriptionGroupID == subscription.subscriptionGroupID &&
+            CreditCatalog.subscription(for: transaction.productID) != nil
+    }
+
     func restore() async throws {
         guard !isProcessing else { return }
         isProcessing = true
@@ -153,11 +208,45 @@ final class StoreKitModel: ObservableObject {
 
         try await AppStore.sync()
         await refreshEntitlements()
+        if let creditError {
+            throw DataFeedError.custom(description: creditError, reason: nil, suggestion: nil, help: nil)
+        }
     }
 
     private func process(_ transaction: Transaction) async {
+        do {
+            _ = try await reconcile(transaction)
+        } catch {
+            creditError = error.localizedDescription
+        }
         await refreshEntitlements()
+    }
+
+    private func reconcile(_ transaction: Transaction) async throws -> Bool {
+        // StoreKit history spans iCloud wallets. Leave foreign receipts untouched,
+        // including unfinished purchases their original wallet still needs to grant.
+        guard try await wallet.accepts(transaction) else { return false }
+        try await grant(transaction)
         await transaction.finish()
+        return true
+    }
+
+    private func grant(_ transaction: Transaction) async throws {
+        let purchase = CreditPurchase(id: String(transaction.id), originalID: String(transaction.originalID),
+                                      productID: transaction.productID, purchasedAt: transaction.purchaseDate,
+                                      expiresAt: transaction.expirationDate, revoked: transaction.revocationDate != nil,
+                                      upgraded: transaction.isUpgraded)
+        let mutations = CreditGrantPlanner.grants(for: purchase)
+        let pending = mutations.filter { !appliedGrants.contains($0.id + (purchase.revoked ? ":revoked" : ":granted")) }
+        for mutation in pending {
+            let key = mutation.id + (purchase.revoked ? ":revoked" : ":granted")
+            _ = try await wallet.apply(mutation, transaction: transaction)
+            appliedGrants.insert(key)
+        }
+        if !mutations.isEmpty, !purchase.revoked, !CreditCatalog.activeProductIDs.contains(transaction.productID) {
+            convertedLegacyProducts.insert(transaction.productID)
+            defaults.set(Array(convertedLegacyProducts), forKey: "credits.convertedLegacyProducts")
+        }
     }
 
     func refreshEntitlements() async {
@@ -173,6 +262,7 @@ final class StoreKitModel: ObservableObject {
 
     private func readEntitlements() async {
         var identifiers = Set<String>()
+        var transactions = [UInt64: Transaction]()
         var nextExpiration: Date?
         // StoreKit includes subscriptions in billing grace and excludes expired subscriptions.
         for await result in Transaction.currentEntitlements {
@@ -181,6 +271,7 @@ final class StoreKitModel: ObservableObject {
                   transaction.revocationDate == nil, !transaction.isUpgraded else { continue }
 
             identifiers.insert(transaction.productID)
+            transactions[transaction.id] = transaction
             if let date = transaction.expirationDate, date > Date() {
                 nextExpiration = min(nextExpiration ?? date, date)
             }
@@ -191,6 +282,37 @@ final class StoreKitModel: ObservableObject {
         }
         if !hasCheckedEntitlements {
             hasCheckedEntitlements = true
+        }
+
+        await wallet.refresh()
+        creditError = nil
+        for await result in Transaction.all {
+            guard case let .verified(transaction) = result,
+                  PurchaseGroup.allProductIDs.contains(transaction.productID) else { continue }
+            transactions[transaction.id] = transaction
+        }
+        let foundPurchases = !transactions.isEmpty
+        if hasPurchaseHistory != foundPurchases {
+            hasPurchaseHistory = foundPurchases
+        }
+        // Current entitlements can become visible before the history sequence catches
+        // up. Reconcile their union, with history's refund state taking precedence.
+        for transaction in transactions.values {
+            do {
+                guard try await reconcile(transaction) else { continue }
+            } catch {
+                creditError = error.localizedDescription
+            }
+            if CreditCatalog.subscription(for: transaction.productID)?.schedule == .annual,
+               let end = transaction.expirationDate, end > Date(), transaction.revocationDate == nil, !transaction.isUpgraded {
+                var calendar = Calendar(identifier: .gregorian)
+                calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+                for month in 1 ..< 12 {
+                    if let due = calendar.date(byAdding: .month, value: month, to: transaction.purchaseDate), due > Date(), due < end {
+                        nextExpiration = min(nextExpiration ?? due, due)
+                    }
+                }
+            }
         }
 
         expiration?.cancel()

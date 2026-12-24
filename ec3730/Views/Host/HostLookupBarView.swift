@@ -4,50 +4,260 @@ struct HostLookupBarView: View {
     @Binding var text: String
     var defaultText: String
     var isQuerying: Bool
+    var creditBalance: Int?
+    var creditTools: [HostCreditToolCost] = []
     var lookup: () -> Void
     @FocusState private var isFocused: Bool
+    @State private var showCreditSummary = false
+    @Namespace private var creditTransition
+
+    private var maximumCreditCost: Int {
+        creditTools.reduce(0) { $0 + $1.credits }
+    }
+
+    private var canAffordLookup: Bool {
+        maximumCreditCost == 0 || creditBalance.map { $0 >= maximumCreditCost } == true
+    }
 
     var body: some View {
-        GlassCapsuleBar(isInteractive: true) {
-            HStack(spacing: 8) {
-                TextField(defaultText, text: $text)
-                    .textFieldStyle(.plain)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .disableAutocorrection(true)
-                    .submitLabel(.go)
-                    .focused($isFocused)
-                    .onSubmit(submit)
-                    .accessibilityLabel("URL")
-                    .padding(.leading, 14)
+        GlassCapsuleBar(isInteractive: true, shape: AnyShape(RoundedRectangle(cornerRadius: 28))) {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    TextField(defaultText, text: $text)
+                        .textFieldStyle(.plain)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .disableAutocorrection(true)
+                        .submitLabel(.go)
+                        .focused($isFocused)
+                        .onSubmit(submit)
+                        .accessibilityLabel("URL")
+                        .frame(minHeight: 44)
 
-                if !text.isEmpty {
+                    if !text.isEmpty {
+                        Button {
+                            text = ""
+                            isFocused = true
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear URL")
+                    }
+                }
+                .padding(.leading, 14)
+
+                HStack(spacing: 8) {
                     Button {
-                        text = ""
-                        isFocused = true
+                        isFocused = false
+                        showCreditSummary = true
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                            .frame(minWidth: 44, minHeight: 44)
+                        HostCreditIndicator(balance: creditBalance, maximumCost: maximumCreditCost)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Clear URL")
-                }
+                    .matchedTransitionSource(id: "host-credit-summary", in: creditTransition)
+                    .accessibilityIdentifier("host-credit-estimate")
+                    .accessibilityHint("Show the credit balance and lookup cost breakdown")
 
-                GlassBarButton(
-                    title: "Lookup",
-                    systemImage: "paperplane.fill",
-                    isLoading: isQuerying,
-                    action: submit
-                )
+                    GlassBarButton(
+                        title: "Lookup",
+                        systemImage: "paperplane.fill",
+                        isLoading: isQuerying,
+                        action: submit
+                    )
+                    .disabled(!canAffordLookup)
+                    .accessibilityIdentifier("host-query-submit")
+                }
+                .padding(.leading, 14)
             }
+        }
+        .sheet(isPresented: $showCreditSummary) {
+            HostCreditSummaryView(tools: creditTools)
+                .navigationTransition(.zoom(sourceID: "host-credit-summary", in: creditTransition))
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
     }
 
     private func submit() {
         guard !isQuerying else { return }
         isFocused = false
+        guard canAffordLookup else {
+            showCreditSummary = true
+            return
+        }
         lookup()
+    }
+}
+
+struct HostCreditToolCost: Identifiable {
+    let name: String
+    let credits: Int
+    var id: String {
+        name
+    }
+}
+
+private struct HostCreditIndicator: View {
+    let balance: Int?
+    let maximumCost: Int
+
+    private var availability: HostCreditAvailability {
+        HostCreditAvailability(balance: balance, maximumCost: maximumCost)
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            HostCreditUsageRing(balance: balance, maximumCost: maximumCost)
+            if maximumCost == 0 {
+                Text("Free lookup")
+            } else {
+                Text("\(maximumCost.formatted()) credits")
+            }
+        }
+        .font(.caption)
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(usageDescription)
+    }
+
+    private var usageDescription: Text {
+        guard maximumCost > 0 else { return Text("Uses no credits") }
+        guard let balance else { return Text("Balance unavailable") }
+        guard balance > 0 else { return Text("No credits available. Add credits before running this lookup.") }
+        let fraction = Double(maximumCost) / Double(balance)
+        switch availability {
+        case .insufficient:
+            return Text("Not enough credits. Uses up to \(fraction, format: .percent.precision(.fractionLength(0 ... 1))) of your available credits.")
+        case .low:
+            return Text("Low balance. This lookup can run, but another at the same cost cannot. Uses up to \(fraction, format: .percent.precision(.fractionLength(0 ... 1))) of your available credits.")
+        case .ready, .unavailable:
+            return Text("Uses up to \(fraction, format: .percent.precision(.fractionLength(0 ... 1))) of your available credits.")
+        }
+    }
+}
+
+private enum HostCreditAvailability {
+    case unavailable, insufficient, low, ready
+
+    init(balance: Int?, maximumCost: Int) {
+        guard maximumCost > 0 else { self = .ready; return }
+        guard let balance else { self = .unavailable; return }
+        guard balance >= maximumCost else { self = .insufficient; return }
+        self = balance - maximumCost < maximumCost ? .low : .ready
+    }
+
+    var color: Color {
+        switch self {
+        case .unavailable: .secondary
+        case .insufficient: .red
+        case .low: .yellow
+        case .ready: .green
+        }
+    }
+}
+
+private struct HostCreditUsageRing: View {
+    let balance: Int?
+    let maximumCost: Int
+    @ScaledMetric(relativeTo: .caption) private var diameter = 18
+
+    private var fraction: Double {
+        guard maximumCost > 0, let balance else { return 0 }
+        guard balance > 0 else { return 1 }
+        return min(Double(maximumCost) / Double(balance), 1)
+    }
+
+    var body: some View {
+        ZStack {
+            if maximumCost > 0, balance.map({ $0 <= 0 }) == true {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: diameter, weight: .semibold))
+                    .foregroundStyle(.red)
+            } else {
+                Circle()
+                    .stroke(Color.secondary.opacity(0.25), style: StrokeStyle(lineWidth: 2, dash: balance == nil && maximumCost > 0 ? [2, 3] : []))
+                Circle()
+                    .trim(from: 0, to: fraction)
+                    .stroke(HostCreditAvailability(balance: balance, maximumCost: maximumCost).color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+        }
+        .frame(width: diameter, height: diameter)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct HostCreditSummaryView: View {
+    let tools: [HostCreditToolCost]
+    @ObservedObject private var store = StoreKitModel.shared
+    @Environment(\.dismiss) private var dismiss
+
+    private var maximumCost: Int {
+        tools.reduce(0) { $0 + $1.credits }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    LabeledContent("Available credits", value: store.creditBalance.map { max(0, $0).formatted() } ?? String(localized: "Unavailable"))
+                    LabeledContent("Maximum lookup cost", value: maximumCost.formatted())
+                    if let balance = store.creditBalance {
+                        if maximumCost > 0, balance < maximumCost {
+                            LabeledContent("Additional credits needed", value: (maximumCost - balance).formatted())
+                                .foregroundStyle(.orange)
+                        } else {
+                            LabeledContent("Remaining credits, at least", value: max(0, balance - maximumCost).formatted())
+                        }
+                    }
+                } footer: {
+                    if maximumCost == 0 {
+                        Text("These tools use no NetUtils credits.")
+                    } else if store.creditBalance == nil {
+                        Text("Sign in to iCloud and connect to the internet to check your balance. Hosted lookups stay unavailable until your balance is verified.")
+                    } else {
+                        Text("Your balance is checked again before starting. The lookup requires enough credits for all enabled tools, including hidden tools.")
+                    }
+                }
+
+                Section {
+                    DisclosureGroup("Cost by tool") {
+                        ForEach(tools) { tool in
+                            LabeledContent(tool.name, value: tool.credits == 0 ? String(localized: "No charge") : String(localized: "\(tool.credits.formatted()) credits"))
+                        }
+                    }
+                } footer: {
+                    Text("The actual charge may be lower. Cached results, failed lookups, and personal API keys use no NetUtils credits. Successful empty results are charged.")
+                }
+
+                Section {
+                    NavigationLink {
+                        UIViewControllerView(DataFeedSubscriptionTableViewController())
+                    } label: {
+                        Label("Credit packs and plans", systemImage: "creditcard")
+                    }
+                    .accessibilityIdentifier("host-credit-plans")
+                    Button("Refresh balance") { Task { await store.refreshEntitlements() } }
+                        .disabled(store.wallet.isRefreshing)
+                }
+            }
+            .monospacedDigit()
+            .navigationTitle("Lookup Credits")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("close-host-credit-summary")
+                }
+            }
+        }
+        .task { await store.wallet.refresh() }
     }
 }
 
@@ -58,6 +268,8 @@ struct HostLookupBarView: View {
                 text: .constant("example.com"),
                 defaultText: "google.com",
                 isQuerying: false,
+                creditBalance: 10000,
+                creditTools: [HostCreditToolCost(name: "WHOIS", credits: 60), HostCreditToolCost(name: "DNS", credits: 14)],
                 lookup: {}
             )
             .background(Color(uiColor: .systemGroupedBackground))

@@ -1,0 +1,114 @@
+import Foundation
+
+/// NetUtils credits are independent of the units sold by each API provider.
+enum CreditCatalog {
+    struct Pack: Equatable, Identifiable {
+        let id: String
+        let credits: Int
+    }
+
+    static let packs: [Pack] = [
+        Pack(id: "credits.tier1", credits: 500),
+        Pack(id: "credits.tier2", credits: 10000),
+        Pack(id: "credits.tier3", credits: 60000),
+        Pack(id: "credits.tier4", credits: 130_000),
+    ]
+
+    /// Stable gateway service IDs also identify the charge shown in the app.
+    static let serviceCharges: [String: Int] = [
+        "1": 60, // WHOIS
+        "26": 14, // DNS
+        "20": 316, // Reputation, fast mode
+        "29": 1, // Contacts
+        "21": 4, // Website Categorization
+        "8": 1, // Geolocation
+        "webRisk": 1,
+        "whoisxml-domain-availability": 60,
+        "whoisxml-reverse-ip": 58,
+        "whoisxml-reverse-mx": 58,
+        "whoisxml-reverse-ns": 58,
+        "whoisxml-reverse-dns": 58,
+        "whoisxml-reverse-whois": 58,
+        "whoisxml-subdomains": 58,
+        "whoisxml-domains-subdomains-discovery": 638,
+        "whoisxml-ip-netblocks": 14,
+        "whoisxml-ssl-certificates": 34,
+        "whoisxml-threat-intelligence": 52,
+        "whoisxml-website-screenshot": 58,
+        "whoisxml-domain-info": 290,
+        "whoisxml-vpn-proxy-detection": 1,
+        "whoisxml-techrecon": 14,
+        "whoisxml-bulk-registration-risk": 58,
+    ]
+
+    static func pack(for productID: String) -> Pack? {
+        packs.first { $0.id == productID }
+    }
+
+    enum Schedule { case weekly, monthly, annual }
+
+    struct Subscription {
+        let id: String
+        let creditsPerGrant: Int
+        let schedule: Schedule
+    }
+
+    static let subscriptions: [Subscription] = [
+        Subscription(id: "credits.weekly", creditsPerGrant: 800, schedule: .weekly),
+        Subscription(id: "credits.monthly", creditsPerGrant: 11000, schedule: .monthly),
+        Subscription(id: "credits.yearly", creditsPerGrant: 12000, schedule: .annual),
+    ]
+
+    /// Retain existing prices and paid periods. These products are restored and reconciled,
+    /// but the purchase screens only offer the shared credit subscriptions above.
+    static let legacySubscriptions: [Subscription] = [
+        Subscription(id: "whois.monthly.auto", creditsPerGrant: 1100, schedule: .monthly),
+        Subscription(id: "whois.yearly.auto", creditsPerGrant: 1100, schedule: .annual),
+        Subscription(id: "monapi.monthly.auto", creditsPerGrant: 1700, schedule: .monthly),
+        Subscription(id: "monapi.yearly.auto", creditsPerGrant: 1700, schedule: .annual),
+    ]
+
+    static let lifetimeGrants = [
+        "whois.onetime": 300_000,
+        "monapi.onetime": 375_000,
+        "googlewebrisk.onetime": 10000,
+    ]
+
+    /// Explicit cutover: earlier completed subscription periods receive no backfill.
+    /// A period spanning this date receives its current installment before access changes.
+    static let migrationCutover: Date = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar.date(from: DateComponents(year: 2026, month: 12, day: 23))!
+    }()
+
+    static var activeProductIDs: [String] { packs.map(\.id) + subscriptions.map(\.id) }
+
+    static func subscription(for productID: String) -> Subscription? {
+        (subscriptions + legacySubscriptions).first { $0.id == productID }
+    }
+}
+
+enum CreditError: LocalizedError, Equatable {
+    case insufficientBalance(required: Int, available: Int)
+    case unavailable
+    case accountChanged
+    case invalidOperation
+    case operationClosed
+    case unknownService
+
+    var errorDescription: String? {
+        switch self {
+        case let .insufficientBalance(required, available):
+            return String(localized: "This lookup needs \(required.formatted()) credits. Your available balance is \(max(0, available).formatted()) credits.")
+        case .unavailable:
+            return String(localized: "Your credit balance is unavailable. Try again when your account has finished syncing.")
+        case .accountChanged:
+            return String(localized: "Your account changed. Refresh your credit balance before continuing.")
+        case .invalidOperation, .operationClosed:
+            return String(localized: "This credit operation could not be completed. Refresh your balance and try the lookup again.")
+        case .unknownService:
+            return String(localized: "Credit pricing is unavailable for this tool. Please update NetUtils.")
+        }
+    }
+}
