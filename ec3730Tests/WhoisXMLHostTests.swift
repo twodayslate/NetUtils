@@ -155,6 +155,11 @@ final class WhoisXMLHostTests: XCTestCase {
         let dns = try body(.reverseDNS)
         XCTAssertEqual(dns["recordType"] as? String, "soa")
         XCTAssertEqual(dns["terms"] as? [[String: String]], [["field": "domain", "term": "example.com"]])
+        XCTAssertEqual(dns["includeAdditionalChecks"] as? Int, 0)
+        for api in [WhoisXMLHostAPI.reverseIP, .reverseMX, .reverseNS] {
+            let query = try XCTUnwrap(WhoisXMLHostService(api).endpoint(["domain": "example.com", "ipAddress": "192.0.2.1"])?.queryItems)
+            XCTAssertTrue(query.contains(URLQueryItem(name: "includeAdditionalChecks", value: "0")))
+        }
         let whois = try body(.reverseWhois)
         XCTAssertEqual(whois["basicSearchTerms"] as? [String: [String]], ["include": ["example.com"]])
         XCTAssertEqual(whois["mode"] as? String, "purchase")
@@ -223,7 +228,7 @@ final class WhoisXMLHostTests: XCTestCase {
             XCTAssertEqual((result.value as? [String: Any])?["echo"] as? String, domain)
         }
         XCTAssertEqual(recorder.requests.count, 2)
-        XCTAssertEqual(StoreKitModel.shared.creditBalance, before - 116)
+        XCTAssertEqual(StoreKitModel.shared.creditBalance, before - 600)
         WhoisXMLTestProtocol.setHandler { request in
             if request.url?.path == "/user-service/account-balance" { return (200, Self.balanceJSON) }
             recorder.append(request)
@@ -236,7 +241,7 @@ final class WhoisXMLHostTests: XCTestCase {
             } catch { XCTAssertEqual(error.localizedDescription, "Invalid API key") }
         }
         XCTAssertEqual(recorder.requests.count, 4)
-        XCTAssertEqual(StoreKitModel.shared.creditBalance, before - 116)
+        XCTAssertEqual(StoreKitModel.shared.creditBalance, before - 600)
     }
 
     @MainActor
@@ -343,10 +348,11 @@ final class WhoisXMLHostTests: XCTestCase {
 
     @MainActor
     func testInsufficientBalanceStopsBeforePaidLookup() async throws {
-        let url = try XCTUnwrap(URL(string: "https://example.com"))
-        let cases: [(WhoisXMLHostAPI, ClosedRange<Int>)] = [(.domainInfo, 0 ... 4), (.discovery, 0 ... 10)]
-        for (api, balances) in cases {
-            for credits in balances {
+        let url = try XCTUnwrap(URL(string: "https://192.0.2.1"))
+        let wallet = StoreKitModel.shared.wallet
+        let originalBalance = try XCTUnwrap(wallet.balance)
+        for (api, providerCredits, _) in Self.drsLookupCosts {
+            for credits in 0 ..< providerCredits {
                 let recorder = WhoisXMLRequestRecorder()
                 WhoisXMLTestProtocol.setHandler { request in
                     recorder.append(request)
@@ -368,15 +374,16 @@ final class WhoisXMLHostTests: XCTestCase {
                 }
                 XCTAssertEqual(recorder.requests.count, 1)
                 XCTAssertNil(model.latestData)
+                XCTAssertEqual(wallet.balance, originalBalance)
             }
         }
     }
 
     @MainActor
     func testExactRequiredBalanceAllowsPaidLookup() async throws {
-        let url = try XCTUnwrap(URL(string: "https://example.com"))
-        let cases: [(WhoisXMLHostAPI, Int)] = [(.domainInfo, 5), (.discovery, 11)]
-        for (api, credits) in cases {
+        let url = try XCTUnwrap(URL(string: "https://192.0.2.1"))
+        let wallet = StoreKitModel.shared.wallet
+        for (api, credits, appCredits) in Self.drsLookupCosts {
             let recorder = WhoisXMLRequestRecorder()
             WhoisXMLTestProtocol.setHandler { request in
                 recorder.append(request)
@@ -385,14 +392,43 @@ final class WhoisXMLHostTests: XCTestCase {
                         "product": ["name": "Domain Research Suite"], "credits": credits,
                     ]]]))
                 }
+                if api == .screenshot {
+                    let image = try JSONDecoder().decode([String: String].self, from: Data(api.demoJSON.utf8))
+                    return (200, Data(try XCTUnwrap(image["imageBase64"]).utf8))
+                }
                 return (200, Data(api.demoJSON.utf8))
             }
             let model = TestWhoisXMLSection(api: api)
+            let originalBalance = try XCTUnwrap(wallet.balance)
             let data = try await model.query(url: url)
             XCTAssertEqual(model.latestData, data)
             XCTAssertFalse(model.content.isEmpty)
             XCTAssertEqual(recorder.requests.count, 2)
+            XCTAssertEqual(wallet.balance, originalBalance - appCredits, api.name)
         }
+    }
+
+    @MainActor
+    func testSubdomainsRequiresTheFullAppCreditChargeBeforeDispatch() async throws {
+        let ledger = MemoryCreditLedgerStorage()
+        _ = try await ledger.apply(.grant(id: "fixture", amount: 599, revoked: false, date: .now))
+        let wallet = CreditWallet(storage: ledger)
+        StoreKitModel.shared = StoreKitModel(wallet: wallet, defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        await wallet.refresh()
+        let recorder = WhoisXMLRequestRecorder()
+        WhoisXMLTestProtocol.setHandler { request in
+            recorder.append(request)
+            XCTAssertEqual(request.url?.path, "/user-service/account-balance")
+            return (200, Data(#"{"data":[{"product":{"name":"Domain Research Suite"},"credits":10}]}"#.utf8))
+        }
+        do {
+            _ = try await TestWhoisXMLSection(api: .subdomains).query(url: URL(string: "https://192.0.2.1"))
+            XCTFail("Expected the 600-credit charge to be rejected before dispatch")
+        } catch {
+            XCTAssertEqual(error as? CreditError, .insufficientBalance(required: 600, available: 599))
+        }
+        XCTAssertEqual(recorder.requests.count, 1)
+        XCTAssertEqual(wallet.balance, 599)
     }
 
     @MainActor
@@ -591,6 +627,13 @@ final class WhoisXMLHostTests: XCTestCase {
         do { _ = try await task.value; XCTFail("Expected cancellation") } catch { XCTAssertTrue(error is CancellationError) }
         XCTAssertNil(cancelledModel.latestData)
     }
+
+    // Invoice units for the exact request modes used by the app, and their NetUtils charges.
+    private static let drsLookupCosts: [(WhoisXMLHostAPI, Int, Int)] = [
+        (.reverseIP, 5, 300), (.reverseMX, 5, 300), (.reverseNS, 5, 300), (.reverseDNS, 5, 300),
+        (.reverseWhois, 1, 60), (.subdomains, 10, 600), (.discovery, 11, 660),
+        (.screenshot, 1, 60), (.domainInfo, 5, 300), (.typosquatting, 1, 60),
+    ]
 
     private static let balanceJSON = Data(#"{"data":[{"product":{"name":"Domain Research Suite"},"credits":1000}]}"#.utf8)
 

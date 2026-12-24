@@ -32,12 +32,12 @@ enum WhoisXMLHostAPI: String, CaseIterable {
     var description: String {
         switch self {
         case .domainAvailability: return "Check whether a domain is available to register."
-        case .reverseIP: return "Find domains sharing the host's first IPv4 address."
-        case .reverseMX: return "Find domains using the entered mail server. Enter a mail server hostname."
-        case .reverseNS: return "Find domains using the entered name server. Enter a name server hostname."
-        case .reverseDNS: return "Find SOA records matching the entered domain."
+        case .reverseIP: return "Find domains sharing the host's first IPv4 address. Each lookup uses 5 DRS credits."
+        case .reverseMX: return "Find domains using the entered mail server. Enter a mail server hostname. Each lookup uses 5 DRS credits."
+        case .reverseNS: return "Find domains using the entered name server. Enter a name server hostname. Each lookup uses 5 DRS credits."
+        case .reverseDNS: return "Find SOA records matching the entered domain. Each lookup uses 5 DRS credits."
         case .reverseWhois: return "Find current WHOIS records containing the entered hostname."
-        case .subdomains: return "List known subdomains of the entered domain."
+        case .subdomains: return "List known subdomains of the entered domain. Each lookup uses 10 DRS credits."
         case .discovery: return "Find domains and subdomains under the entered registered domain. Each lookup uses 11 DRS credits."
         case .ipNetblocks: return "Identify the network allocation containing the host's first IP address."
         case .sslCertificates: return "Retrieve the domain's SSL certificate and certificate chain."
@@ -93,7 +93,8 @@ enum WhoisXMLHostAPI: String, CaseIterable {
     var creditsPerLookup: Int {
         switch self {
         case .discovery: return 11
-        case .domainInfo: return 5
+        case .subdomains: return 10
+        case .reverseIP, .reverseMX, .reverseNS, .reverseDNS, .domainInfo: return 5
         default: return 1
         }
     }
@@ -143,6 +144,9 @@ enum WhoisXMLHostAPI: String, CaseIterable {
         case .subdomains, .domainInfo, .typosquatting: parameters["domainName"] = host
         case .vpnProxy: parameters["ipAddress"] = address ?? host
         case .techRecon: parameters = [:] // Domain is a path parameter.
+        }
+        if [.reverseIP, .reverseMX, .reverseNS, .reverseDNS].contains(self) {
+            parameters["includeAdditionalChecks"] = 0 // Five DRS credits; extra checks would cost seven.
         }
         return parameters
     }

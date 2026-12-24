@@ -84,7 +84,7 @@ final class CloudKitCreditLedgerTests: XCTestCase {
             try await group.waitForAll()
         }
         let snapshot = try await storage.snapshot()
-        XCTAssertEqual(snapshot.balance, 8036)
+        XCTAssertEqual(snapshot.balance, 6488)
     }
 
     func testTwoDevicesCannotReserveTheSameCredits() async throws {
