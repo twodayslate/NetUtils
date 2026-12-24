@@ -45,6 +45,10 @@ struct PageSettings: View {
                         SimpleIconLabel(systemImage: "wrench.and.screwdriver", text: "Tools")
                     }
                     .accessibilityIdentifier("host-tools-settings")
+                    NavigationLink(value: PageRoute.scheduledQueries) {
+                        SimpleIconLabel(systemImage: "calendar.badge.clock", text: "Scheduled Queries")
+                    }
+                    .accessibilityIdentifier("host-schedules-settings")
                 }
             }
         }

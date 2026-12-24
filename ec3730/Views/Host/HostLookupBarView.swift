@@ -8,6 +8,7 @@ struct HostLookupBarView: View {
     var isServerCached = false
     var creditTools: [HostCreditToolCost] = []
     var configureTools: () -> Void = {}
+    var scheduleQuery: () -> Void = {}
     var lookup: () -> Void
     @FocusState private var isFocused: Bool
     @State private var showCreditSummary = false
@@ -79,6 +80,19 @@ struct HostLookupBarView: View {
                     .accessibilityLabel("Tools")
                     .accessibilityIdentifier("host-query-tools")
                     .accessibilityHint("Choose tools and options for this lookup only")
+
+                    Button {
+                        isFocused = false
+                        scheduleQuery()
+                    } label: {
+                        Image(systemName: "calendar.badge.plus")
+                            .foregroundStyle(.tint)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isQuerying)
+                    .accessibilityLabel("Schedule Query")
+                    .accessibilityIdentifier("host-schedule-query")
 
                     GlassBarButton(
                         title: "Lookup",

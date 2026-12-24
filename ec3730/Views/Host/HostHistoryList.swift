@@ -3,6 +3,45 @@ import CoreData
 import SwiftUI
 
 struct HostHistoryList: View {
+    enum Tab: Hashable {
+        case history
+        case schedules
+    }
+
+    @State private var selection: Tab
+
+    init(initialSelection: Tab = .history) {
+        _selection = State(initialValue: initialSelection)
+    }
+
+    var body: some View {
+        selectedList
+            .navigationTitle("History")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("History and schedules", selection: $selection) {
+                        Text("History").tag(Tab.history)
+                        Text("Schedules").tag(Tab.schedules)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(idealWidth: 200, maxWidth: 240)
+                    .accessibilityIdentifier("host-history-sections")
+                }
+            }
+    }
+
+    @ViewBuilder private var selectedList: some View {
+        switch selection {
+        case .history:
+            HostHistoryEntriesView()
+        case .schedules:
+            ScheduledQueriesView()
+        }
+    }
+}
+
+private struct HostHistoryEntriesView: View {
     @State private var mode: EditMode = .inactive
     @State private var pendingDeletion: [HostDataGroup] = []
     @FetchRequest(fetchRequest: HostDataGroup.fetchAllRequest())
@@ -24,7 +63,6 @@ struct HostHistoryList: View {
             }
         }
         .listStyle(.plain)
-        .navigationTitle("History")
         .overlay {
             if threads.isEmpty {
                 ContentUnavailableView("No Saved Lookups", systemImage: "clock")
