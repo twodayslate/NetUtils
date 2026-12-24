@@ -198,6 +198,6 @@ private struct ScheduledToolSnapshotView: View {
 
 private struct LocalSchedulingExplanation: View {
     var body: some View {
-        Text("Schedules run on this device. iOS chooses background run times, so runs may be delayed. Overdue queries run when you open NetUtils; missed repeats run only once. Background App Refresh must be enabled, and force-quitting prevents background runs. Queries are skipped if credits are empty, insufficient, or unavailable. Results appear in Host History.")
+        Text("Schedules run on this device. iOS chooses background run times, so runs may be delayed. Overdue queries run when you open NetUtils; missed repeats run only once. Background App Refresh must be enabled, and force-quitting prevents background runs. Free queries do not require credits. Queries with paid tools are skipped if credits are insufficient or unavailable. Results appear in Host History.")
     }
 }

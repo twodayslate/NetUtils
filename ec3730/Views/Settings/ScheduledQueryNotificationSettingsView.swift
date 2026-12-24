@@ -25,7 +25,7 @@ struct ScheduledQueryNotificationSettingsView: View {
                     .disabled(requestingPermission)
                     .accessibilityIdentifier("scheduled-query-credit-notifications")
             } footer: {
-                Text("Receive a notification if a scheduled query is skipped because your balance is empty or too low, or if tools cannot run because credits run low during the query. Open NetUtils to add credits and review the schedule.")
+                Text("Receive a notification if a scheduled query needs more credits for its paid tools, or if paid tools cannot run because credits run low during the query. Open NetUtils to add credits and review the schedule.")
             }
             Section {
                 Toggle("Scheduled Query Overdue", isOn: $remindersEnabled)

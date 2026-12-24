@@ -161,22 +161,78 @@ final class ScheduledQueryTests: XCTestCase {
     }
 
     func testEmptyUnavailableAndInsufficientBalanceIssueNoQueriesAndSaveNoHistory() async {
-        let query = makeQuery(tools: [.whois])
+        let query = makeQuery(tools: [.whois, .urlParse])
         let section = ScheduledTestSection(tool: .whois)
+        let free = ScheduledTestSection(tool: .urlParse)
         var saves = 0
         for (balance, expected) in [(nil, ScheduledQuery.RunResult.balanceUnavailable), (0, .insufficientCredits), (59, .insufficientCredits)] {
-            let result = await ScheduledQueryRunner.run(query, loadBalance: { balance }, availableModels: { [section] }, saveResults: { _, _ in saves += 1 })
+            let result = await ScheduledQueryRunner.run(query, loadBalance: { balance }, availableModels: { [section, free] }, saveResults: { _, _ in saves += 1 })
             XCTAssertEqual(result, expected)
         }
         XCTAssertEqual(section.calls, 0)
+        XCTAssertEqual(free.calls, 0)
         XCTAssertEqual(saves, 0)
     }
 
-    func testEvenFreeSchedulesSkipWhenOutOfCredits() async {
-        let section = ScheduledTestSection(tool: .urlParse)
-        let result = await ScheduledQueryRunner.run(makeQuery(), loadBalance: { 0 }, availableModels: { [section] }, saveResults: { _, _ in XCTFail("Unexpected save") })
-        XCTAssertEqual(result, .insufficientCredits)
-        XCTAssertEqual(section.calls, 0)
+    func testFreeToolsCanQueryAndScheduleWithZeroOrUnknownCredits() async throws {
+        let previousStore = StoreKitModel.shared
+        defer { StoreKitModel.shared = previousStore }
+        for refreshWallet in [true, false] {
+            let wallet = CreditWallet(storage: MemoryCreditLedgerStorage())
+            if refreshWallet { await wallet.refresh() }
+            StoreKitModel.shared = StoreKitModel(wallet: wallet, defaults: defaults)
+            XCTAssertEqual(wallet.balance, refreshWallet ? 0 : nil)
+
+            let section = ScheduledTestSection(tool: .urlParse)
+            let model = HostViewModel(defaults: defaults)
+            model.sections = [HostViewSection(model: model, sectionModel: section)]
+            let url = try XCTUnwrap(URL(string: "https://example.com"))
+            var queried = false
+            await model.query(url: url) { outcome in
+                queried = true
+                guard case let .completed(errors) = outcome else { return XCTFail("Free tools must not require credits") }
+                XCTAssertTrue(errors.isEmpty)
+            }
+            XCTAssertTrue(queried)
+            XCTAssertEqual(section.calls, 1)
+
+            let center = ScheduledReminderTestCenter()
+            defaults.set(true, forKey: ScheduledQueryNotifications.enabledKey)
+            defaults.set(true, forKey: ScheduledQueryNotifications.creditEnabledKey)
+            let notifications = ScheduledQueryNotifications(defaults: defaults, client: center.client)
+            var saves = 0
+            let store = makeStore(execute: { query in
+                await ScheduledQueryRunner.run(query, loadBalance: {
+                    XCTFail("A free schedule must not load the wallet")
+                    return wallet.balance
+                }, availableModels: { [section] }, saveResults: { _, _ in saves += 1 })
+            }, notify: { await notifications.sendResult(for: $0) })
+            let query = ScheduledQuery(url: url, nextRun: .now, frequency: .once, model: model, overrides: .init())
+            XCTAssertTrue(store.save(query))
+            let success = await store.runDueQueries()
+            XCTAssertTrue(success)
+            XCTAssertEqual(section.calls, 2)
+            XCTAssertEqual(saves, 1)
+            XCTAssertEqual(store.queries.first { $0.id == query.id }?.lastResult, .completed)
+            XCTAssertEqual(center.added.count, 1)
+            XCTAssertEqual(center.added.first?.content.title, "Scheduled Query Finished")
+            XCTAssertEqual(wallet.balance, refreshWallet ? 0 : nil)
+        }
+    }
+
+    func testFreeCachedSchedulesRunWithoutLoadingBalance() async throws {
+        var query = makeQuery(tools: [.whois])
+        query.url = try XCTUnwrap(URL(string: "https://google.com"))
+        let section = ScheduledTestSection(tool: .whois)
+        var saves = 0
+        let result = await ScheduledQueryRunner.run(query, loadBalance: {
+            XCTFail("A free cached query must not load the wallet")
+            return nil
+        }, availableModels: { [section] }, saveResults: { _, _ in saves += 1 })
+        XCTAssertEqual(result, .completed)
+        XCTAssertEqual(section.creditCost(for: query.url), 0)
+        XCTAssertEqual(section.calls, 1)
+        XCTAssertEqual(saves, 1)
     }
 
     func testCreditGateUsesTotalSavedOptionCosts() async throws {

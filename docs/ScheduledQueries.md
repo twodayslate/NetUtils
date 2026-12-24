@@ -39,10 +39,13 @@ saving changes. A time in the spring gap shifts forward for that occurrence,
 then returns to the intended time on later dates. The recurrence anchor is saved
 locally and resets when you edit the next run or repeat frequency.
 
-Before any tool query, a run refreshes the credit balance and compares it with
-the total current cost of its saved options. Empty, unavailable, or insufficient
-balances skip the entire occurrence, including free tools. No purchase prompt
-appears. A recurring schedule tries again at its next occurrence; a one-time
+Creating a schedule does not require credits. Runs whose selected tools cost no
+NetUtils credits, including eligible cached queries and tools using personal API
+keys, do not refresh or require a wallet balance. Runs with paid tools refresh the
+credit balance and compare it with the total current cost of their saved options.
+Unavailable or insufficient balances skip the entire paid occurrence, including
+any free tools selected alongside paid tools. No purchase prompt appears.
+A recurring schedule tries again at its next occurrence; a one-time
 schedule becomes inactive after its attempt. Existing per-request wallet
 reservations still prevent overspending if another lookup spends credits during
 a run. Runs use fresh section models and do not replace interactive Host results.
@@ -62,8 +65,8 @@ called out. Queries skipped for credits use the separate Needs Credits setting.
 If permission is denied, the settings screen links to iOS notification settings.
 
 Settings → Notifications → Scheduled Query Needs Credits controls local alerts
-when the balance is empty or too low for a scheduled query. It is off by default
-and requests iOS notification permission when enabled. An alert names the host,
+when the balance is empty or too low for a scheduled query's paid tools. It is off
+by default and requests iOS notification permission when enabled. An alert names the host,
 explains that the query was skipped, and asks the user to add credits and review
 the schedule. If credits become insufficient during execution, available results
 are saved and the alert explains that some tools could not run. Each occurrence
