@@ -75,12 +75,6 @@ struct Settings: View {
                     .accessibilityIdentifier("settings-pages-launcher")
                 }
             }
-            Section {
-                NavigationLink(value: PageRoute.dataFeeds, label: {
-                    SimpleIconLabel(systemImage: "network", text: "Data Feeds")
-                })
-            }
-
             PageSettingsSection()
 
             Section("Appearance") {
@@ -231,6 +225,10 @@ private struct SettingsCreditsSection: View {
                 }
             }
             .accessibilityIdentifier("settings-credits")
+            NavigationLink(value: PageRoute.creditUsage) {
+                SimpleIconLabel(systemImage: "chart.bar", text: "Usage")
+            }
+            .accessibilityIdentifier("settings-credit-usage")
         } header: {
             Text("Credits")
         } footer: {

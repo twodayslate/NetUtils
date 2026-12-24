@@ -121,5 +121,6 @@ enum PageRoute: Hashable {
     case hostSectionOrder
     case appIcon
     case credits
+    case creditUsage
     case dataFeeds
 }

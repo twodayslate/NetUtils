@@ -36,11 +36,102 @@ class EC3730UITests: XCTestCase {
         // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
     }
 
+    func testCreditUsageShowsChartsAndPerToolSpending() {
+        app.terminate()
+        app.launchArguments += ["CreditUsage-Demo"]
+        app.launch()
+        openVC("Settings")
+        app.buttons["settings-credit-usage"].tap()
+        XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.otherElements["credit-usage-chart"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.segmentedControls["usage-metric"].buttons["Tool Uses"].isSelected)
+        attachScreenshot("Tool uses with weekly graph and free tools")
+        app.segmentedControls["usage-metric"].buttons["Credits"].tap()
+        for period in ["Day", "Month", "Year", "Week"] {
+            app.segmentedControls["credit-usage-period"].buttons[period].tap()
+            XCTAssertTrue(app.otherElements["credit-usage-chart"].exists)
+        }
+        attachScreenshot("Credit usage with weekly graph and tool breakdown")
+        let chart = app.otherElements["credit-usage-chart"].firstMatch
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.4)).tap()
+        attachScreenshot("Selected day with hourly credit spending")
+        let clearSelection = app.buttons["credit-usage-clear-selection"]
+        XCTAssertTrue(clearSelection.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertTrue(app.otherElements["credit-usage-detail-chart"].exists)
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.4))
+            .press(forDuration: 0.1, thenDragTo: chart.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)))
+        XCTAssertTrue(clearSelection.exists, "The selection must persist after lifting a finger")
+        clearSelection.tap()
+        XCTAssertFalse(app.otherElements["credit-usage-detail-chart"].exists)
+        let chartTop = chart.frame.minY
+        chart.swipeUp()
+        XCTAssertTrue(!chart.exists || chart.frame.minY < chartTop, "A vertical swipe on the graph must scroll the page")
+        let whois = app.buttons["credit-usage-tool-1"]
+        for _ in 0 ..< 4 where !whois.exists || !whois.isHittable {
+            app.swipeUp()
+        }
+        whois.tap()
+        XCTAssertTrue(app.navigationBars["WHOIS"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.otherElements["credit-usage-chart"].exists)
+        attachScreenshot("WHOIS credit usage graph")
+        app.buttons["Previous period"].tap()
+        XCTAssertTrue(app.buttons["Next period"].isEnabled)
+        app.buttons["credit-usage-current"].tap()
+        XCTAssertFalse(app.buttons["Next period"].isEnabled)
+    }
+
+    func testUnifiedUsageCountsFreeToolsAndKeepsSelectionWhenSwitchingMetrics() {
+        app.terminate()
+        app.launchArguments += ["CreditUsage-Demo"]
+        app.launch()
+        openVC("Settings")
+        XCTAssertFalse(app.buttons["Data Feeds"].exists)
+        app.buttons["settings-credit-usage"].tap()
+        XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout: 5))
+        let chart = app.otherElements["credit-usage-chart"].firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 5))
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.4)).tap()
+        XCTAssertTrue(app.buttons["credit-usage-clear-selection"].waitForExistence(timeout: 3))
+        attachScreenshot("Selected tool uses with hourly breakdown")
+        app.segmentedControls["usage-metric"].buttons["Credits"].tap()
+        XCTAssertTrue(app.buttons["credit-usage-clear-selection"].exists)
+        app.segmentedControls["usage-metric"].buttons["Tool Uses"].tap()
+        XCTAssertTrue(app.buttons["credit-usage-clear-selection"].exists)
+        app.buttons["credit-usage-clear-selection"].tap()
+        let freeTool = app.buttons["credit-usage-tool-familyDNS"]
+        for _ in 0 ..< 4 where !freeTool.exists || !freeTool.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(freeTool.exists)
+        freeTool.tap()
+        XCTAssertTrue(app.navigationBars["NSFW Check"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.segmentedControls["usage-metric"].buttons["Tool Uses"].isSelected)
+        attachScreenshot("Free tool usage with zero credits")
+        app.buttons["Usage options"].tap()
+        app.buttons["API Keys"].tap()
+        app.buttons["Google Web Risk API Key"].tap()
+        XCTAssertTrue(app.navigationBars["Google Web Risk API"].waitForExistence(timeout: 5))
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.navigationBars["NSFW Check"].waitForExistence(timeout: 5))
+        app.buttons["Usage options"].tap()
+        app.buttons["Clear Tool Use History"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "across all dates and synced devices")).firstMatch.waitForExistence(timeout: 3))
+        if app.buttons["Cancel"].exists {
+            app.buttons["Cancel"].tap()
+        } else {
+            // A popover uses an outside tap as its native cancel action.
+            app.navigationBars["NSFW Check"].tap()
+        }
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "across all dates and synced devices")).firstMatch.exists)
+        XCTAssertTrue(app.otherElements["credit-usage-chart"].exists)
+    }
+
     func testSharedCreditCatalogAndICloudRequirementAreVisible() {
         openVC("Settings")
         let credits = app.buttons["settings-credits"]
         XCTAssertTrue(credits.waitForExistence(timeout: 5))
-        XCTAssertLessThan(credits.frame.minY, app.buttons["Data Feeds"].frame.minY)
+        XCTAssertTrue(app.buttons["settings-credit-usage"].exists)
+        XCTAssertFalse(app.buttons["Data Feeds"].exists)
         attachScreenshot("Credits at the top of Settings")
         credits.tap()
         XCTAssertTrue(app.navigationBars["NetUtils Credits"].waitForExistence(timeout: 5))

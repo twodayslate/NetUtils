@@ -133,7 +133,8 @@ struct PageRouteDestination: View {
         case .hostSectionOrder: HostModelWrapperView(view: HostSectionOrganizerView())
         case .appIcon: AppIconChooser()
         case .credits: UIViewControllerView(DataFeedSubscriptionTableViewController())
-        case .dataFeeds: UIViewControllerView(DataFeedsTableViewController(style: .grouped))
+        case .creditUsage: CreditUsageView()
+        case .dataFeeds: CreditUsageView()
         }
     }
 }

@@ -75,6 +75,7 @@ class UrlParsedModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
-        return try configure(url: url)
+        let parsed: URL = try await service.query(["url": url])
+        return try configure(url: parsed)
     }
 }

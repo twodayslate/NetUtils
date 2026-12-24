@@ -39,6 +39,7 @@ extension URLParsedFeed: DataFeedService {
                 return
             }
 
+            recordUsage()
             block?(nil, host)
         }
 
@@ -47,6 +48,7 @@ extension URLParsedFeed: DataFeedService {
                 throw URLError(.badURL)
             }
 
+            recordUsage()
             return host
         }
     }

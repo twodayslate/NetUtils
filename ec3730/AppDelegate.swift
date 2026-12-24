@@ -54,6 +54,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     static var persistantStore: NSPersistentCloudKitContainer? = {
         let container = NSPersistentCloudKitContainer(name: "NetUtilsCoreData")
+        for persistentStoreDescription in container.persistentStoreDescriptions {
+            persistentStoreDescription.setOption(true as NSNumber, forKey: NSPersistentHistoryTrackingKey)
+            persistentStoreDescription.setOption(true as NSNumber, forKey: NSPersistentStoreRemoteChangeNotificationPostOptionKey)
+        }
+        container.viewContext.automaticallyMergesChangesFromParent = true
         container.loadPersistentStores { _, error in
             guard error == nil else {
                 return

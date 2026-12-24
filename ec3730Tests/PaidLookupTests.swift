@@ -37,6 +37,11 @@ final class PaidLookupTests: XCTestCase {
         XCTAssertEqual(results.count, 2)
         XCTAssertEqual(requests, 1)
         XCTAssertEqual(wallet.balance, 40)
+        let history = try await wallet.spendingHistory()
+        XCTAssertEqual(history.count, 1)
+        XCTAssertEqual(history.first?.amount, 60)
+        XCTAssertEqual(history.first?.serviceID, "1")
+        XCTAssertNotNil(history.first?.spentAt)
     }
 
     func testAlreadyCancelledCallerSkipsPreflightAndProvider() async throws {
@@ -257,6 +262,27 @@ final class PaidLookupTests: XCTestCase {
             Data("{}".utf8)
         }
         XCTAssertEqual(wallet.balance, 0)
+    }
+
+    func testHistoryExcludesPersonalKeysFailuresAndCacheHits() async throws {
+        let wallet = try await wallet(credits: 1000)
+        let coordinator = PaidLookupCoordinator()
+        let cache = TimedCache(expiresIn: 600)
+        _ = try await coordinator.perform(key: "personal-history", serviceID: "1", personalKey: true, group: .whois) {
+            Data("{}".utf8)
+        }
+        do {
+            _ = try await coordinator.perform(key: "failed-history", serviceID: "1", personalKey: false, group: .whois) { throw DataFeedError.parse }
+        } catch {}
+        for _ in 0 ..< 2 {
+            _ = try await coordinator.perform(key: "cached-history", serviceID: "1", personalKey: false, group: .whois, cache: cache) {
+                Data("{}".utf8)
+            }
+        }
+        let history = try await wallet.spendingHistory()
+        XCTAssertEqual(history.count, 1)
+        XCTAssertEqual(history.first?.amount, 60)
+        XCTAssertEqual(history.first?.serviceID, "1")
     }
 
     func testUnknownHostedServiceFailsClosed() async throws {

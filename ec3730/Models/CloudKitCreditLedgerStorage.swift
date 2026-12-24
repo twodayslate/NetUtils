@@ -1,11 +1,25 @@
 import CloudKit
 import Foundation
 
+struct CreditRecordChanges {
+    var records: [CKRecord]
+    var deletedIDs: [CKRecord.ID] = []
+    var token: CKServerChangeToken?
+    var moreComing = false
+}
+
 protocol CreditRecordDatabase {
     func accountID() async throws -> CKRecord.ID
     func ensureZone(_ id: CKRecordZone.ID) async throws
     func record(_ id: CKRecord.ID) async throws -> CKRecord?
     func saveAtomically(_ records: [CKRecord]) async throws
+    func changes(in zone: CKRecordZone.ID, since token: CKServerChangeToken?) async throws -> CreditRecordChanges
+}
+
+extension CreditRecordDatabase {
+    func changes(in _: CKRecordZone.ID, since _: CKServerChangeToken?) async throws -> CreditRecordChanges {
+        throw CreditError.unavailable
+    }
 }
 
 struct CloudKitCreditDatabase: CreditRecordDatabase {
@@ -30,6 +44,14 @@ struct CloudKitCreditDatabase: CreditRecordDatabase {
         try Self.validateSaveResults(result.saveResults)
     }
 
+    func changes(in zone: CKRecordZone.ID, since token: CKServerChangeToken?) async throws -> CreditRecordChanges {
+        let page = try await container.privateCloudDatabase.recordZoneChanges(inZoneWith: zone, since: token,
+                                                                              desiredKeys: ["payload"], resultsLimit: 200)
+        let records = try page.modificationResultsByID.values.map { try $0.get().record }
+        return CreditRecordChanges(records: records, deletedIDs: page.deletions.map(\.recordID),
+                                   token: page.changeToken, moreComing: page.moreComing)
+    }
+
     static func validateSaveResults(_ results: [CKRecord.ID: Result<CKRecord, Error>]) throws {
         var failures = [AnyHashable: Error]()
         for (id, result) in results {
@@ -50,6 +72,9 @@ actor CloudKitCreditLedgerStorage: CreditLedgerStorage {
     private var boundAccount: CKRecord.ID?
     private var prepared = false
     private var writeTask: Task<CreditLedgerResult, Error>?
+    private var historyTask: Task<[CreditLedgerEntry], Error>?
+    private var history = [String: CreditLedgerEntry]()
+    private var historyToken: CKServerChangeToken?
 
     init(environment: String, database: CreditRecordDatabase = CloudKitCreditDatabase()) {
         self.database = database
@@ -98,6 +123,53 @@ actor CloudKitCreditLedgerStorage: CreditLedgerStorage {
         }
         writeTask = task
         return try await task.value
+    }
+
+    func spendingHistory() async throws -> [CreditLedgerEntry] {
+        // Serialize incremental reads as well: a refresh queued by a new charge
+        // must read changes after any earlier refresh's cursor.
+        let previous = historyTask
+        let task = Task {
+            _ = try? await previous?.value
+            return try await loadHistory()
+        }
+        historyTask = task
+        return try await task.value
+    }
+
+    private func loadHistory() async throws -> [CreditLedgerEntry] {
+        try await prepare()
+        for attempt in 0 ..< 2 {
+            var entries = history
+            var token = historyToken
+            do {
+                var moreComing: Bool
+                repeat {
+                    let page = try await database.changes(in: zoneID, since: token)
+                    try await prepare()
+                    for id in page.deletedIDs {
+                        entries.removeValue(forKey: id.recordName)
+                    }
+                    for record in page.records where record.recordType == "NetUtilsCreditEntry" {
+                        guard let payload = record["payload"] as? Data else { throw CreditError.invalidOperation }
+                        let entry = try JSONDecoder().decode(CreditLedgerEntry.self, from: payload)
+                        guard entry.id == record.recordID.recordName else { throw CreditError.invalidOperation }
+                        entries[entry.id] = entry
+                    }
+                    token = page.token
+                    moreComing = page.moreComing
+                    if moreComing, token == nil { throw CreditError.invalidOperation }
+                } while moreComing
+                // Publish the cursor and receipts only after every page succeeds.
+                history = entries
+                historyToken = token
+                return entries.values.filter { $0.kind == .spent }
+            } catch let error as CKError where error.code == .changeTokenExpired && attempt == 0 {
+                history = [:]
+                historyToken = nil
+            }
+        }
+        throw CreditError.unavailable
     }
 
     private func applyMutation(_ mutation: CreditLedgerMutation) async throws -> CreditLedgerResult {

@@ -47,7 +47,7 @@ final class PaidLookupCoordinator {
                     data = try await dispatch()
                 } else {
                     guard let cost = CreditCatalog.serviceCharges[serviceID] else { throw CreditError.unknownService }
-                    data = try await store.wallet.perform(cost: cost, operation: dispatch)
+                    data = try await store.wallet.perform(cost: cost, serviceID: serviceID, operation: dispatch)
                 }
                 // Publish only validated, paid results, before this flight can be removed.
                 cache?.add(data, for: key)

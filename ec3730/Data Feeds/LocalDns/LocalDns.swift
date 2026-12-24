@@ -51,6 +51,7 @@ extension LocalDns: DataFeedService {
                     return
                 }
 
+                self.recordUsage()
                 block?(nil, addresses)
             }
         }
@@ -71,6 +72,7 @@ extension LocalDns: DataFeedService {
                         return
                     }
 
+                    self.recordUsage()
                     continuation.resume(with: .success(addresses))
                 }
             }

@@ -9,12 +9,14 @@ final class CreditWallet: ObservableObject {
     @Published private(set) var accountToken: UUID?
     @Published private(set) var message: String?
     @Published private(set) var isRefreshing = false
+    @Published private(set) var spendingRevision = 0
 
     private var storage: CreditLedgerStorage?
     private var environment: String?
     private var accountObserver: NSObjectProtocol?
     private var generation = UUID()
     private var revision = -1
+    private var pendingSpending = [String: CreditLedgerEntry]()
     private let injectedStorage: Bool
 
     init(storage: CreditLedgerStorage? = nil) {
@@ -26,8 +28,10 @@ final class CreditWallet: ObservableObject {
                 self.generation = UUID()
                 self.revision = -1
                 self.storage = nil
+                self.pendingSpending = [:]
                 self.balance = nil
                 self.accountToken = nil
+                self.spendingRevision += 1
                 self.message = CreditError.accountChanged.localizedDescription
                 await self.refresh()
             }
@@ -49,6 +53,7 @@ final class CreditWallet: ObservableObject {
             guard current == generation else { throw CreditError.accountChanged }
             accountToken = token
             if available.revision >= revision {
+                if available.revision > revision { spendingRevision += 1 }
                 revision = available.revision
                 balance = available.balance
             }
@@ -96,6 +101,10 @@ final class CreditWallet: ObservableObject {
                 balance = result.balance
             }
             message = nil
+            if result.entry.kind == .spent {
+                pendingSpending[result.entry.id] = result.entry
+                spendingRevision += 1
+            }
             return result
         } catch {
             if current == generation { message = (error as? CreditError ?? .unavailable).localizedDescription }
@@ -105,11 +114,11 @@ final class CreditWallet: ObservableObject {
 
     /// Called only for uncached hosted requests. Errors release the reservation; a
     /// validated empty success costs the same as any other successful response.
-    func perform<T>(id: String = "lookup:" + UUID().uuidString, cost: Int,
+    func perform<T>(id: String = "lookup:" + UUID().uuidString, cost: Int, serviceID: String? = nil,
                     operation: () async throws -> T) async throws -> T {
         let value: T
         do {
-            let reserved = try await apply(.reserve(id: id, amount: cost, date: .now))
+            let reserved = try await apply(.reserve(id: id, amount: cost, date: .now, serviceID: serviceID))
             guard reserved.entry.kind == .reservation else { throw CreditError.operationClosed }
             value = try await operation()
         } catch {
@@ -128,6 +137,23 @@ final class CreditWallet: ObservableObject {
             if recovered?.entry.kind == .spent { return value }
             throw error
         }
+    }
+
+    func spendingHistory() async throws -> [CreditLedgerEntry] {
+        let current = generation
+        let storage = try await ledger()
+        let entries = try await storage.spendingHistory()
+        guard current == generation else { throw CreditError.accountChanged }
+        var confirmed = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        for entry in entries where pendingSpending[entry.id] == entry {
+            pendingSpending.removeValue(forKey: entry.id)
+        }
+        // Zone change feeds can lag a completed save. Keep confirmed local
+        // receipts visible until that feed acknowledges them, without counting twice.
+        for entry in pendingSpending.values {
+            confirmed[entry.id] = entry
+        }
+        return Array(confirmed.values)
     }
 
     private func ledger() async throws -> CreditLedgerStorage {
