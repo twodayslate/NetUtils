@@ -59,17 +59,19 @@ class HostViewModel: ObservableObject {
         self.defaults = defaults
         let availableNames = Set(HostSectionModel.availableModels().map(\.service.name))
         order = (defaults.stringArray(forKey: Self.orderKey) ?? []).filter { availableNames.contains($0) }
-        let previouslyDisabled = (defaults.stringArray(forKey: Self.disabledToolsKey) ?? []).filter { availableNames.contains($0) }
+        var disabled = (defaults.stringArray(forKey: Self.disabledToolsKey) ?? []).filter { availableNames.contains($0) }
         let hidden = (defaults.stringArray(forKey: Self.hiddenToolsKey) ?? []).filter { availableNames.contains($0) }
         hiddenTools = hidden
         defaults.set(hidden, forKey: Self.hiddenToolsKey)
-        // New paid tools are opt-in. Remember the catalog so an enabled choice survives relaunch.
-        let known = defaults.stringArray(forKey: Self.knownWhoisServicesKey) ?? []
-        let added = WhoisXMLHostAPI.allCases.map(\.name).filter { !known.contains($0) }
-        let disabled = previouslyDisabled + added.filter { !previouslyDisabled.contains($0) }
+        // Migrate the old opt-in default once. A partially enabled catalog is a customized selection.
+        let previouslyOptIn = Set(defaults.stringArray(forKey: Self.knownWhoisServicesKey) ?? [])
+            .intersection(WhoisXMLHostAPI.allCases.map(\.name))
+        if !previouslyOptIn.isEmpty, previouslyOptIn.isSubset(of: Set(disabled)) {
+            disabled.removeAll { previouslyOptIn.contains($0) }
+        }
         disabledTools = disabled
         defaults.set(disabled, forKey: Self.disabledToolsKey)
-        defaults.set(WhoisXMLHostAPI.allCases.map(\.name), forKey: Self.knownWhoisServicesKey)
+        defaults.removeObject(forKey: Self.knownWhoisServicesKey)
         sections = []
         generateEnabledSections()
     }
