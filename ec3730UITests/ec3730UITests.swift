@@ -36,6 +36,27 @@ class EC3730UITests: XCTestCase {
         // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
     }
 
+    func testWhoisToolsShowProvidersInHostAndToolSettings() {
+        openVC("Host")
+        XCTAssertTrue(app.buttons["WHOIS"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["WHOIS WhoisXML API"].exists)
+        XCTAssertTrue(app.buttons["Web Risk Google"].exists)
+        XCTAssertTrue(app.buttons["Simple IP Lookup"].exists)
+        XCTAssertTrue(app.buttons["NSFW Check"].exists)
+        XCTAssertFalse(app.buttons["Free WHOIS SwiftWhois"].exists)
+        XCTAssertFalse(app.buttons["NSFW Check Cloudflare"].exists)
+        attachScreenshot("WHOIS tool providers")
+
+        openVC("Settings")
+        app.buttons["host-settings-link"].tap()
+        app.buttons["Tools"].tap()
+        XCTAssertTrue(app.staticTexts["WHOIS"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["WHOIS WhoisXML API"].exists)
+        XCTAssertTrue(app.staticTexts["Web Risk Google"].exists)
+        XCTAssertTrue(app.staticTexts["NSFW Check"].exists)
+        attachScreenshot("WHOIS providers in tool settings")
+    }
+
     func testCreditUsageShowsChartsAndPerToolSpending() {
         app.terminate()
         app.launchArguments += ["CreditUsage-Demo"]
@@ -71,13 +92,63 @@ class EC3730UITests: XCTestCase {
             app.swipeUp()
         }
         whois.tap()
-        XCTAssertTrue(app.navigationBars["WHOIS"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["WHOIS WhoisXML API"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.otherElements["credit-usage-chart"].exists)
         attachScreenshot("WHOIS credit usage graph")
         app.buttons["Previous period"].tap()
         XCTAssertTrue(app.buttons["Next period"].isEnabled)
         app.buttons["credit-usage-current"].tap()
         XCTAssertFalse(app.buttons["Next period"].isEnabled)
+    }
+
+    func testWhoisUsageDistinguishesProvidersInChartsDetailsAndActivity() {
+        app.terminate()
+        app.launchArguments += ["WhoisUsage-Demo"]
+        app.launch()
+        openVC("Settings")
+        app.buttons["settings-credit-usage"].tap()
+        XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout: 5))
+
+        let paidLegend = app.descendants(matching: .any).matching(identifier: "credit-usage-series-1").firstMatch
+        let directLegend = app.descendants(matching: .any).matching(identifier: "credit-usage-series-directWhois").firstMatch
+        XCTAssertTrue(paidLegend.waitForExistence(timeout: 5))
+        XCTAssertTrue(paidLegend.label.contains("WHOIS WhoisXML API"), paidLegend.label)
+        XCTAssertTrue(directLegend.label.contains("WHOIS"), directLegend.label)
+        XCTAssertFalse(directLegend.label.contains("WhoisXML API"), directLegend.label)
+        attachScreenshot("WHOIS providers in Usage overview")
+
+        let paid = app.buttons["credit-usage-tool-1"]
+        let direct = app.buttons["credit-usage-tool-directWhois"]
+        for _ in 0 ..< 4 where !direct.isHittable { app.swipeUp() }
+        XCTAssertTrue(paid.label.contains("WHOIS WhoisXML API"), paid.label)
+        XCTAssertTrue(direct.label.contains("WHOIS"), direct.label)
+        XCTAssertFalse(direct.label.contains("WhoisXML API"), direct.label)
+        attachScreenshot("WHOIS providers in Usage tool rows")
+        direct.tap()
+        XCTAssertTrue(app.navigationBars["WHOIS"].waitForExistence(timeout: 5))
+        XCTAssertTrue(directLegend.exists)
+        XCTAssertFalse(directLegend.label.contains("WhoisXML API"), directLegend.label)
+        attachScreenshot("Direct WHOIS usage details")
+        app.navigationBars["WHOIS"].buttons["Usage"].tap()
+
+        paid.tap()
+        XCTAssertTrue(app.navigationBars["WHOIS WhoisXML API"].waitForExistence(timeout: 5))
+        app.segmentedControls["usage-metric"].buttons["Credits"].tap()
+        XCTAssertTrue(paidLegend.label.contains("WHOIS WhoisXML API"), paidLegend.label)
+        attachScreenshot("Paid WHOIS credit usage details")
+        let charge = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "credit-usage-charge-")).firstMatch
+        for _ in 0 ..< 4 where !charge.isHittable { app.swipeUp() }
+        XCTAssertTrue(charge.label.contains("WHOIS WhoisXML API"), charge.label)
+        attachScreenshot("Paid WHOIS recent charges")
+        app.navigationBars["WHOIS WhoisXML API"].buttons["Usage"].tap()
+
+        let paidUse = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "tool-usage-event-use-")).firstMatch
+        let directUse = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "tool-usage-event-direct-")).firstMatch
+        for _ in 0 ..< 4 where !paidUse.isHittable { app.swipeUp() }
+        XCTAssertTrue(paidUse.label.contains("WHOIS WhoisXML API"), paidUse.label)
+        XCTAssertTrue(directUse.label.contains("WHOIS"), directUse.label)
+        XCTAssertFalse(directUse.label.contains("WhoisXML API"), directUse.label)
+        attachScreenshot("WHOIS providers in recent tool uses")
     }
 
     func testUnifiedUsageCountsFreeToolsAndKeepsSelectionWhenSwitchingMetrics() {
@@ -194,7 +265,7 @@ class EC3730UITests: XCTestCase {
         }
         attachScreenshot("Credit summary from the query indicator")
         app.buttons["Cost by tool"].tap()
-        XCTAssertTrue(app.staticTexts["WHOIS"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["WHOIS WhoisXML API"].waitForExistence(timeout: 5))
         attachScreenshot("Credit summary with tool breakdown")
         app.buttons["close-host-credit-summary"].tap()
         XCTAssertTrue(credits.waitForExistence(timeout: 5))
@@ -209,11 +280,12 @@ class EC3730UITests: XCTestCase {
         if let snapshotArgument = app.launchArguments.firstIndex(of: "-FASTLANE_SNAPSHOT") {
             app.launchArguments[snapshotArgument + 1] = "NO"
         }
+        app.launchArguments += ["-hostviewmodel.hidden", #"("Free WHOIS")"#]
         app.launch()
         openVC("Host")
-        let whois = app.buttons["WHOIS"]
-        let dns = app.buttons["DNS"]
-        let reputation = app.buttons["Reputation"]
+        let whois = app.buttons["WHOIS WhoisXML API"]
+        let dns = app.buttons["DNS WhoisXML API"]
+        let reputation = app.buttons["Reputation WhoisXML API"]
         XCTAssertTrue(whois.waitForExistence(timeout: 5))
         whois.tap()
         dns.tap()
@@ -254,10 +326,11 @@ class EC3730UITests: XCTestCase {
         if let snapshotArgument = app.launchArguments.firstIndex(of: "-FASTLANE_SNAPSHOT") {
             app.launchArguments[snapshotArgument + 1] = "NO"
         }
+        app.launchArguments += ["-hostviewmodel.hidden", #"("Free WHOIS")"#]
         app.launch()
         openVC("Host")
-        let whois = app.buttons["WHOIS"]
-        let dns = app.buttons["DNS"]
+        let whois = app.buttons["WHOIS WhoisXML API"]
+        let dns = app.buttons["DNS WhoisXML API"]
         let ipLookup = app.buttons["Simple IP Lookup"]
         let whoisCard = app.otherElements["host-tool-WHOIS"]
         XCTAssertTrue(whoisCard.waitForExistence(timeout: 5))
@@ -302,7 +375,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(whoisCard.waitForNonExistence(timeout: 5))
         let filter = app.buttons["host-tool-filter"]
         filter.tap()
-        let visibility = app.collectionViews.buttons["WHOIS"]
+        let visibility = app.collectionViews.buttons["WHOIS WhoisXML API"]
         // Hiding keeps the tool enabled and available in the visibility filter.
         XCTAssertTrue(visibility.waitForExistence(timeout: 5))
         visibility.tap()

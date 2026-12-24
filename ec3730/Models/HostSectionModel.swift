@@ -14,6 +14,21 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
     let dataFeed: DataFeed
     let service: Service
 
+    var title: String { service.name }
+    var sourceName: String { dataFeed.name }
+
+    /// Paid feeds and repeated free tools show their source beside the title.
+    @MainActor
+    var sourceLabel: String? {
+        dataFeed is DataFeedPurchaseProtocol || Self.duplicatedFreeTitles.contains(title) ? sourceName : nil
+    }
+
+    @MainActor
+    private static let duplicatedFreeTitles = Set(
+        Dictionary(grouping: availableModels().filter { !($0.dataFeed is DataFeedPurchaseProtocol) },
+                   by: \.title).filter { $0.value.count > 1 }.keys
+    )
+
     @MainActor @Published
     var dataToCopy: String?
     @MainActor @Published
@@ -85,6 +100,7 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
     static func availableModels() -> [HostSectionModel] {
         [
             LocalDnsModel(),
+            FreeWhoisSectionModel(),
             WhoisXmlWhoisSectionModel(),
             WhoisXmlDnsSectionModel(),
             WhoisXmlReputationSectionModel(),

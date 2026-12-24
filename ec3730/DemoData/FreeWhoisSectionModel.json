@@ -1,0 +1,13 @@
+{
+  "domainName": "EXAMPLE.COM",
+  "registrar": "Example Registrar",
+  "registrarWhoisServer": "whois.example.com",
+  "registrantContactEmail": "contact@example.com",
+  "registrant": "Example Registrant",
+  "creationDate": "1995-08-14T04:00:00Z",
+  "expirationDate": "2027-08-13T04:00:00Z",
+  "updateDate": "2026-08-14T07:01:34Z",
+  "nameServers": ["A.IANA-SERVERS.NET", "B.IANA-SERVERS.NET"],
+  "domainStatus": ["clientDeleteProhibited", "clientTransferProhibited"],
+  "rawData": "Domain Name: EXAMPLE.COM\r\nRegistrar: Example Registrar\r\nName Server: A.IANA-SERVERS.NET\r\nName Server: B.IANA-SERVERS.NET\r\n\r\nExample WHOIS response.\r\n"
+}

@@ -119,6 +119,15 @@
         }
       },
       {
+        "package": "SwiftWhois",
+        "repositoryURL": "https://github.com/isaced/SwiftWhois.git",
+        "state": {
+          "branch": null,
+          "revision": "5bf1f75494d44ce8b56b249ccf11612b8594ea60",
+          "version": "0.0.3"
+        }
+      },
+      {
         "package": "SwiftyPing",
         "repositoryURL": "https://github.com/samiyr/SwiftyPing.git",
         "state": {

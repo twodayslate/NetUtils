@@ -97,9 +97,10 @@ struct HostLookupBarView: View {
 
 struct HostCreditToolCost: Identifiable {
     let name: String
+    var sourceName: String?
     let credits: Int
     var id: String {
-        name
+        name + (sourceName.map { " " + $0 } ?? "")
     }
 }
 
@@ -237,7 +238,11 @@ private struct HostCreditSummaryView: View {
                 Section {
                     DisclosureGroup("Cost by tool") {
                         ForEach(tools) { tool in
-                            LabeledContent(tool.name, value: tool.credits == 0 ? String(localized: "No charge") : String(localized: "\(tool.credits.formatted()) credits"))
+                            LabeledContent {
+                                Text(tool.credits == 0 ? String(localized: "No charge") : String(localized: "\(tool.credits.formatted()) credits"))
+                            } label: {
+                                HostServiceTitle(serviceName: tool.name, sourceName: tool.sourceName)
+                            }
                         }
                     }
                 } footer: {

@@ -33,11 +33,11 @@ final class GatewayUITests: XCTestCase {
         XCTAssertFalse(app.alerts["Error"].exists, app.alerts["Error"].debugDescription)
 
         // Collapse preceding cards to bring each live result into view and retain screenshots.
-        let tools = ["Simple IP Lookup", "WHOIS", "DNS", "Reputation", "Contacts", "Geolocation",
+        let tools = ["Simple IP Lookup", "Free WHOIS", "WHOIS", "DNS", "Reputation", "Contacts", "Geolocation",
                      "Website Categorization", "Google Web Risk Lookup API", "NSFW Check", "Parse URL"]
         for tool in tools {
             let card = app.otherElements["host-tool-" + tool]
-            let header = app.buttons[tool]
+            let header = card.buttons.firstMatch
             reveal(header, in: app)
             XCTAssertTrue(header.isHittable, tool)
             // Successful tools expose Copy in their context menu; previews and empty/error results do not.

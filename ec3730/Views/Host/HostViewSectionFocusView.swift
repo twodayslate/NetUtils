@@ -13,8 +13,14 @@ struct HostViewSectionFocusView: View {
                     HostBarView(url: url, date: date)
                 }
             }
-            .navigationTitle(model.service.name)
+            .navigationTitle(model.title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    HostServiceTitle(serviceName: model.title, sourceName: model.sourceLabel)
+                        .font(.headline)
+                }
+            }
         }
     }
 }

@@ -1,6 +1,9 @@
 import SwiftUI
 
 class GoogleWebRiskSectionModel: HostSectionModel {
+    override var title: String { "Web Risk" }
+    override var sourceName: String { "Google" }
+
     required convenience init() {
         self.init(GoogleWebRisk.current, service: GoogleWebRisk.lookupService)
     }

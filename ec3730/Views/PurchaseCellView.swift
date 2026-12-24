@@ -17,7 +17,7 @@ struct PurchaseCellView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(sectionModel.service.name, systemImage: "creditcard")
+            Label(sectionModel.title, systemImage: "creditcard")
                 .font(.headline)
             Text(sectionModel.service.description)
                 .font(.subheadline)

@@ -160,7 +160,7 @@ private struct CreditUsageChart: View {
                 BarMark(x: .value("Date", segment.id.start, unit: period.bucketComponent),
                         y: .value(data.metric == .uses ? "Tool Uses" : "Credits", segment.value), width: .ratio(0.65))
                     .foregroundStyle(color(for: segment))
-                    .accessibilityLabel(Text("\(CreditUsageSeries(id: segment.id.seriesID, colorIndex: 0).name), \(segment.id.start, format: .dateTime.month().day().hour())"))
+                    .accessibilityLabel(Text("\(CreditUsageSeries(id: segment.id.seriesID, colorIndex: 0).nameWithSource), \(segment.id.start, format: .dateTime.month().day().hour())"))
                     .accessibilityValue(Text("\(segment.value.formatted()) \(data.metric.unit)"))
             }
             if period != .day, data.average > 0 {
@@ -290,12 +290,13 @@ private struct CreditUsageLegend: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
                         Circle().fill(CreditUsagePalette.color(series.colorIndex)).frame(width: 7, height: 7)
-                        Text(series.name)
+                        HostServiceTitle(serviceName: series.name, sourceName: series.sourceLabel)
                     }
                     .font(.caption)
                     Text(amount(for: series), format: .number).font(.subheadline).monospacedDigit()
                 }
                 .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("credit-usage-series-\(series.id)")
             }
         }
     }

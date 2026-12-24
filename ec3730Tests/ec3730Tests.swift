@@ -12,6 +12,7 @@ final class HostToolVisibilityTests: XCTestCase {
         let suite = "HostToolVisibilityTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set([FreeWhois.lookupService.name], forKey: HostViewModel.disabledToolsKey)
         let model = HostViewModel(defaults: defaults)
         let lookup = HostToolLookupSpy()
         _ = try lookup.configure(addresses: ["127.0.0.1"])

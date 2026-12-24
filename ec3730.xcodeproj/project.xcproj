@@ -15,6 +15,13 @@
   "packages": [
     {
       "kind": "remote",
+      "repository": "https://github.com/isaced/SwiftWhois.git",
+      "version": {
+        "up-to-next-minor-version": "0.0.3",
+      },
+    },
+    {
+      "kind": "remote",
       "repository": "https://github.com/twodayslate/AddressURL",
       "version": {
         "up-to-next-major-version": "1.0.2",
@@ -128,6 +135,7 @@
           "kind": "group",
           "path": "DemoData",
           "children": [
+            { "path": "FreeWhoisSectionModel.json", "target-membership": [ "ec3730/resources" ] },
             { "path": "CloudflareFamilyDNSSectionModel.json", "target-membership": [ "ec3730/resources" ] },
             { "path": "WhoisXmlWhoisSectionModel.json", "encoding": "utf8", "target-membership": [ "ec3730/resources" ] },
             { "path": "WhoisXmlDnsSectionModel.json", "encoding": "utf8", "target-membership": [ "ec3730/resources" ] },
@@ -160,6 +168,13 @@
           "path": "Data Feeds",
           "children": [
             {
+              "kind": "group",
+              "path": "FreeWhois",
+              "children": [
+                { "path": "FreeWhois.swift", "target-membership": [ "ec3730/compile-sources" ] },
+                { "path": "FreeWhoisRecord.swift", "target-membership": [ "ec3730/compile-sources" ] },
+              ],
+            }, {
               "kind": "group",
               "path": "Cloudflare",
               "children": [
@@ -281,6 +296,7 @@
               "kind": "group",
               "path": "Sections",
               "children": [
+                { "path": "FreeWhoisSectionModel.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "CloudflareFamilyDNSSectionModel.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "LocalDnsModel.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "WhoisXmlWhoisSectionModel.swift", "target-membership": [ "ec3730/compile-sources" ] },
@@ -335,6 +351,7 @@
                 { "path": "HostQueryTimeMachine.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostBarView.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostLookupBarView.swift", "target-membership": [ "ec3730/compile-sources" ] },
+                { "path": "HostServiceTitle.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostResultSection.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostModelWrapperView.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostViewSection.swift", "target-membership": [ "ec3730/compile-sources" ] },
@@ -489,6 +506,7 @@
         { "path": "HostLookupCrashTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "WhoisXMLHostTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "WhoisXMLServiceTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
+        { "path": "FreeWhoisTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CloudflareFamilyDNSTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "Info.plist" },
       ],
@@ -621,6 +639,10 @@
         }, {
           "package": "SimpleCommon",
           "product-name": "SimpleCommon",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "SwiftWhois",
+          "product-name": "SwiftWhois",
           "build-phase": { "build-phase": "frameworks" },
         }, {
           "package": "SwiftyPing",

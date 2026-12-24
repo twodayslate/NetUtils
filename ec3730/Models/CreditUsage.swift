@@ -60,7 +60,8 @@ struct CreditToolUsage: Identifiable, Equatable {
         case "29": String(localized: "Contacts")
         case "21": String(localized: "Website Categorization")
         case "8": String(localized: "Geolocation")
-        case "webRisk": String(localized: "Google Web Risk")
+        case "webRisk": String(localized: "Web Risk")
+        case "directWhois": String(localized: "WHOIS")
         case "localDNS": String(localized: "IP Lookup")
         case "urlParse": String(localized: "URL Parsing")
         case "familyDNS": String(localized: "NSFW Check")
@@ -69,6 +70,23 @@ struct CreditToolUsage: Identifiable, Equatable {
         default: WhoisXMLHostAPI.allCases.first { $0.serviceID == id }?.name ?? String(localized: "Other tool")
         }
     }
+
+    @MainActor
+    var sourceLabel: String? {
+        Self.sourceLabelsByID[id]
+    }
+
+    @MainActor
+    var nameWithSource: String {
+        guard let sourceLabel else { return name }
+        return "\(name) \(sourceLabel)"
+    }
+
+    @MainActor
+    private static let sourceLabelsByID = Dictionary(uniqueKeysWithValues:
+        HostSectionModel.availableModels().compactMap { model in
+            model.sourceLabel.map { (model.service.usageServiceID, $0) }
+        })
 }
 
 struct CreditUsageReport: Equatable {
@@ -166,6 +184,16 @@ struct CreditUsageSeries: Identifiable, Equatable {
     let colorIndex: Int
     var name: String {
         id == Self.otherID ? String(localized: "Other tools") : CreditToolUsage(id: id).name
+    }
+
+    @MainActor
+    var sourceLabel: String? {
+        CreditToolUsage(id: id).sourceLabel
+    }
+
+    @MainActor
+    var nameWithSource: String {
+        id == Self.otherID ? name : CreditToolUsage(id: id).nameWithSource
     }
 }
 
