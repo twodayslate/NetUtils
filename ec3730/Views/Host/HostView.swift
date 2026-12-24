@@ -37,10 +37,10 @@ struct HostView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
-                // too jumpy if this is a lazy vstack
-                // so we will make it a regular vstack until we have
-                // more sections? can reinvestigate later
-                VStack(alignment: .leading, spacing: 16) {
+                // Hosted results can contain thousands of nested rows. Build
+                // cards as they enter the viewport instead of laying out every
+                // enabled tool's complete result on the main thread at once.
+                LazyVStack(alignment: .leading, spacing: 16) {
                     if model.sections.isEmpty {
                         ContentUnavailableView {
                             Label("No Enabled Tools", systemImage: "wrench.and.screwdriver")

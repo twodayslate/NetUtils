@@ -8,8 +8,10 @@ struct CopyCellMultipleTypesView: View {
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded, content: {
-            ForEach(Array(contents.enumerated()), id: \.offset) { _, content in
-                content
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(contents.enumerated()), id: \.offset) { _, content in
+                    content
+                }
             }
         }, label: {
             Text(title)
