@@ -14,10 +14,11 @@ final class PaidLookupCoordinator {
     private var pending = [String: Lookup]()
 
     func perform(key: String, serviceID: String, personalKey: Bool, group: PurchaseGroup,
+                 serverCached: Bool = false,
                  cache: TimedCache? = nil, preflight: @escaping () async throws -> Void = {},
                  operation: @escaping () async throws -> Data) async throws -> Data {
         try Task.checkCancellation()
-        let identity = serviceID + "|" + key
+        let identity = serviceID + "|" + (serverCached ? "server-cache|" : "live|") + key
         if let cached: Data = cache?.value(for: key) { return cached }
         let callerID = UUID()
         let lookup: Lookup
@@ -43,7 +44,7 @@ final class PaidLookupCoordinator {
                     return try await operation()
                 }
                 let data: Data
-                if personalKey || store.hasLegacyAccessAwaitingConversion(group) {
+                if serverCached || personalKey || store.hasLegacyAccessAwaitingConversion(group) {
                     data = try await dispatch()
                 } else {
                     guard let cost = CreditCatalog.serviceCharges[serviceID] else { throw CreditError.unknownService }

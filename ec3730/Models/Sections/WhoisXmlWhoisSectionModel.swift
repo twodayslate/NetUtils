@@ -621,17 +621,17 @@ class WhoisXmlWhoisSectionModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
-        guard canQuery else {
+        guard canQuery(url: url) else {
             throw MoreStoreKitError.NotPurchased
         }
 
-        if let record = try? cache.object(forKey: host) {
+        if CachedLookupPolicy.target(for: url) == nil, let record = try? cache.object(forKey: host) {
             return try configure(with: record)
         }
 
-        let response: Coordinate = try await WhoisXml.whoisService.query(["domain": host])
+        let response: Coordinate = try await WhoisXml.whoisService.query(["domain": host, "url": url])
 
-        cache.setObject(response.whoisRecord, forKey: host)
+        if CachedLookupPolicy.target(for: url) == nil { cache.setObject(response.whoisRecord, forKey: host) }
 
         return try configure(with: response.whoisRecord)
     }

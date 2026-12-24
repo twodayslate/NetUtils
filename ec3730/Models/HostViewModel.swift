@@ -129,19 +129,23 @@ class HostViewModel: ObservableObject {
 
     var estimatedCreditCost: Int { sections.reduce(0) { $0 + $1.sectionModel.creditCost } }
 
+    func estimatedCreditCost(for url: URL?) -> Int {
+        sections.reduce(0) { $0 + $1.sectionModel.creditCost(for: url) }
+    }
+
     func query(url: URL? = nil, completion block: ((QueryOutcome) -> Void)? = nil) async {
         cancel()
         let requestID = UUID()
         latestRequestID = requestID
         isQuerying = true
         let store = StoreKitModel.shared
-        if estimatedCreditCost > 0 {
+        if estimatedCreditCost(for: url) > 0 {
             if !store.hasCheckedEntitlements { await store.refreshEntitlements() }
             await store.wallet.refresh()
         }
         guard latestRequestID == requestID else { return }
 
-        let cost = estimatedCreditCost
+        let cost = estimatedCreditCost(for: url)
         if cost > 0, (store.creditBalance ?? 0) < cost {
             isQuerying = false
             latestRequestID = nil

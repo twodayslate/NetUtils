@@ -105,7 +105,8 @@ extension GoogleWebRisk: DataFeedService {
             guard let uri = userData?["uri"] as? String else {
                 return nil
             }
-            return GoogleWebRisk.Endpoint.lookup(uri: uri)
+            let canonical = CachedLookupPolicy.target(for: URL(string: uri))?.absoluteString ?? uri
+            return GoogleWebRisk.Endpoint.lookup(uri: canonical)
         }
 
         func query<T: Codable>(_ userData: [String: Any?]?, completion block: ((Error?, T?) -> Void)?) {
@@ -122,6 +123,11 @@ extension GoogleWebRisk: DataFeedService {
         func query<T: Decodable & Encodable>(_ userData: [String: Any?]?) async throws -> T {
             guard let endpoint = endpoint(userData), endpoint.request != nil else {
                 throw DataFeedError.invalidUrl
+            }
+            let cacheTarget = CachedLookupPolicy.target(for: (userData?["uri"] as? String).flatMap(URL.init(string:)))
+            if let cacheTarget {
+                guard let gateway = endpoint as? GatewayDataFeedEndpoint else { throw CachedLookupPolicy.unavailable }
+                gateway.serverCacheTarget = cacheTarget
             }
 
             let decoder = JSONDecoder()
@@ -171,7 +177,8 @@ extension GoogleWebRisk: DataFeedService {
 
             let data = try await PaidLookupCoordinator.shared.perform(key: endpoint.cacheKey, serviceID: "webRisk",
                                                                       personalKey: (endpoint as? GatewayDataFeedEndpoint)?.token != nil,
-                                                                      group: .webRisk, cache: cache) {
+                                                                      group: .webRisk, serverCached: cacheTarget != nil,
+                                                                      cache: cacheTarget == nil ? cache : nil) {
                 let data = try await endpoint.data(using: GoogleWebRisk.session)
                 _ = try decoder.decode(T.self, from: data)
                 return data

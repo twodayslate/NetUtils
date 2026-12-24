@@ -67,11 +67,11 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
               ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { throw URLError(.badURL) }
         latestQueriedUrl = url
         latestQueryDate = .now
-        guard canQuery else { throw MoreStoreKitError.NotPurchased }
+        guard canQuery(url: url) else { throw MoreStoreKitError.NotPurchased }
 
         let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         var input: [String: Any?] = ["domain": host, "url": url, "minimumBalance": api.creditsPerLookup - 1]
-        if api.requiresAddress {
+        if api.requiresAddress, CachedLookupPolicy.target(for: url) == nil {
             input["ipAddress"] = try await Self.resolve(host, ipv4Only: api.requiresIPv4)
         }
         try Task.checkCancellation()

@@ -2,6 +2,10 @@ import Combine
 import Foundation
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var hostUsesFreeCache = false
+}
+
 struct HostViewSection: View, Equatable, Identifiable, Hashable {
     static func == (lhs: HostViewSection, rhs: HostViewSection) -> Bool {
         lhs.sectionModel.service.name == rhs.sectionModel.service.name
@@ -19,10 +23,11 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
 
     @ObservedObject var sectionModel: HostSectionModel
     @ObservedObject private var store = StoreKitModel.shared
+    @Environment(\.hostUsesFreeCache) private var usesFreeCache
 
     @MainActor
     var canQuery: Bool {
-        sectionModel.canQuery
+        usesFreeCache || sectionModel.canQuery
     }
 
     init(model: HostViewModel, sectionModel: HostSectionModel) {
