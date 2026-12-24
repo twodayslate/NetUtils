@@ -29,8 +29,9 @@ final class ScheduledQueryTests: XCTestCase {
     }
 
     private func makeStore(execute: @escaping (ScheduledQuery) async -> ScheduledQuery.RunResult,
-                           notify: @escaping (ScheduledQuery) async -> Void = { _ in }) -> ScheduledQueryStore {
-        ScheduledQueryStore(storageURL: storageURL, execute: execute, notify: notify, scheduleBackground: { _ in }, updateReminders: { _ in nil })
+                           notify: @escaping (ScheduledQuery) async -> Void = { _ in },
+                           beginForegroundExecution: @escaping @MainActor (@escaping @MainActor () -> Void) -> (@MainActor () -> Void)? = { _ in {} }) -> ScheduledQueryStore {
+        ScheduledQueryStore(storageURL: storageURL, execute: execute, notify: notify, scheduleBackground: { _ in }, updateReminders: { _ in nil }, beginForegroundExecution: beginForegroundExecution)
     }
 
     func testSnapshotFreezesDefaultsOverridesDisabledAndHiddenTools() throws {
@@ -260,6 +261,180 @@ final class ScheduledQueryTests: XCTestCase {
         store.delete(paused.id)
         XCTAssertEqual(store.queries.map(\.id), [future.id])
         XCTAssertEqual(makeStore(execute: { _ in .failed }).queries.map(\.id), [future.id])
+    }
+
+    func testForegroundRunFinishesHistoryAndNotificationAfterBackgrounding() async {
+        let section = ScheduledTestSection(tool: .whois)
+        var continuation: CheckedContinuation<Void, Never>?
+        section.beforeResult = { await withCheckedContinuation { continuation = $0 } }
+        var saves = 0
+        var notifications = 0
+        var allowances = 0
+        var finishes = 0
+        let store = makeStore(execute: { query in
+            await ScheduledQueryRunner.run(query, loadBalance: { 60 }, availableModels: { [section] }, saveResults: { _, _ in saves += 1 })
+        }, notify: { _ in notifications += 1 }, beginForegroundExecution: { _ in
+            allowances += 1
+            return { finishes += 1 }
+        })
+        let query = makeQuery(tools: [.whois], frequency: .once)
+        var later = makeQuery(frequency: .once)
+        later.nextRun = query.nextRun.addingTimeInterval(1)
+        store.save(query)
+        store.save(later)
+        store.setActive(true)
+        while continuation == nil { await Task.yield() }
+        let joined = Task { await store.runDueQueries() }
+        await Task.yield()
+        store.setActive(false)
+        continuation?.resume()
+        let success = await joined.value
+        // The initiating caller also finishes its reminder/allowance cleanup.
+        while finishes == 0 { await Task.yield() }
+        XCTAssertTrue(success)
+        XCTAssertEqual(saves, 1)
+        XCTAssertEqual(notifications, 1)
+        XCTAssertEqual(section.calls, 1)
+        XCTAssertEqual(allowances, 1)
+        XCTAssertEqual(finishes, 1)
+        XCTAssertEqual(store.queries.first { $0.id == query.id }?.lastResult, .completed)
+        XCTAssertNil(store.queries.first { $0.id == later.id }?.lastAttempt)
+    }
+
+    func testForegroundAllowanceExpirationCancelsOnlyItsOwnRun() async {
+        var expiration: (@MainActor () -> Void)?
+        var finishes = 0
+        var calls = 0
+        var delay = true
+        var waitForResult = false
+        var continuation: CheckedContinuation<Void, Never>?
+        let store = makeStore(execute: { _ in
+            calls += 1
+            if delay {
+                do { try await Task.sleep(for: .seconds(30)) } catch { return .interrupted }
+            }
+            if waitForResult { await withCheckedContinuation { continuation = $0 } }
+            return .completed
+        }, beginForegroundExecution: { expired in
+            expiration = expired
+            return { finishes += 1 }
+        })
+        store.save(makeQuery(frequency: .once))
+        store.setActive(true)
+        while calls == 0 { await Task.yield() }
+        let joined = Task { await store.runDueQueries() }
+        await Task.yield()
+        expiration?()
+        let success = await joined.value
+        while finishes == 0 { await Task.yield() }
+        XCTAssertFalse(success)
+        XCTAssertEqual(store.queries.first?.lastResult, .interrupted)
+        XCTAssertEqual(finishes, 1)
+
+        store.setActive(false)
+        delay = false
+        waitForResult = true
+        let next = makeQuery(frequency: .once)
+        store.save(next)
+        let nextRun = Task { await store.runDueQueries() }
+        while continuation == nil { await Task.yield() }
+        // A queued expiration from the finished allowance must not cancel a later worker.
+        expiration?()
+        continuation?.resume()
+        let nextSuccess = await nextRun.value
+        XCTAssertTrue(nextSuccess)
+        XCTAssertEqual(store.queries.first { $0.id == next.id }?.lastResult, .completed)
+        XCTAssertEqual(finishes, 1)
+    }
+
+    func testUnavailableForegroundAllowanceLeavesOccurrenceUnclaimed() async {
+        var requested = false
+        let store = makeStore(execute: { _ in XCTFail("Ran without a background allowance"); return .failed }, beginForegroundExecution: { _ in
+            requested = true
+            return nil
+        })
+        let query = makeQuery(frequency: .once)
+        store.save(query)
+        store.setActive(true)
+        let success = await store.runDueQueries()
+        store.setActive(false)
+        XCTAssertFalse(success)
+        XCTAssertTrue(requested)
+        XCTAssertEqual(store.queries, [query])
+    }
+
+    func testQueuedForegroundWakeupDoesNotStartAfterAppBackgrounds() async {
+        let started = expectation(description: "A queued foreground wakeup must stay idle")
+        started.isInverted = true
+        let store = makeStore(execute: { _ in
+            started.fulfill()
+            return .completed
+        }, beginForegroundExecution: { _ in
+            XCTFail("Requested an allowance after backgrounding")
+            return nil
+        })
+        let query = makeQuery(frequency: .once)
+        store.save(query)
+        store.setActive(true)
+        store.setActive(false)
+        await fulfillment(of: [started], timeout: 0.1)
+        XCTAssertEqual(store.queries, [query])
+    }
+
+    func testOpenDraftKeepsAdvancedTimingAndLatestRunStatus() async {
+        let query = makeQuery()
+        var draft = ScheduledQueryDraft(query: query)
+        draft.query.includeNewTools = true
+        let store = makeStore(execute: { _ in .completed })
+        store.save(query)
+        _ = await store.runDueQueries()
+        let current = store.queries[0]
+        let resolved = draft.resolvingChanges(from: current)
+        XCTAssertGreaterThan(resolved.nextRun, .now)
+        XCTAssertEqual(resolved.nextRun, current.nextRun)
+        XCTAssertEqual(resolved.lastAttempt, current.lastAttempt)
+        XCTAssertEqual(resolved.lastResult, .completed)
+        XCTAssertTrue(resolved.includeNewTools)
+        XCTAssertTrue(store.save(resolved))
+        XCTAssertEqual(store.queries[0].nextRun, current.nextRun)
+    }
+
+    func testOpenOneTimeDraftStaysFinishedUntilUserExplicitlyReenablesIt() async {
+        let query = makeQuery(frequency: .once)
+        var draft = ScheduledQueryDraft(query: query)
+        let store = makeStore(execute: { _ in .completed })
+        store.save(query)
+        _ = await store.runDueQueries()
+        let current = store.queries[0]
+        XCTAssertFalse(draft.resolvingChanges(from: current).isEnabled)
+        draft.setEnabled(true)
+        let next = Date(timeIntervalSinceNow: 3600)
+        draft.setNextRun(next)
+        let resolved = draft.resolvingChanges(from: current)
+        XCTAssertTrue(resolved.isEnabled)
+        XCTAssertEqual(resolved.nextRun, next)
+        XCTAssertEqual(resolved.lastResult, .completed)
+    }
+
+    func testOpenDraftPreservesExplicitTimingPauseAndOtherEdits() {
+        let query = makeQuery()
+        var draft = ScheduledQueryDraft(query: query)
+        let editedDate = Date(timeIntervalSinceNow: 7200)
+        draft.setNextRun(editedDate)
+        draft.setEnabled(false)
+        draft.query.frequency = .weekly
+        draft.query.includeNewTools = true
+        var current = query
+        current.beginAttempt(at: .now)
+        current.lastResult = .completedWithErrors
+        let resolved = draft.resolvingChanges(from: current)
+        XCTAssertEqual(resolved.nextRun, editedDate)
+        XCTAssertFalse(resolved.isEnabled)
+        XCTAssertEqual(resolved.frequency, .weekly)
+        XCTAssertTrue(resolved.includeNewTools)
+        XCTAssertEqual(resolved.lastAttempt, current.lastAttempt)
+        XCTAssertEqual(resolved.lastResult, .completedWithErrors)
+        XCTAssertEqual(draft.resolvingChanges(from: nil), draft.query)
     }
 
     func testOverdueRemindersAreOptInAndUseTheirOwnDelayAndPreference() async throws {
@@ -515,6 +690,7 @@ private final class ScheduledTestSection: HostSectionModel {
     var shouldFail = false
     var queryError: Error?
     var delay = false
+    @MainActor var beforeResult: (() async -> Void)?
 
     init(tool: HostTool) {
         let service: Service = tool.serviceID.map {
@@ -527,6 +703,7 @@ private final class ScheduledTestSection: HostSectionModel {
 
     @MainActor override func query(url _: URL? = nil) async throws -> Data {
         calls += 1
+        await beforeResult?()
         if delay { try await Task.sleep(for: .seconds(30)) }
         if shouldFail { throw URLError(.notConnectedToInternet) }
         if let queryError { throw queryError }

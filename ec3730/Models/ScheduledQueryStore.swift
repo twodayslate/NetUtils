@@ -18,6 +18,7 @@ final class ScheduledQueryStore {
     private let notify: @MainActor (ScheduledQuery) async -> Void
     private let scheduleBackground: @MainActor ([ScheduledQuery]) -> Void
     private let updateReminders: @MainActor ([ScheduledQuery]) -> Task<Void, Never>?
+    private let beginForegroundExecution: @MainActor (@escaping @MainActor () -> Void) -> (@MainActor () -> Void)?
     private var reminderUpdate: Task<Void, Never>?
     private var worker: Task<Bool, Never>?
     private var wakeTimer: Timer?
@@ -27,12 +28,14 @@ final class ScheduledQueryStore {
          execute: @escaping @MainActor (ScheduledQuery) async -> ScheduledQuery.RunResult = { await ScheduledQueryRunner.run($0) },
          notify: @escaping @MainActor (ScheduledQuery) async -> Void = { await ScheduledQueryNotifications.shared.sendResult(for: $0) },
          scheduleBackground: @escaping @MainActor ([ScheduledQuery]) -> Void = { LocalQueryScheduler.submit($0) },
-         updateReminders: @escaping @MainActor ([ScheduledQuery]) -> Task<Void, Never>? = { ScheduledQueryNotifications.shared.updateReminders(for: $0) }) {
+         updateReminders: @escaping @MainActor ([ScheduledQuery]) -> Task<Void, Never>? = { ScheduledQueryNotifications.shared.updateReminders(for: $0) },
+         beginForegroundExecution: @escaping @MainActor (@escaping @MainActor () -> Void) -> (@MainActor () -> Void)? = LocalQueryScheduler.beginForegroundExecution) {
         self.storageURL = storageURL
         self.execute = execute
         self.notify = notify
         self.scheduleBackground = scheduleBackground
         self.updateReminders = updateReminders
+        self.beginForegroundExecution = beginForegroundExecution
         do {
             queries = try JSONDecoder().decode([ScheduledQuery].self, from: Data(contentsOf: storageURL))
         } catch CocoaError.fileReadNoSuchFile {
@@ -65,16 +68,26 @@ final class ScheduledQueryStore {
 
     func setActive(_ active: Bool) {
         isActive = active
-        if !active { worker?.cancel() }
         reschedule()
-        if active { Task { await runDueQueries() } }
+        if active {
+            Task {
+                guard isActive else { return }
+                _ = await runDueQueries()
+            }
+        }
     }
 
     func runDueQueries(now: Date = .now) async -> Bool {
         guard !Task.isCancelled else { return false }
         if let worker { return await worker.value }
-        let task = Task { await processDueQueries(now: now) }
+        let startedInForeground = isActive
+        let task = Task { await processDueQueries(now: now, startedInForeground: startedInForeground) }
         worker = task
+        let needsAllowance = startedInForeground && queries.contains { $0.isEnabled && $0.nextRun <= now }
+        let finishExecution = needsAllowance ? beginForegroundExecution { task.cancel() } : nil
+        defer { finishExecution?() }
+        // Do not consume an occurrence if iOS cannot protect its foreground work.
+        if needsAllowance, finishExecution == nil { task.cancel() }
         let success = await task.value
         worker = nil
         reschedule()
@@ -84,7 +97,7 @@ final class ScheduledQueryStore {
 
     func cancelCurrentRun() { worker?.cancel() }
 
-    private func processDueQueries(now: Date) async -> Bool {
+    private func processDueQueries(now: Date, startedInForeground: Bool) async -> Bool {
         let dueIDs = queries.filter { $0.isEnabled && $0.nextRun <= now }.sorted { $0.nextRun < $1.nextRun }.map(\.id)
         var success = true
         for identifier in dueIDs {
@@ -112,6 +125,8 @@ final class ScheduledQueryStore {
             guard persist(completed) else { return false }
             if !Task.isCancelled, result.didRun || result.needsCredits { await notify(queries[current]) }
             if result == .failed || result == .interrupted { success = false }
+            // Finish the started query, then leave the rest for a background processing task.
+            if startedInForeground, !isActive { break }
         }
         return success && !Task.isCancelled
     }
@@ -142,7 +157,10 @@ final class ScheduledQueryStore {
         wakeTimer = nil
         guard isActive, let next = queries.filter(\.isEnabled).map(\.nextRun).min() else { return }
         let timer = Timer(timeInterval: max(storageUnavailable ? 60 : 1, next.timeIntervalSinceNow), repeats: false) { [weak self] _ in
-            Task { @MainActor in await self?.runDueQueries() }
+            Task { @MainActor in
+                guard let self, self.isActive else { return }
+                _ = await self.runDueQueries()
+            }
         }
         wakeTimer = timer
         RunLoop.main.add(timer, forMode: .common)

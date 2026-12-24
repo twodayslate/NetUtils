@@ -101,3 +101,32 @@ struct ScheduledQuery: Codable, Equatable, Identifiable {
         }
     }
 }
+
+/// Merge runtime changes into an open editor without losing explicit user edits.
+struct ScheduledQueryDraft {
+    var query: ScheduledQuery
+    private var editedNextRun = false
+    private var editedEnabled = false
+
+    init(query: ScheduledQuery) { self.query = query }
+
+    mutating func setNextRun(_ date: Date) {
+        query.nextRun = date
+        editedNextRun = true
+    }
+
+    mutating func setEnabled(_ enabled: Bool) {
+        query.isEnabled = enabled
+        editedEnabled = true
+    }
+
+    func resolvingChanges(from current: ScheduledQuery?) -> ScheduledQuery {
+        guard let current, current.id == query.id else { return query }
+        var resolved = query
+        if !editedNextRun { resolved.nextRun = current.nextRun }
+        if !editedEnabled { resolved.isEnabled = current.isEnabled }
+        resolved.lastAttempt = current.lastAttempt
+        resolved.lastResult = current.lastResult
+        return resolved
+    }
+}

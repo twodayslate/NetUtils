@@ -15,6 +15,8 @@ New paid tools can increase the cost, and every run checks the current estimate.
 Open History on Host and choose Schedules in the navigation title control to
 change timing, pause, resume, or delete a schedule. Tap a schedule to edit it, or use Edit or swipe to
 delete. Settings → Host → Scheduled Queries also opens this tab. Saved query
+timing and run status stay current if a query runs while its editor is open;
+explicit timing and enable/disable edits are preserved. Saved query
 settings can be inspected. To change the captured query settings, create a new
 schedule from the desired Host configuration.
 
@@ -82,6 +84,12 @@ reminders. Opening the app coalesces missed queries into one attempt and queues
 the next future reminder. Reminders already delivered are not reissued for the
 same occurrence. The app prioritizes the earliest reminders within iOS's pending
 notification capacity.
+
+Queries that start while the app is open acquire a finite iOS background execution
+allowance before consuming the occurrence. Leaving the app lets that query finish,
+save history, and notify within the allowance; further due queries wait for a
+background processing opportunity. Expiration still interrupts the attempt. If
+iOS cannot grant an allowance, the occurrence remains due.
 
 `ScheduledQueryTests` covers configuration snapshots, future tool selection,
 local persistence, repeat coalescing, daylight saving transitions, credit gating

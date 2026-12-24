@@ -1,9 +1,16 @@
 import BackgroundTasks
 import Foundation
+import UIKit
 
 @MainActor
 enum LocalQueryScheduler {
     static let identifier = "com.twodayslate.netutils.scheduledQueries"
+
+    static func beginForegroundExecution(onExpiration: @escaping @MainActor () -> Void) -> (@MainActor () -> Void)? {
+        let execution = ForegroundQueryExecution()
+        guard execution.begin(onExpiration: onExpiration) else { return nil }
+        return { execution.finish() }
+    }
 
     static func register() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
@@ -41,6 +48,27 @@ enum LocalQueryScheduler {
         } catch {
             ScheduledQueryStore.shared.backgroundSchedulingUnavailable = true
         }
+    }
+}
+
+@MainActor
+private final class ForegroundQueryExecution {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    func begin(onExpiration: @escaping @MainActor () -> Void) -> Bool {
+        identifier = UIApplication.shared.beginBackgroundTask(withName: "Scheduled Query") { [weak self] in
+            guard let self, self.identifier != .invalid else { return }
+            onExpiration()
+            self.finish()
+        }
+        return identifier != .invalid
+    }
+
+    func finish() {
+        guard identifier != .invalid else { return }
+        let finished = identifier
+        identifier = .invalid
+        UIApplication.shared.endBackgroundTask(finished)
     }
 }
 

@@ -77,14 +77,18 @@ private struct ScheduledQueryRow: View {
 
 struct ScheduledQueryEditorView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var query: ScheduledQuery
+    @State private var draft: ScheduledQueryDraft
     @State private var store = ScheduledQueryStore.shared
     @State private var showStorageError = false
     let isNew: Bool
 
     init(query: ScheduledQuery, isNew: Bool = true) {
-        _query = State(initialValue: query)
+        _draft = State(initialValue: ScheduledQueryDraft(query: query))
         self.isNew = isNew
+    }
+
+    private var query: ScheduledQuery {
+        draft.resolvingChanges(from: store.queries.first { $0.id == draft.query.id })
     }
 
     private var selectedTools: [HostTool] {
@@ -99,11 +103,11 @@ struct ScheduledQueryEditorView: View {
                     .foregroundStyle(.secondary)
             }
             Section {
-                Toggle("Enabled", isOn: $query.isEnabled)
+                Toggle("Enabled", isOn: Binding(get: { query.isEnabled }, set: { draft.setEnabled($0) }))
                     .accessibilityIdentifier("scheduled-query-enabled")
-                DatePicker("Next Run", selection: $query.nextRun, in: Date.now..., displayedComponents: [.date, .hourAndMinute])
+                DatePicker("Next Run", selection: Binding(get: { query.nextRun }, set: { draft.setNextRun($0) }), in: Date.now..., displayedComponents: [.date, .hourAndMinute])
                     .accessibilityIdentifier("scheduled-query-date")
-                Picker("Repeat", selection: $query.frequency) {
+                Picker("Repeat", selection: $draft.query.frequency) {
                     ForEach(ScheduledQuery.Frequency.allCases) { frequency in
                         Text(frequency.title).tag(frequency)
                     }
@@ -115,7 +119,7 @@ struct ScheduledQueryEditorView: View {
                 LocalSchedulingExplanation()
             }
             Section {
-                Toggle("Automatically Add New Tools", isOn: $query.includeNewTools)
+                Toggle("Automatically Add New Tools", isOn: $draft.query.includeNewTools)
                     .accessibilityIdentifier("scheduled-query-new-tools")
             } footer: {
                 Text("Includes tools released after this schedule was created, using their built-in settings. New paid tools may increase the credit cost. Existing tool selections and options stay saved even if your defaults change.")
@@ -155,11 +159,6 @@ struct ScheduledQueryEditorView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
-                    // Preserve a run that finished while this editor was open.
-                    if let current = store.queries.first(where: { $0.id == query.id }) {
-                        query.lastAttempt = current.lastAttempt
-                        query.lastResult = current.lastResult
-                    }
                     if store.save(query) { dismiss() } else { showStorageError = true }
                 }
                 .disabled(selectedTools.isEmpty || (query.isEnabled && query.nextRun <= .now) || store.runningID == query.id)
