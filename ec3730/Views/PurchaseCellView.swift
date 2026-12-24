@@ -27,7 +27,7 @@ struct PurchaseCellView: View {
                 Text("Available balance: \(max(0, balance).formatted()) credits")
                     .font(.subheadline)
             } else {
-                Text("Sign in to iCloud and connect to the internet to buy and use credits.")
+                Text(model.creditError ?? model.wallet.message ?? CreditError.unavailable.localizedDescription)
                     .font(.footnote)
             }
             if let pack, let product = model.products[pack.id] {

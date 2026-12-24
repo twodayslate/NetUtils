@@ -217,7 +217,7 @@ final class StoreKitModel: ObservableObject {
         do {
             _ = try await reconcile(transaction)
         } catch {
-            creditError = error.localizedDescription
+            creditError = CreditError.message(for: error)
         }
         await refreshEntitlements()
     }
@@ -285,7 +285,9 @@ final class StoreKitModel: ObservableObject {
         }
 
         await wallet.refresh()
-        creditError = nil
+        // A wallet failure also matters when StoreKit returns no transactions.
+        // Restore must not report success (or no purchases) while storage failed.
+        creditError = wallet.message
         for await result in Transaction.all {
             guard case let .verified(transaction) = result,
                   PurchaseGroup.allProductIDs.contains(transaction.productID) else { continue }
@@ -301,7 +303,7 @@ final class StoreKitModel: ObservableObject {
             do {
                 guard try await reconcile(transaction) else { continue }
             } catch {
-                creditError = error.localizedDescription
+                creditError = CreditError.message(for: error)
             }
             if CreditCatalog.subscription(for: transaction.productID)?.schedule == .annual,
                let end = transaction.expirationDate, end > Date(), transaction.revocationDate == nil, !transaction.isUpgraded {

@@ -1,3 +1,4 @@
+import CloudKit
 import StoreKit
 import StoreKitTest
 import XCTest
@@ -25,6 +26,62 @@ final class StoreKitCreditRegressionTests: XCTestCase {
     private func makeStore() -> StoreKitModel {
         StoreKitModel(wallet: CreditWallet(storage: MemoryCreditLedgerStorage()),
                       defaults: UserDefaults(suiteName: UUID().uuidString)!)
+    }
+
+    @MainActor
+    func testWebRiskUnlockSurvivesCloudKitFailureAndConvertsOnceAfterRecovery() async throws {
+        let id = CKRecord.ID(recordName: "wallet")
+        let failure = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [id: CKError(.invalidArguments)]])
+        let storage = UnavailableCreditStorage(error: failure)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let store = StoreKitModel(wallet: CreditWallet(storage: storage), defaults: defaults)
+        let previous = StoreKitModel.shared
+        StoreKitModel.shared = store
+        defer { StoreKitModel.shared = previous }
+        _ = try await session.buyProduct(identifier: "googlewebrisk.onetime")
+
+        do {
+            try await store.restore()
+            XCTFail("Restore must report the storage failure while retaining the verified unlock")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, CreditError.message(for: failure))
+        }
+        XCTAssertEqual(store.creditError, CreditError.message(for: failure))
+        XCTAssertEqual(store.wallet.message, store.creditError)
+        XCTAssertNil(store.creditBalance)
+        XCTAssertTrue(store.owns(.webRisk))
+        XCTAssertTrue(store.hasLegacyAccessAwaitingConversion(.webRisk))
+        XCTAssertTrue(GoogleWebRiskSectionModel().canQuery)
+        XCTAssertEqual(GoogleWebRiskSectionModel().creditCost, 0)
+        XCTAssertTrue(store.convertedLegacyProducts.isEmpty)
+
+        await storage.setAvailable()
+        for _ in 0 ..< 2 {
+            try await store.restore()
+            XCTAssertEqual(store.creditBalance, 10000)
+            XCTAssertNil(store.creditError)
+            XCTAssertEqual(store.convertedLegacyProducts, ["googlewebrisk.onetime"])
+            XCTAssertFalse(store.hasLegacyAccessAwaitingConversion(.webRisk))
+        }
+        let relaunched = StoreKitModel(wallet: CreditWallet(storage: storage), defaults: defaults)
+        try await relaunched.restore()
+        XCTAssertEqual(relaunched.creditBalance, 10000)
+    }
+
+    @MainActor
+    func testRestoreReportsWalletFailureEvenWithoutStoreKitHistory() async throws {
+        let failure = CKError(.networkFailure)
+        let store = try StoreKitModel(wallet: CreditWallet(storage: UnavailableCreditStorage(error: failure)),
+                                      defaults: XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+        do {
+            try await store.restore()
+            XCTFail("An unavailable wallet must not be reported as a successful empty restore")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, CreditError.message(for: failure))
+        }
+        XCTAssertFalse(store.hasPurchaseHistory)
+        XCTAssertEqual(store.creditError, store.wallet.message)
+        XCTAssertNil(store.creditBalance)
     }
 
     @MainActor

@@ -1,0 +1,56 @@
+{
+  "models": {
+    "DataModel": [
+      "HostDataEntity",
+      "HostDataGroup",
+      "PingItem",
+      "PingSet"
+    ],
+    "NetUtilsCoreData": [
+      "ServiceUsage"
+    ]
+  },
+  "recordTypes": {
+    "CD_HostDataEntity": {
+      "CD_data": "BYTES",
+      "CD_data_ckAsset": "ASSET",
+      "CD_date": "TIMESTAMP",
+      "CD_entityName": "STRING",
+      "CD_relationship": "STRING",
+      "CD_service": "STRING",
+      "CD_service_ckAsset": "ASSET"
+    },
+    "CD_HostDataGroup": {
+      "CD_date": "TIMESTAMP",
+      "CD_entityName": "STRING",
+      "CD_url": "STRING"
+    },
+    "CD_PingItem": {
+      "CD_byteCount": "INT64",
+      "CD_duration": "DOUBLE",
+      "CD_entityName": "STRING",
+      "CD_error": "STRING",
+      "CD_error_ckAsset": "ASSET",
+      "CD_identifier": "INT64",
+      "CD_ipAddress": "STRING",
+      "CD_ipAddress_ckAsset": "ASSET",
+      "CD_relationship": "STRING",
+      "CD_sequenceNumber": "INT64",
+      "CD_timestamp": "TIMESTAMP"
+    },
+    "CD_PingSet": {
+      "CD_entityName": "STRING",
+      "CD_host": "STRING",
+      "CD_host_ckAsset": "ASSET",
+      "CD_payloadSize": "INT64",
+      "CD_timestamp": "TIMESTAMP",
+      "CD_ttl": "INT64"
+    },
+    "CD_ServiceUsage": {
+      "CD_date": "TIMESTAMP",
+      "CD_entityName": "STRING",
+      "CD_serviceName": "STRING",
+      "CD_serviceName_ckAsset": "ASSET"
+    }
+  }
+}

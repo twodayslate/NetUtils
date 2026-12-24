@@ -57,6 +57,31 @@ Use the existing container `iCloud.com.twodayslate.netutils`, private custom zon
 
 Deploy these record types and fields from CloudKit development to production before shipping. All access uses deterministic record IDs; no query indexes are needed. Never delete a deployed ledger zone as a migration step.
 
+Production deployment completed on December 24, 2026 (UTC) for team `C6L3992RFB`. Both credit record types and all five field names/types above were verified in Production after CloudKit Console reported success. The deployment also included the previously pending optional `CD_PingItem.CD_error` String field and its three indexes, matching the existing Core Data model. No records or balances were edited. TestFlight restore and physical-device validation remain to be completed.
+
+`Configuration/CloudKitCredits.json` is the required credit schema contract, and `Configuration/CloudKitProduction.ckdb` is the full reference export from this deployment. A storage test compares the app's actual saved record types, keys, and value types with the contract. When adding credit fields, update the contract together with the code that writes those fields. The TestFlight workflow generates a complete schema covering credits and every current Core Data model, validates and deploys safe additions, and verifies Production before publishing. See [CloudKit automation](CloudKit.md) for the generator, deployment safeguards, and required credentials. A checked-in export alone cannot validate the live server.
+
+CloudKit credit failures log the operation and all nested numeric CloudKit error codes under subsystem `com.twodayslate.ec3730`, category `CreditCloudKit`. Logs omit error descriptions, record IDs, account tokens, and payloads. Expected missing records do not produce failure logs. Customer-facing errors distinguish authentication, connection, and temporary account failures while keeping raw CloudKit details out of the purchase screen.
+
+### Credit balance unavailable in TestFlight
+
+`CKErrorDomain` code 2 is `partialFailure`: inspect `CKPartialErrorsByItemIDKey` for the underlying record errors. It does **not** establish that the customer is signed out of iCloud. In particular, missing production record types or fields can reject wallet creation even with an available iCloud account. The app now distinguishes nested authentication and network failures from other storage failures rather than showing the raw batch error.
+
+TestFlight uses the **production CloudKit schema**, even though its StoreKit purchases use **Sandbox**. The `NetUtilsCredits-Sandbox` zone name separates test purchases from production purchases; it does not select CloudKit's development environment. Successful local tests with an injected ledger or a development-signed build do not validate this deployment.
+
+To check and repair the release configuration:
+
+1. Sign in to [CloudKit Console](https://icloud.developer.apple.com/) with the app's Apple Developer team and open CloudKit Database for `iCloud.com.twodayslate.netutils`.
+2. Inspect **Production → Record Types** for both types and every field listed above. Check their field types, including `revision` and `accountToken`, which can be easy to miss when only exercising initial grants.
+3. If anything is missing, create the missing types/fields in **Development**, or exercise a development build that creates the wallet, grants credits, and reserves a lookup. Saving only a new wallet does not initialize the entry type or every wallet field.
+4. Choose **Deploy Schema Changes** and review the additive changes before deploying. Preserve existing types, fields, permissions, and ledger records. Deployment copies schema, not balances or purchase data.
+5. Reopen the TestFlight build and tap **Restore** using the same test purchase account and iCloud account. Verify that `googlewebrisk.onetime` receives its one-time 10,000-credit grant, then repeat Restore and verify the balance is unchanged.
+6. If it still fails, inspect the nested CloudKit errors in device logs for permissions, container association, or another service failure. Confirm the distributed app's iCloud container entitlement before changing account settings.
+
+The app retains verified legacy access until its conversion grant is saved. It leaves transactions unfinished after a failed grant so reconciliation can retry. A CloudKit error is not a reason to repurchase an existing unlock. An expired TestFlight subscription is different from a non-consumable Web Risk unlock; its sandbox paid period may already have ended.
+
+See Apple's [partial-failure documentation](https://developer.apple.com/documentation/cloudkit/ckerror/code/partialfailure), [production-schema troubleshooting](https://developer.apple.com/documentation/technotes/tn3164-debugging-the-synchronization-of-nspersistentcloudkitcontainer), and [schema deployment instructions](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema).
+
 Validate on two physical devices using the same iCloud account, then sign out and change accounts. Check simultaneous reservations, relaunch with an unfinished purchase, annual anniversary catch-up, refund delivery, and reinstall/restore. Unit tests inject memory storage and mocked gateway transport; they do not prove live CloudKit configuration or production StoreKit availability. Test and production transactions remain isolated.
 
 The shared subscription drafts are configured in App Store Connect under [NetUtils Credits](https://appstoreconnect.apple.com/apps/1434360325/distribution/subscription-groups/22747168), group ID `22747168`. English (U.S.) allowance descriptions, all 175 storefronts plus future storefronts, individual App Store purchases, and USD prices are saved. Family Sharing and multiseat purchases are off. The annual product uses upfront billing; monthly billing with a 12-month commitment is not enabled.
@@ -71,7 +96,7 @@ The annual plan grants 12,000 credits each month at $99.99/year (144,000 credits
 
 **Release blocker: assign all three shared subscriptions to level 1 in App Store Connect.** The local StoreKit catalog uses this grouping. The App Store Connect level editor rejected automated drag and keyboard interactions, so its saved draft levels remain weekly 1, monthly 2, annual 3. Equal levels with different durations make changes effective at the next renewal, preventing immediate upgrades and prorated refunds from overlapping full credit grants. See [Apple's plan-change timing](https://developer.apple.com/app-store/subscriptions/). Verify this timing in sandbox before release.
 
-The largest consumable grants 130,000 credits for $99.99. Its App Store Connect English display name and description are saved as `130,000 NetUtils Credits` and `130,000 shared credits for paid NetUtils lookups.` The unchanged $99.99 USD pack price is verified. The same-priced annual plan grants 10.77% more credits over the paid year. Review screenshots, the CloudKit production schema deployment, physical-device account/concurrency checks, and a new app version are still required. Coordinate removal of legacy products from new sale with the credit release while preserving existing subscription renewals. No app release or review submission was performed.
+The largest consumable grants 130,000 credits for $99.99. Its App Store Connect English display name and description are saved as `130,000 NetUtils Credits` and `130,000 shared credits for paid NetUtils lookups.` The unchanged $99.99 USD pack price is verified. The same-priced annual plan grants 10.77% more credits over the paid year. Review screenshots, physical-device account/concurrency checks, and a new app version are still required. Coordinate removal of legacy products from new sale with the credit release while preserving existing subscription renewals. No app release or review submission was performed.
 
 ## Automated validation
 

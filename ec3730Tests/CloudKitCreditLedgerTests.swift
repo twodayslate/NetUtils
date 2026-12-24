@@ -3,6 +3,77 @@ import XCTest
 @testable import ec3730
 
 final class CloudKitCreditLedgerTests: XCTestCase {
+    func testReleaseSchemaContractCoversRecordsWrittenByTheApp() async throws {
+        struct Contract: Decodable {
+            let containerID: String
+            let recordTypes: [String: [String: String]]
+        }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "CloudKitCredits", withExtension: "json"))
+        let contract = try JSONDecoder().decode(Contract.self, from: Data(contentsOf: url))
+        XCTAssertEqual(CloudKitCreditDatabase().container.containerIdentifier, contract.containerID)
+
+        let database = FakeCreditRecordDatabase()
+        let storage = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        _ = try await storage.accountToken()
+        _ = try await storage.apply(.grant(id: "purchase:contract-test", amount: 100, revoked: false, date: .now))
+        _ = try await storage.apply(.reserve(id: "lookup:contract-test", amount: 1, date: .now))
+        let writtenSchema = try await database.storedSchema()
+        XCTAssertEqual(writtenSchema, contract.recordTypes, "Update the release contract and deploy new fields before publishing")
+    }
+
+    func testCloudKitDiagnosticsIncludeNestedCodesWithoutPrivateErrorDetails() {
+        let error = CKError(.partialFailure, userInfo: [
+            NSLocalizedDescriptionKey: "private account and purchase data",
+            CKPartialErrorsByItemIDKey: [
+                CKRecord.ID(recordName: "private-purchase-id"): CKError(.invalidArguments),
+                CKRecord.ID(recordName: "private-wallet-id"): CKError(.batchRequestFailed),
+            ],
+        ])
+        XCTAssertEqual(CreditError.diagnosticCodeSummary(for: error), "CKError codes: 2, 12, 22")
+        XCTAssertEqual(CreditError.diagnosticCodeSummary(for: URLError(.networkConnectionLost)), "URLError code: -1005")
+        XCTAssertEqual(CreditError.diagnosticCodeSummary(for: NSError(domain: "private-domain", code: 1)), "Unclassified error")
+    }
+
+    func testMissingRecordCanBeWrappedInPartialFailure() {
+        let id = CKRecord.ID(recordName: "wallet")
+        let missing = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [id: CKError(.unknownItem)]])
+        XCTAssertTrue(CloudKitCreditDatabase.isMissingRecord(missing, id: id))
+        XCTAssertTrue(CloudKitCreditDatabase.isMissingRecord(CKError(.unknownItem), id: id))
+
+        let other = CKRecord.ID(recordName: "another-wallet")
+        XCTAssertFalse(CloudKitCreditDatabase.isMissingRecord(missing, id: other))
+        for code in [CKError.Code.invalidArguments, .permissionFailure, .zoneNotFound, .networkFailure] {
+            let failure = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [id: CKError(code)]])
+            XCTAssertFalse(CloudKitCreditDatabase.isMissingRecord(failure, id: id))
+        }
+        let mixed = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [
+            id: CKError(.unknownItem), other: CKError(.permissionFailure),
+        ]])
+        XCTAssertFalse(CloudKitCreditDatabase.isMissingRecord(mixed, id: id))
+    }
+
+    func testPartialFailuresDescribeUnderlyingCauseWithoutBlamingICloudSignIn() {
+        let wallet = CKRecord.ID(recordName: "wallet")
+        let entry = CKRecord.ID(recordName: "purchase:1")
+        let schemaFailure = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [
+            wallet: CKError(.invalidArguments), entry: CKError(.batchRequestFailed),
+        ]])
+        let message = CreditError.message(for: schemaFailure)
+        XCTAssertEqual(message, CreditError.message(for: CKError(.invalidArguments)))
+        XCTAssertFalse(message.contains("CKErrorDomain"))
+        XCTAssertFalse(message.contains("Sign in"))
+        XCTAssertTrue(message.contains("don’t need to buy"))
+
+        for code in [CKError.Code.notAuthenticated, .networkFailure, .accountTemporarilyUnavailable] {
+            let nested = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [
+                wallet: CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [wallet: CKError(code)]]),
+                entry: CKError(.batchRequestFailed),
+            ]])
+            XCTAssertEqual(CreditError.message(for: nested), CreditError.message(for: CKError(code)))
+            XCTAssertNotEqual(CreditError.message(for: nested), message)
+        }
+    }
+
     func testFullLookupCanReserveAllParallelToolsWithoutLocalContentionFailures() async throws {
         let storage = CloudKitCreditLedgerStorage(environment: "Sandbox", database: FakeCreditRecordDatabase())
         _ = try await storage.apply(.grant(id: "purchase:1", amount: 10000, revoked: false, date: .now))
@@ -271,6 +342,24 @@ private actor FakeCreditRecordDatabase: CreditRecordDatabase {
     func dropNextResponse() { shouldDropResponse = true }
     func failNextSave() { shouldFailSave = true }
     func conflictNextSave() { shouldConflict = true }
+
+    func storedSchema() throws -> [String: [String: String]] {
+        var schema = [String: [String: String]]()
+        for record in records.values {
+            for key in record.allKeys() {
+                let type: String
+                switch record[key] {
+                case is String: type = "STRING"
+                case is Data: type = "BYTES"
+                case let number as NSNumber:
+                    type = ["d", "f"].contains(String(cString: number.objCType)) ? "DOUBLE" : "INT64"
+                default: throw CreditError.invalidOperation
+                }
+                schema[record.recordType, default: [:]][key] = type
+            }
+        }
+        return schema
+    }
 
     func record(_ id: CKRecord.ID) async throws -> CKRecord? {
         guard let saved = records[id] else { return nil }

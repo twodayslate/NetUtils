@@ -13,6 +13,14 @@ Preparation builds the Mac formatter and downloads SwiftLint before archiving,
 so the project's build phases find their tools without inheriting the iOS SDK
 when compiling a host tool.
 
+Before signing or uploading, publishing generates the complete CloudKit schema
+from **both Core Data models and the credit contract**, runs the compiled-model
+and credit migration tests, validates the schema with Apple, imports safe
+additions into Development, and deploys them to Production with `asc` 7.22.0.
+A fresh Production export must match the generated plan before the build proceeds.
+No simulator iCloud login is required. See [CloudKit automation](CloudKit.md) for
+generation, safeguards, supported model constructs, and session renewal.
+
 ## Signing configuration
 
 The GitHub environment `testflight` must allow deployments only from `master`.
@@ -27,6 +35,18 @@ It contains these secrets:
 - `APPSTORE_CERTIFICATES_FILE_BASE64`: The Apple Distribution certificate and
   private key exported as a password-protected `.p12`, encoded as base64.
 - `APPSTORE_CERTIFICATES_PASSWORD`: The `.p12` password.
+- `CLOUDKIT_MANAGEMENT_TOKEN`: A CloudKit management token for team `C6L3992RFB`.
+  Used to export, validate, and import the complete Development schema. This is
+  separate from the App Store Connect API key and has management privileges.
+- `ASC_WEB_SESSION`: An exported `asc web auth` session for `zac@gorak.us` with
+  CloudKit Console access to team `C6L3992RFB`. Required when Production needs
+  additions. This is an Apple Account session, not an App Store Connect API key;
+  renew it when Apple expires or revokes it. Cookies stay in an ephemeral
+  directory outside build artifacts and are removed when the script exits.
+
+Missing/expired credentials stop publishing before signing or uploading. The
+management token is already configured; the Apple Account session must also be
+configured before merging this deployment workflow.
 
 The Apple Developer portal must have an active **NetUtils App Store** profile
 for `com.twodayslate.ec3730`, team `C6L3992RFB`, containing that distribution
@@ -68,6 +88,9 @@ artifact; artifact storage limits do not prevent an upload.
 actionlint -ignore '^unexpected key "queue" for "concurrency" section\.'
 shellcheck Scripts/CI/prepare-xcode.sh
 bash -n Scripts/CI/prepare-xcode.sh
+python3 -B -m unittest discover -s Scripts/CI -p 'test_*.py'
+python3 Scripts/CI/generate-cloudkit-schema.py --check --out /tmp/NetUtils.ckdb
+python3 Scripts/CI/check-cloudkit-schema.py --schema /tmp/NetUtils.ckdb
 plutil -lint Configuration/TestFlightExportOptions.plist
 xcodebuild -showBuildSettings -workspace ec3730.xcworkspace -scheme ec3730 \
   -configuration Release -sdk iphoneos \
@@ -76,3 +99,12 @@ xcodebuild -showBuildSettings -workspace ec3730.xcworkspace -scheme ec3730 \
 
 The narrow actionlint exception is required because 1.7.12 does not recognize
 GitHub's `concurrency.queue` setting (rhysd/actionlint#657).
+
+The checked-in `.ckdb` is a compatibility baseline exported on December 24, 2026
+(UTC). Generation preserves its fields, indexes, and permissions for older app
+versions. It is not proof of the server's current state. With credentials supplied
+securely in the environment, `python3 Scripts/CI/deploy-cloudkit-schema.py`
+validates a live plan without changing either environment; adding `--apply`
+imports and deploys safe additions. `python3 Scripts/CI/check-cloudkit-schema.py
+--live` independently checks every required model and credit field in Production.
+Never put credentials in shell history or commit them.

@@ -29,6 +29,11 @@ jobs:
           docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color \
             -ignore '^unexpected key "queue" for "concurrency" section\.'
           bash -n Scripts/CI/prepare-xcode.sh
+      - name: Test CloudKit schema generation and deployment guards
+        run: |
+          python3 -B -m unittest discover -s Scripts/CI -p 'test_*.py'
+          python3 Scripts/CI/generate-cloudkit-schema.py --check --out "$RUNNER_TEMP/NetUtils.ckdb"
+          python3 Scripts/CI/check-cloudkit-schema.py --schema "$RUNNER_TEMP/NetUtils.ckdb"
       - name: Validate export options
         run: python3 -c 'import plistlib; plistlib.load(open("Configuration/TestFlightExportOptions.plist", "rb"))'
 
@@ -75,6 +80,38 @@ jobs:
           XCODE_APP_PATH: ${{ steps.xcode.outputs.path }}
         run: bash Scripts/CI/prepare-xcode.sh
 
+      - name: Generate complete CloudKit schema
+        run: python3 Scripts/CI/generate-cloudkit-schema.py --check --out .build/CloudKit/NetUtils.ckdb
+
+      - name: Test all Core Data models and credit migrations
+        run: |
+          device_id="$(xcrun simctl list devices available --json | python3 -c 'import json, re, sys; devices = json.load(sys.stdin)["devices"]; runtimes = sorted((r for r in devices if ".iOS-" in r), key=lambda r: tuple(map(int, re.search(r"\.iOS-(\d+(?:-\d+)*)", r)[1].split("-"))), reverse=True); print(next(d["udid"] for r in runtimes for d in devices[r] if d["name"].startswith("iPhone")))')"
+          mkdir -p .build
+          xcodebuild test -workspace ec3730.xcworkspace -scheme ec3730 \
+            -destination "platform=iOS Simulator,id=$device_id" \
+            -derivedDataPath .build/CreditTests -resultBundlePath .build/CreditTests.xcresult \
+            -only-testing:ec3730Tests/CoreDataCloudKitSchemaTests \
+            -only-testing:ec3730Tests/CloudKitCreditLedgerTests \
+            -only-testing:ec3730Tests/CreditLedgerTests \
+            -only-testing:ec3730Tests/StoreKitCreditRegressionTests \
+            -parallel-testing-enabled NO -skipMacroValidation CODE_SIGN_IDENTITY=- \
+            | tee .build/credit-tests.log
+
+      - name: Install App Store Connect CLI
+        uses: rudrankriyam/setup-asc@5358c70a27a3f0d1517604b0f1fdc43e70c1cc4d # v1
+        with:
+          version: 7.22.0
+
+      - name: Deploy and verify all CloudKit schema additions
+        timeout-minutes: 12
+        env:
+          CLOUDKIT_MANAGEMENT_TOKEN: ${{ secrets.CLOUDKIT_MANAGEMENT_TOKEN }}
+          ASC_WEB_SESSION: ${{ secrets.ASC_WEB_SESSION }}
+          ASC_WEB_APPLE_ID: zac@gorak.us
+        run: |
+          python3 Scripts/CI/deploy-cloudkit-schema.py --apply
+          python3 Scripts/CI/check-cloudkit-schema.py --live
+
       - name: Import distribution certificate
         uses: Apple-Actions/import-codesign-certs@288b8ec97b82c66b6f2a6baaf7acc8dfbcbe331c # v7
         with:
@@ -89,11 +126,6 @@ jobs:
           issuer-id: ${{ env.APPSTORE_ISSUER_ID }}
           api-key-id: ${{ env.APPSTORE_API_KEY_ID }}
           api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
-
-      - name: Install App Store Connect CLI
-        uses: rudrankriyam/setup-asc@5358c70a27a3f0d1517604b0f1fdc43e70c1cc4d # v1
-        with:
-          version: 7.17.0
 
       - name: Set TestFlight build number and release notes
         id: release
@@ -160,5 +192,8 @@ jobs:
         with:
           name: testflight-build-logs
           include-hidden-files: true
-          path: .build/*.log
+          path: |
+            .build/*.log
+            .build/CreditTests.xcresult
+            .build/CloudKit/*.ckdb
           if-no-files-found: ignore

@@ -469,6 +469,8 @@
       "kind": "group",
       "path": "ec3730Tests",
       "children": [
+        { "path": "<PROJECT>/Configuration/CloudKitCredits.json", "target-membership": [ "ec3730Tests/resources" ] },
+        { "path": "<PROJECT>/Configuration/CloudKitCoreData.json", "target-membership": [ "ec3730Tests/resources" ] },
         { "path": "LANDiscoveryTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "ScannerTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "ec3730Tests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
@@ -476,6 +478,7 @@
         { "path": "CreditLedgerTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CreditUsageTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CloudKitCreditLedgerTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
+        { "path": "CoreDataCloudKitSchemaTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CreditGrantPlannerTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "PaidLookupTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "HostQueryComparisonTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },

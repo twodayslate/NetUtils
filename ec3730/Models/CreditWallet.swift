@@ -62,7 +62,7 @@ final class CreditWallet: ObservableObject {
             guard current == generation else { return }
             balance = nil
             accountToken = nil
-            message = (error as? CreditError ?? .unavailable).localizedDescription
+            message = CreditError.message(for: error)
         }
     }
 
@@ -107,7 +107,7 @@ final class CreditWallet: ObservableObject {
             }
             return result
         } catch {
-            if current == generation { message = (error as? CreditError ?? .unavailable).localizedDescription }
+            if current == generation { message = CreditError.message(for: error) }
             throw error
         }
     }
