@@ -50,14 +50,16 @@ struct HostSectionOrganizerView: View {
     }
 
     private func toolToggle(_ name: String) -> some View {
-        Toggle(isOn: Binding(
+        let sectionModel = HostSectionModel.availableModels().first { $0.service.name == name }
+        return Toggle(isOn: Binding(
             get: { !model.disabledTools.contains(name) },
             set: { isEnabled in
                 withAnimation { model.setToolEnabled(name, isEnabled: isEnabled) }
             }
         )) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(name)
+                HostServiceTitle(serviceName: sectionModel?.title ?? name,
+                                 sourceName: sectionModel?.sourceLabel)
                 if let api = WhoisXMLHostAPI.allCases.first(where: { $0.name == name }) {
                     Text(api.description)
                         .font(.caption)

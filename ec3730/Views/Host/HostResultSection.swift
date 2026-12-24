@@ -37,7 +37,9 @@ struct HostResultSection: View, Equatable, Identifiable, Hashable {
                           },
                           label: {
                               HStack(alignment: .center) {
-                                  Text(sectionModel.service.name).font(.headline).padding()
+                                  HostServiceTitle(serviceName: sectionModel.title,
+                                                   sourceName: sectionModel.sourceLabel)
+                                      .font(.headline).padding()
                                   Spacer()
                               }
                           })
@@ -82,8 +84,15 @@ struct HostResultSection: View, Equatable, Identifiable, Hashable {
                                       ScrollView {
                                           HostViewSectionContent(sectionModel: sectionModel, canQuery: true)
                                       }
-                                      .navigationTitle(sectionModel.service.name)
+                                      .navigationTitle(sectionModel.title)
                                       .navigationBarTitleDisplayMode(.inline)
+                                      .toolbar {
+                                          ToolbarItem(placement: .principal) {
+                                              HostServiceTitle(serviceName: sectionModel.title,
+                                                               sourceName: sectionModel.sourceLabel)
+                                                  .font(.headline)
+                                          }
+                                      }
                                   })
                               }
                           })

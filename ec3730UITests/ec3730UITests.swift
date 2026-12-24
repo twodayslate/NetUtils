@@ -36,6 +36,27 @@ class EC3730UITests: XCTestCase {
         // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
     }
 
+    func testWhoisToolsShowProvidersInHostAndToolSettings() {
+        openVC("Host")
+        XCTAssertTrue(app.buttons["WHOIS"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["WHOIS WhoisXML API"].exists)
+        XCTAssertTrue(app.buttons["Web Risk Google"].exists)
+        XCTAssertTrue(app.buttons["Simple IP Lookup"].exists)
+        XCTAssertTrue(app.buttons["NSFW Check"].exists)
+        XCTAssertFalse(app.buttons["Free WHOIS SwiftWhois"].exists)
+        XCTAssertFalse(app.buttons["NSFW Check Cloudflare"].exists)
+        attachScreenshot("WHOIS tool providers")
+
+        openVC("Settings")
+        app.buttons["host-settings-link"].tap()
+        app.buttons["Tools"].tap()
+        XCTAssertTrue(app.staticTexts["WHOIS"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["WHOIS WhoisXML API"].exists)
+        XCTAssertTrue(app.staticTexts["Web Risk Google"].exists)
+        XCTAssertTrue(app.staticTexts["NSFW Check"].exists)
+        attachScreenshot("WHOIS providers in tool settings")
+    }
+
     func testCreditUsageShowsChartsAndPerToolSpending() {
         app.terminate()
         app.launchArguments += ["CreditUsage-Demo"]
@@ -194,7 +215,7 @@ class EC3730UITests: XCTestCase {
         }
         attachScreenshot("Credit summary from the query indicator")
         app.buttons["Cost by tool"].tap()
-        XCTAssertTrue(app.staticTexts["WHOIS"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["WHOIS WhoisXML API"].waitForExistence(timeout: 5))
         attachScreenshot("Credit summary with tool breakdown")
         app.buttons["close-host-credit-summary"].tap()
         XCTAssertTrue(credits.waitForExistence(timeout: 5))
@@ -209,11 +230,12 @@ class EC3730UITests: XCTestCase {
         if let snapshotArgument = app.launchArguments.firstIndex(of: "-FASTLANE_SNAPSHOT") {
             app.launchArguments[snapshotArgument + 1] = "NO"
         }
+        app.launchArguments += ["-hostviewmodel.hidden", #"("Free WHOIS")"#]
         app.launch()
         openVC("Host")
-        let whois = app.buttons["WHOIS"]
-        let dns = app.buttons["DNS"]
-        let reputation = app.buttons["Reputation"]
+        let whois = app.buttons["WHOIS WhoisXML API"]
+        let dns = app.buttons["DNS WhoisXML API"]
+        let reputation = app.buttons["Reputation WhoisXML API"]
         XCTAssertTrue(whois.waitForExistence(timeout: 5))
         whois.tap()
         dns.tap()
@@ -254,10 +276,11 @@ class EC3730UITests: XCTestCase {
         if let snapshotArgument = app.launchArguments.firstIndex(of: "-FASTLANE_SNAPSHOT") {
             app.launchArguments[snapshotArgument + 1] = "NO"
         }
+        app.launchArguments += ["-hostviewmodel.hidden", #"("Free WHOIS")"#]
         app.launch()
         openVC("Host")
-        let whois = app.buttons["WHOIS"]
-        let dns = app.buttons["DNS"]
+        let whois = app.buttons["WHOIS WhoisXML API"]
+        let dns = app.buttons["DNS WhoisXML API"]
         let ipLookup = app.buttons["Simple IP Lookup"]
         let whoisCard = app.otherElements["host-tool-WHOIS"]
         XCTAssertTrue(whoisCard.waitForExistence(timeout: 5))
@@ -302,7 +325,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(whoisCard.waitForNonExistence(timeout: 5))
         let filter = app.buttons["host-tool-filter"]
         filter.tap()
-        let visibility = app.collectionViews.buttons["WHOIS"]
+        let visibility = app.collectionViews.buttons["WHOIS WhoisXML API"]
         // Hiding keeps the tool enabled and available in the visibility filter.
         XCTAssertTrue(visibility.waitForExistence(timeout: 5))
         visibility.tap()

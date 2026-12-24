@@ -2,7 +2,7 @@ import Foundation
 
 /// The public, keyless DNS-over-HTTPS service used by 1.1.1.1 for Families.
 final class CloudflareFamilyDNS: DataFeedSingleton, DataFeedService {
-    let name = "Cloudflare 1.1.1.1 for Families"
+    let name = "Cloudflare"
     let webpage = URL(string: "https://developers.cloudflare.com/1.1.1.1/setup/")!
     var userKey: String?
 

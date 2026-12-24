@@ -85,7 +85,7 @@ struct HostView: View {
                               creditBalance: store.creditBalance,
                               isServerCached: CachedLookupPolicy.target(for: lookupURL) != nil,
                               creditTools: model.sections.map {
-                                  HostCreditToolCost(name: $0.sectionModel.service.name, credits: $0.sectionModel.creditCost(for: lookupURL))
+                                  HostCreditToolCost(name: $0.sectionModel.title, sourceName: $0.sectionModel.sourceLabel, credits: $0.sectionModel.creditCost(for: lookupURL))
                               }) {
                 Task { await lookup() }
             }
@@ -200,12 +200,15 @@ private struct HostToolFilterMenu: View {
             Section {
                 ForEach(model.sections) { section in
                     let name = section.sectionModel.service.name
-                    Toggle(name, isOn: Binding(
+                    Toggle(isOn: Binding(
                         get: { !model.hiddenTools.contains(name) },
                         set: { isVisible in
                             withAnimation { model.setToolVisibility(name, isVisible: isVisible) }
                         }
-                    ))
+                    )) {
+                        HostServiceTitle(serviceName: section.sectionModel.title,
+                                         sourceName: section.sectionModel.sourceLabel)
+                    }
                     .accessibilityIdentifier("host-tool-visibility-\(name)")
                     .menuActionDismissBehavior(.disabled)
                 }

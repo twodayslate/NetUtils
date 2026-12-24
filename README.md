@@ -8,10 +8,11 @@ NetUtils is a Network Utility application that can do a whole lot, including:
    - WiFi information
    - VPN information
 - Host information
+- Direct WHOIS registration lookups using [SwiftWhois](https://github.com/isaced/SwiftWhois), including the raw response
 - WHOIS information from WhoisXML API
 - DNS information from WhoisXML API
-- Google Web Risk Information
-- Free NSFW host check using Cloudflare 1.1.1.1 for Families (adult content and malware filtering)
+- Web Risk information from Google
+- Free NSFW host check using Cloudflare (adult content and malware filtering)
 - Ping utility
 - TCP/UDP port scanner and Bonjour service discovery ([capabilities](docs/Scanner.md))
 - View page source

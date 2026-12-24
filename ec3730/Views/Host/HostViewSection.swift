@@ -51,7 +51,8 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                           },
                           label: {
                               HStack(alignment: .center) {
-                                  Text(sectionModel.service.name)
+                                  HostServiceTitle(serviceName: sectionModel.title,
+                                                   sourceName: sectionModel.sourceLabel)
                                       .font(.headline)
                                       .foregroundStyle(Color(uiColor: .label))
                                       .padding()
@@ -126,7 +127,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                                   Label("Share", systemImage: "square.and.arrow.up")
                               }).disabled(sectionModel.dataToCopy == nil)
                           })
-                          .confirmationDialog("Disable \(sectionModel.service.name)?", isPresented: $showDisableConfirmation, titleVisibility: .visible) {
+                          .confirmationDialog("Disable \(sectionModel.title)?", isPresented: $showDisableConfirmation, titleVisibility: .visible) {
                               Button("Disable Tool", role: .destructive) {
                                   withAnimation {
                                       model.setToolEnabled(sectionModel.service.name, isEnabled: false)
@@ -147,8 +148,15 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                                       ScrollView {
                                           HostViewSectionContent(sectionModel: sectionModel, canQuery: canQuery)
                                       }
-                                      .navigationTitle(sectionModel.service.name)
+                                      .navigationTitle(sectionModel.title)
                                       .navigationBarTitleDisplayMode(.inline)
+                                      .toolbar {
+                                          ToolbarItem(placement: .principal) {
+                                              HostServiceTitle(serviceName: sectionModel.title,
+                                                               sourceName: sectionModel.sourceLabel)
+                                                  .font(.headline)
+                                          }
+                                      }
                                   })
                               }
                           })

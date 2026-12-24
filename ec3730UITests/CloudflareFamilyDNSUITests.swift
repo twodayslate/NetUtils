@@ -23,8 +23,8 @@ final class CloudflareFamilyDNSUITests: XCTestCase {
 
         XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 10))
         // Keep the free check visible without the subscription previews above it.
-        for title in ["WHOIS", "DNS", "Reputation", "Contacts", "Geolocation", "Website Categorization", "Google Web Risk Lookup API"] {
-            app.buttons[title].tap()
+        for title in ["WHOIS WhoisXML API", "DNS", "Reputation", "Contacts", "Geolocation", "Website Categorization", "Web Risk Google"] {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch.tap()
         }
         let cases = [
             ("redgifs.com", "Blocked (adult content or malware)"),

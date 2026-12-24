@@ -35,6 +35,7 @@ enum UsageMetric: String, CaseIterable, Identifiable {
 extension Service {
     var usageServiceID: String {
         if let id = creditServiceID { return id }
+        if self is FreeWhois.LookupService { return "directWhois" }
         if self is LocalDns.IPLookupService { return "localDNS" }
         if self is URLParsedFeed.URLLookupService { return "urlParse" }
         if self is CloudflareFamilyDNS.LookupService { return "familyDNS" }
@@ -53,7 +54,7 @@ enum ToolUsageStore {
     /// Exact legacy service names retain attribution without changing the store schema.
     private static let serviceIDsByName: [String: String] = {
         let services = WhoisXml.current.services + GoogleWebRisk.current.services
-            + LocalDns.current.services + URLParsedFeed.current.services + CloudflareFamilyDNS.current.services
+            + LocalDns.current.services + URLParsedFeed.current.services + CloudflareFamilyDNS.current.services + FreeWhois.current.services
         return Dictionary(services.map { ($0.name, $0.usageServiceID) }, uniquingKeysWith: { first, _ in first })
     }()
 

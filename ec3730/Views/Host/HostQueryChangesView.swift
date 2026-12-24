@@ -134,6 +134,7 @@ private struct HostServiceChangesSection: View {
     let layout: HostQueryDiffLayout
 
     var body: some View {
+        let sectionModel = HostSectionModel.availableModels().first { $0.service.name == service.service }
         Section {
             switch service.availability {
             case .earlierOnly:
@@ -153,7 +154,8 @@ private struct HostServiceChangesSection: View {
                 HostFieldChangeRow(change: field, layout: layout)
             }
         } header: {
-            Text(service.service)
+            HostServiceTitle(serviceName: sectionModel?.title ?? service.service,
+                             sourceName: sectionModel?.sourceLabel)
                 .textCase(nil)
         }
     }
