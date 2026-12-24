@@ -98,6 +98,8 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
     let serviceId: String
     let token: String?
     let authenticationKey: String
+    /// The app's free URL policy opts normal provider requests into shared caching.
+    var serverCacheTarget: URL?
 
     init(host: String, path: String, queryItems: [URLQueryItem], serviceName: String,
          serviceId: String, token: String?, authenticationKey: String) {
@@ -108,22 +110,56 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
         super.init(host: host, path: path, queryItems: queryItems)
     }
 
-    override var cacheKey: String { super.cacheKey + "|" + (token ?? "") }
+    override var cacheKey: String {
+        if serverCacheTarget != nil { return super.cacheKey + "|server-cache-ttl=\(Int(CachedLookupPolicy.lifetime))" }
+        return super.cacheKey + "|" + (token ?? "")
+    }
 
     override var request: URLRequest? {
         guard let url else { return nil }
-        return URLRequest(gateway: Self.gateway, url: url, serviceName: serviceName,
-                          serviceId: serviceId, token: token, authenticationType: .query,
+        guard var request = URLRequest(gateway: Self.gateway, url: url, serviceName: serviceName,
+                          serviceId: serviceId, token: serverCacheTarget == nil ? token : nil, authenticationType: .query,
                           authenticationKey: authenticationKey, authenticationPrefix: nil,
-                          appId: Self.appId)
+                          appId: Self.appId) else { return nil }
+        if serverCacheTarget != nil {
+            request.setValue(String(Int(CachedLookupPolicy.lifetime)), forHTTPHeaderField: "x-gateway-cache-ttl")
+            // Keep the cached application request identical across devices and app versions.
+            request.setValue("NetUtils-Shared-Cache/1", forHTTPHeaderField: "User-Agent")
+            request.setValue("en", forHTTPHeaderField: "Accept-Language")
+            request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.httpShouldHandleCookies = false
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+        }
+        return request
     }
 
     override func response(using session: URLSession) async throws -> (Data, URLResponse) {
         guard let request else { throw DataFeedError.invalidUrl }
+        if serverCacheTarget != nil {
+            // Require an explicit handshake before sending any free lookup. Older
+            // gateway versions must never interpret this as a live provider request.
+            var capability = URLRequest(url: Self.gateway.appendingPathComponent("_gateway/cache"))
+            capability.cachePolicy = .reloadIgnoringLocalCacheData
+            let (_, response) = try await session.data(for: capability, delegate: DataFeedRedirectDelegate.shared)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 204,
+                  http.value(forHTTPHeaderField: "x-gateway-cache-version") == "2" else {
+                throw CachedLookupPolicy.unavailable
+            }
+        }
         let client = try GatewayClient(gateway: Self.gateway, appId: Self.appId, authentication: Self.authenticationProvider(),
                                        failurePolicy: .fail, identity: Self.identity.get(), session: session)
         do {
-            return try await client.data(for: request)
+            let (data, response) = try await client.data(for: request)
+            if serverCacheTarget != nil {
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                      http.value(forHTTPHeaderField: "x-gateway-cache-status") == "HIT",
+                      let fetched = http.value(forHTTPHeaderField: "x-gateway-cache-fetched-at").flatMap(TimeInterval.init),
+                      let expiration = http.value(forHTTPHeaderField: "x-gateway-cache-expires-at").flatMap(TimeInterval.init),
+                      expiration - fetched == CachedLookupPolicy.lifetime,
+                      expiration > Date.now.timeIntervalSince1970 else { throw CachedLookupPolicy.unavailable }
+            }
+            return (data, response)
         } catch GatewayAuthenticationError.appAttestUnsupported {
             throw DataFeedError.custom(description: "App verification is unavailable on this device.",
                                        reason: nil, suggestion: "Use a supported physical iPhone or iPad.", help: nil)

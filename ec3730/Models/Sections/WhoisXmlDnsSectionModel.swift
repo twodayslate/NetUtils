@@ -80,20 +80,20 @@ class WhoisXmlDnsSectionModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
-        guard canQuery else {
+        guard canQuery(url: url) else {
             throw MoreStoreKitError.NotPurchased
         }
 
-        if let record = try? cache.object(forKey: host) {
+        if CachedLookupPolicy.target(for: url) == nil, let record = try? cache.object(forKey: host) {
             return try configure(with: record)
         }
 
-        let response: DnsCoordinate = try await WhoisXml.dnsService.query(["domain": host])
+        let response: DnsCoordinate = try await WhoisXml.dnsService.query(["domain": host, "url": url])
 
         guard let record = response.dnsData.dnsRecords else {
             throw URLError(URLError.badServerResponse)
         }
-        cache.setObject(record, forKey: host)
+        if CachedLookupPolicy.target(for: url) == nil { cache.setObject(record, forKey: host) }
 
         return try configure(with: record)
     }

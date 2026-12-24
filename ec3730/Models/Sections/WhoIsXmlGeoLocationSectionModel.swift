@@ -122,22 +122,23 @@ class WhoIsXmlGeoLocationSectionModel: HostSectionModel {
         latestQueriedUrl = url
         latestQueryDate = .now
 
-        guard canQuery else {
+        guard canQuery(url: url) else {
             throw MoreStoreKitError.NotPurchased
         }
 
-        if let record = try? cache.object(forKey: host) {
+        if CachedLookupPolicy.target(for: url) == nil, let record = try? cache.object(forKey: host) {
             return try configure(with: record)
         }
 
         let response: WhoIsXmlGeoLocationResult = try await WhoisXml.GeoLocationService.query(
             [
                 "domain": host,
+                "url": url,
                 "minimumBalance": 25,
             ]
         )
 
-        cache.setObject(response, forKey: host)
+        if CachedLookupPolicy.target(for: url) == nil { cache.setObject(response, forKey: host) }
 
         return try configure(with: response)
     }

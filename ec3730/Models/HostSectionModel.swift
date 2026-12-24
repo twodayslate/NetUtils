@@ -34,6 +34,16 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
     }
 
     @MainActor
+    func canQuery(url: URL?) -> Bool {
+        CachedLookupPolicy.target(for: url) != nil || canQuery
+    }
+
+    @MainActor
+    func creditCost(for url: URL?) -> Int {
+        CachedLookupPolicy.target(for: url) != nil ? 0 : creditCost
+    }
+
+    @MainActor
     var creditCost: Int {
         guard let feed = dataFeed as? DataFeedPurchaseProtocol, feed.userKey == nil,
               !StoreKitModel.shared.hasLegacyAccessAwaitingConversion(feed.purchaseGroup),
