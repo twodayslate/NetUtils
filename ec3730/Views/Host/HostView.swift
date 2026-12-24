@@ -241,7 +241,7 @@ private struct HostToolFilterMenu: View {
                 Text("Shown Tools · Hidden tools still run")
             }
         } label: {
-            Text("Tools")
+            Label("Filter Tools", systemImage: isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
         }
         .accessibilityIdentifier("host-tool-filter")
         .accessibilityValue(isFiltered ? "Filtered" : "All enabled tools shown")
