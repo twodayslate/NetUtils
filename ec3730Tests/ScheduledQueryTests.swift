@@ -93,6 +93,73 @@ final class ScheduledQueryTests: XCTestCase {
         XCTAssertEqual(calendar.component(.day, from: weekly), 14)
     }
 
+    func testDailyAndWeeklyRestoreIntendedTimeAfterSpringGapAndReload() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        for frequency in [ScheduledQuery.Frequency.daily, .weekly] {
+            var query = makeQuery(frequency: frequency)
+            let startDay = frequency == .daily ? 13 : 7
+            let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 3, day: startDay, hour: 2, minute: 30)))
+            query.nextRun = start
+            query.beginAttempt(at: start, calendar: calendar)
+            XCTAssertEqual(calendar.component(.day, from: query.nextRun), 14)
+            XCTAssertEqual(calendar.component(.hour, from: query.nextRun), 3)
+            XCTAssertEqual(calendar.component(.minute, from: query.nextRun), 30)
+            // The intended clock time must survive termination on the adjusted occurrence.
+            query = try JSONDecoder().decode(ScheduledQuery.self, from: JSONEncoder().encode(query))
+            query.beginAttempt(at: query.nextRun, calendar: calendar)
+            XCTAssertEqual(calendar.component(.day, from: query.nextRun), frequency == .daily ? 15 : 21)
+            XCTAssertEqual(calendar.component(.hour, from: query.nextRun), 2)
+            XCTAssertEqual(calendar.component(.minute, from: query.nextRun), 30)
+            XCTAssertEqual(query.recurrenceAnchor, start)
+            let missedWeek = query.nextRun.addingTimeInterval(7 * 86400 + 3600)
+            query.beginAttempt(at: missedWeek, calendar: calendar)
+            XCTAssertGreaterThan(query.nextRun, missedWeek)
+            XCTAssertEqual(calendar.component(.hour, from: query.nextRun), 2)
+            XCTAssertEqual(calendar.component(.minute, from: query.nextRun), 30)
+        }
+    }
+
+    func testLegacyScheduleWithoutRecurrenceAnchorRemainsReadable() throws {
+        let original = makeQuery()
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+        json.removeValue(forKey: "recurrenceAnchor")
+        var query = try JSONDecoder().decode(ScheduledQuery.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertNil(query.recurrenceAnchor)
+        let now = original.nextRun.addingTimeInterval(8 * 86400)
+        query.beginAttempt(at: now)
+        XCTAssertEqual(query.recurrenceAnchor, original.nextRun)
+        XCTAssertGreaterThan(query.nextRun, now)
+        XCTAssertEqual(try JSONDecoder().decode(ScheduledQuery.self, from: JSONEncoder().encode(query)), query)
+    }
+
+    func testTimingAndFrequencyEditsResetTheRecurrenceAnchor() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        for editDate in [true, false] {
+            let store = makeStore(execute: { _ in .completed })
+            var query = makeQuery()
+            let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 3, day: 13, hour: 2, minute: 30)))
+            query.nextRun = start
+            query.beginAttempt(at: start, calendar: calendar)
+            XCTAssertTrue(store.save(query))
+            if editDate {
+                query.nextRun = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 3, day: 20, hour: 4, minute: 45)))
+            } else {
+                query.frequency = .weekly
+            }
+            XCTAssertTrue(store.save(query))
+            var saved = try XCTUnwrap(store.queries.first { $0.id == query.id })
+            XCTAssertNil(saved.recurrenceAnchor)
+            let editedDate = saved.nextRun
+            saved.beginAttempt(at: editedDate, calendar: calendar)
+            XCTAssertEqual(saved.recurrenceAnchor, editedDate)
+            XCTAssertEqual(calendar.component(.hour, from: saved.nextRun), editDate ? 4 : 3)
+            XCTAssertEqual(calendar.component(.minute, from: saved.nextRun), editDate ? 45 : 30)
+            XCTAssertEqual(calendar.component(.day, from: saved.nextRun), 21)
+        }
+    }
+
     func testEmptyUnavailableAndInsufficientBalanceIssueNoQueriesAndSaveNoHistory() async {
         let query = makeQuery(tools: [.whois])
         let section = ScheduledTestSection(tool: .whois)
@@ -392,6 +459,7 @@ final class ScheduledQueryTests: XCTestCase {
         let resolved = draft.resolvingChanges(from: current)
         XCTAssertGreaterThan(resolved.nextRun, .now)
         XCTAssertEqual(resolved.nextRun, current.nextRun)
+        XCTAssertEqual(resolved.recurrenceAnchor, current.recurrenceAnchor)
         XCTAssertEqual(resolved.lastAttempt, current.lastAttempt)
         XCTAssertEqual(resolved.lastResult, .completed)
         XCTAssertTrue(resolved.includeNewTools)
@@ -429,6 +497,7 @@ final class ScheduledQueryTests: XCTestCase {
         current.lastResult = .completedWithErrors
         let resolved = draft.resolvingChanges(from: current)
         XCTAssertEqual(resolved.nextRun, editedDate)
+        XCTAssertNil(resolved.recurrenceAnchor)
         XCTAssertFalse(resolved.isEnabled)
         XCTAssertEqual(resolved.frequency, .weekly)
         XCTAssertTrue(resolved.includeNewTools)
@@ -464,6 +533,23 @@ final class ScheduledQueryTests: XCTestCase {
         await notifications.updateReminders(for: [query]).value
         let resetTrigger = try XCTUnwrap(center.pending[request.identifier]?.trigger as? UNCalendarNotificationTrigger)
         XCTAssertEqual(try XCTUnwrap(resetTrigger.nextTriggerDate()).timeIntervalSince(query.nextRun), 300, accuracy: 1)
+    }
+
+    func testOverdueReminderUsesAnExplicitGregorianCalendarAndAbsoluteDeadline() async throws {
+        let center = ScheduledReminderTestCenter()
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        var query = makeQuery()
+        query.nextRun = now.addingTimeInterval(3600)
+        defaults.set(true, forKey: ScheduledQueryNotifications.reminderEnabledKey)
+        let notifications = ScheduledQueryNotifications(defaults: defaults, client: center.client, now: { now })
+        await notifications.updateReminders(for: [query]).value
+        let request = try XCTUnwrap(center.pending.values.first)
+        let trigger = try XCTUnwrap(request.trigger as? UNCalendarNotificationTrigger)
+        // A missing calendar interprets the Gregorian year as a Buddhist/Hebrew year.
+        XCTAssertEqual(trigger.dateComponents.calendar?.identifier, .gregorian)
+        XCTAssertEqual(trigger.dateComponents.calendar?.timeZone, .gmt)
+        XCTAssertEqual(trigger.dateComponents.timeZone, .gmt)
+        XCTAssertEqual(try XCTUnwrap(trigger.nextTriggerDate()).timeIntervalSince(query.nextRun), 300, accuracy: 1)
     }
 
     func testScheduleChangesAndNotificationOptOutClearOnlyTheirReminders() async {

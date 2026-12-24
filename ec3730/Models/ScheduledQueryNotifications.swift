@@ -119,6 +119,7 @@ final class ScheduledQueryNotifications: NSObject, UNUserNotificationCenterDeleg
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = .gmt
             var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: fireDate)
+            components.calendar = calendar
             components.timeZone = .gmt
             let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
             let request = UNNotificationRequest(identifier: Self.reminderID(for: query), content: content, trigger: trigger)

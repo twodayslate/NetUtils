@@ -47,6 +47,9 @@ struct ScheduledQuery: Codable, Equatable, Identifiable {
     var id = UUID()
     var url: URL
     var nextRun: Date
+    /// Keep the intended local time when an individual occurrence falls in a DST gap.
+    /// Missing on older schedules; captured from their next occurrence before advancing.
+    var recurrenceAnchor: Date?
     var frequency: Frequency = .daily
     var isEnabled = true
     var includeNewTools = false
@@ -94,7 +97,9 @@ struct ScheduledQuery: Codable, Equatable, Identifiable {
         lastAttempt = date
         // Persist the claim before issuing requests so a terminated app doesn't repeat a charge.
         lastResult = .interrupted
-        if let next = frequency.nextDate(after: nextRun, now: date, calendar: calendar) {
+        let anchor = recurrenceAnchor ?? nextRun
+        recurrenceAnchor = anchor
+        if let next = frequency.nextDate(after: anchor, now: date, calendar: calendar) {
             nextRun = next
         } else {
             isEnabled = false
@@ -112,6 +117,7 @@ struct ScheduledQueryDraft {
 
     mutating func setNextRun(_ date: Date) {
         query.nextRun = date
+        query.recurrenceAnchor = nil
         editedNextRun = true
     }
 
@@ -123,7 +129,10 @@ struct ScheduledQueryDraft {
     func resolvingChanges(from current: ScheduledQuery?) -> ScheduledQuery {
         guard let current, current.id == query.id else { return query }
         var resolved = query
-        if !editedNextRun { resolved.nextRun = current.nextRun }
+        if !editedNextRun {
+            resolved.nextRun = current.nextRun
+            resolved.recurrenceAnchor = current.recurrenceAnchor
+        }
         if !editedEnabled { resolved.isEnabled = current.isEnabled }
         resolved.lastAttempt = current.lastAttempt
         resolved.lastResult = current.lastResult

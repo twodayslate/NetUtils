@@ -48,8 +48,12 @@ final class ScheduledQueryStore {
 
     @discardableResult
     func save(_ query: ScheduledQuery) -> Bool {
+        var query = query
         var updated = queries
         if let index = updated.firstIndex(where: { $0.id == query.id }) {
+            if query.nextRun != updated[index].nextRun || query.frequency != updated[index].frequency {
+                query.recurrenceAnchor = nil
+            }
             updated[index] = query
         } else {
             updated.append(query)

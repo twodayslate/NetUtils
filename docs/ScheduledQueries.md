@@ -34,6 +34,10 @@ App Refresh must be enabled, and force-quitting the app prevents background runs
 until it is reopened. Opening the app runs due queries. Missed repetitions are
 coalesced into one run, and the next future occurrence retains the schedule's
 calendar cadence. Background scheduling failures are shown in the schedules list.
+Daily and weekly repeats retain their intended local clock time across daylight
+saving changes. A time in the spring gap shifts forward for that occurrence,
+then returns to the intended time on later dates. The recurrence anchor is saved
+locally and resets when you edit the next run or repeat frequency.
 
 Before any tool query, a run refreshes the credit balance and compares it with
 the total current cost of its saved options. Empty, unavailable, or insufficient
@@ -84,6 +88,8 @@ reminders. Opening the app coalesces missed queries into one attempt and queues
 the next future reminder. Reminders already delivered are not reissued for the
 same occurrence. The app prioritizes the earliest reminders within iOS's pending
 notification capacity.
+Reminder dates use an explicit Gregorian calendar and UTC time zone so the same
+deadline applies when the device uses another calendar, including Buddhist or Hebrew.
 
 Queries that start while the app is open acquire a finite iOS background execution
 allowance before consuming the occurrence. Leaving the app lets that query finish,
