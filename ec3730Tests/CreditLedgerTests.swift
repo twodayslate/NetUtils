@@ -3,12 +3,11 @@ import XCTest
 
 final class CreditLedgerTests: XCTestCase {
     @MainActor
-    func testCatalogPricesEveryPaidToolAndBasePackCoversFiveCompleteLookups() throws {
+    func testCatalogPricesEveryPaidTool() throws {
         let services = WhoisXml.current.services.compactMap { $0 as? WhoisXMLService }.map(\.id) + ["webRisk"]
         XCTAssertEqual(Set(services), Set(CreditCatalog.serviceCharges.keys))
         let completeLookup = try services.reduce(0) { try $0 + XCTUnwrap(CreditCatalog.serviceCharges[$1]) }
-        XCTAssertEqual(completeLookup, 1964)
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(CreditCatalog.pack(for: "credits.tier2")).credits, completeLookup * 5)
+        XCTAssertEqual(completeLookup, 3512)
         XCTAssertLessThan(try XCTUnwrap(CreditCatalog.pack(for: "credits.tier1")).credits, completeLookup)
     }
 

@@ -14,6 +14,9 @@ enum CreditCatalog {
         Pack(id: "credits.tier4", credits: 130_000),
     ]
 
+    /// DRS costs $30 per 1,000 provider credits; each NetUtils credit budgets $0.0005.
+    private static let creditsPerDRSCredit = 60
+
     /// Stable gateway service IDs also identify the charge shown in the app.
     static let serviceCharges: [String: Int] = [
         "1": 60, // WHOIS
@@ -24,21 +27,21 @@ enum CreditCatalog {
         "8": 1, // Geolocation
         "webRisk": 1,
         "whoisxml-domain-availability": 60,
-        "whoisxml-reverse-ip": 58,
-        "whoisxml-reverse-mx": 58,
-        "whoisxml-reverse-ns": 58,
-        "whoisxml-reverse-dns": 58,
-        "whoisxml-reverse-whois": 58,
-        "whoisxml-subdomains": 58,
-        "whoisxml-domains-subdomains-discovery": 638,
+        "whoisxml-reverse-ip": 5 * creditsPerDRSCredit,
+        "whoisxml-reverse-mx": 5 * creditsPerDRSCredit,
+        "whoisxml-reverse-ns": 5 * creditsPerDRSCredit,
+        "whoisxml-reverse-dns": 5 * creditsPerDRSCredit,
+        "whoisxml-reverse-whois": creditsPerDRSCredit,
+        "whoisxml-subdomains": 10 * creditsPerDRSCredit,
+        "whoisxml-domains-subdomains-discovery": 11 * creditsPerDRSCredit,
         "whoisxml-ip-netblocks": 14,
         "whoisxml-ssl-certificates": 34,
         "whoisxml-threat-intelligence": 52,
-        "whoisxml-website-screenshot": 58,
-        "whoisxml-domain-info": 290,
+        "whoisxml-website-screenshot": creditsPerDRSCredit,
+        "whoisxml-domain-info": 5 * creditsPerDRSCredit,
         "whoisxml-vpn-proxy-detection": 1,
         "whoisxml-techrecon": 14,
-        "whoisxml-bulk-registration-risk": 58,
+        "whoisxml-bulk-registration-risk": creditsPerDRSCredit,
     ]
 
     static func pack(for productID: String) -> Pack? {
