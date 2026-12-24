@@ -1,6 +1,36 @@
 import XCTest
 
 final class WhoisXMLHostUITests: XCTestCase {
+    func testPlaceholderLookupWithAllTools() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["UI-Testing"]
+        app.launchEnvironment["NETUTILS_GATEWAY_DEVELOPER_KEY"] = ""
+        app.launch()
+        if app.alerts.buttons["Okay"].waitForExistence(timeout: 3) {
+            app.alerts.buttons["Okay"].tap()
+        }
+        XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 10))
+        let lookup = app.buttons["Lookup"]
+        XCTAssertTrue(lookup.waitForExistence(timeout: 5))
+        lookup.tap()
+        let finished = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isEnabled == true"), object: lookup
+        )
+        wait(for: [finished], timeout: 60)
+        // Unsupported simulator app verification may fail the hosted tools. The
+        // local tools must still finish, and the error must remain dismissible.
+        if app.alerts["Error"].exists {
+            app.alerts["Error"].buttons.firstMatch.tap()
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+        app.buttons["History"].tap()
+        XCTAssertTrue(app.staticTexts["google.com"].firstMatch.waitForExistence(timeout: 5))
+        app.staticTexts["google.com"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Parse URL"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["google.com"].firstMatch.exists)
+    }
+
     func testAdditionalHostServicesAreEnabledByDefault() {
         continueAfterFailure = false
         let app = XCUIApplication()

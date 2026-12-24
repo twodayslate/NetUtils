@@ -52,7 +52,22 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
     }
 
-    static var persistantStore: NSPersistentCloudKitContainer? = {
+    /// Hop to the main queue before touching the lazy initializer. Initializing
+    /// on a worker while configuring viewContext can wait for the main queue,
+    /// which may itself be waiting for this same store in a DNS callback.
+    static var persistantStore: NSPersistentCloudKitContainer? {
+        get {
+            if Thread.isMainThread { return usageStore }
+            return DispatchQueue.main.sync { usageStore }
+        }
+        set {
+            if Thread.isMainThread { usageStore = newValue } else {
+                DispatchQueue.main.sync { usageStore = newValue }
+            }
+        }
+    }
+
+    private static var usageStore: NSPersistentCloudKitContainer? = {
         let container = NSPersistentCloudKitContainer(name: "NetUtilsCoreData")
         for persistentStoreDescription in container.persistentStoreDescriptions {
             persistentStoreDescription.setOption(true as NSNumber, forKey: NSPersistentHistoryTrackingKey)

@@ -2,7 +2,6 @@
 
 import Foundation
 
-private let kCopyNoOperation = unsafeBitCast(0, to: CFAllocatorCopyDescriptionCallBack.self)
 private let kDefaultTimeout = 8.0
 
 enum DNSResolverError: Error {
@@ -24,6 +23,8 @@ final class SimpleDNSResolver: DataFeedSingleton {
 final class DNSResolver {
     private var completion: ((Error?, [String]?) -> Void)?
     private var timer: Timer?
+    private var hostReference: CFHost?
+    private var hasCompleted = false
 
     private init() {}
 
@@ -36,71 +37,87 @@ final class DNSResolver {
     ///                         of IPs.
     static func resolve(host: String, timeout: TimeInterval = kDefaultTimeout,
                         completion block: ((Error?, [String]?) -> Void)?) {
-        let callback: CFHostClientCallBack = { host, _, _, info in
-            guard let info = info else {
-                return
-            }
-            let retainedSelf = Unmanaged<DNSResolver>.fromOpaque(info)
-            let resolver = retainedSelf.takeUnretainedValue()
-            resolver.timer?.invalidate()
-            resolver.timer = nil
-
-            var resolved: DarwinBoolean = false
-            guard let addresses = CFHostGetAddressing(host, &resolved), resolved.boolValue else {
-                resolver.completion?(nil, [])
-                retainedSelf.release()
-                return
-            }
-
-            var ans = [String]()
-            for case let theAddress as NSData in addresses.takeUnretainedValue() as NSArray {
-                var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                if getnameinfo(theAddress.bytes.assumingMemoryBound(to: sockaddr.self), socklen_t(theAddress.length),
-                               &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
-                    let numAddress = String(cString: hostname)
-                    ans.append(numAddress)
-                }
-            }
-
-            resolver.completion?(nil, ans)
-            retainedSelf.release()
+        // Async service queries can enter from a worker thread without a run
+        // loop. Serialize the timer, CFHost callback, and cleanup on the main loop.
+        let start = {
+            let resolver = DNSResolver()
+            resolver.completion = block
+            resolver.start(host: host, timeout: timeout)
         }
-
-        let resolver = DNSResolver()
-        resolver.completion = block
-
-        let retainedClosure = Unmanaged.passRetained(resolver).toOpaque()
-        var clientContext = CFHostClientContext(version: 0, info: UnsafeMutableRawPointer(retainedClosure),
-                                                retain: nil, release: nil, copyDescription: kCopyNoOperation)
-
-        let hostReference = CFHostCreateWithName(kCFAllocatorDefault, host as CFString).takeUnretainedValue()
-        resolver.timer = Timer.scheduledTimer(timeInterval: timeout, target: resolver,
-                                              selector: #selector(DNSResolver.onTimeout),
-                                              userInfo: hostReference, repeats: false)
-
-        CFHostSetClient(hostReference, callback, &clientContext)
-        CFHostScheduleWithRunLoop(hostReference, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-        CFHostStartInfoResolution(hostReference, .addresses, nil)
+        if Thread.isMainThread { start() } else { DispatchQueue.main.async(execute: start) }
     }
 
-    @objc
-    private func onTimeout() {
-        defer {
-            self.completion?(DNSResolverError.timeout, nil)
-
-            // Manually release the previously retained self.
-            Unmanaged.passUnretained(self).release()
+    private func start(host: String, timeout: TimeInterval) {
+        guard timeout > 0 else {
+            finish(error: DNSResolverError.timeout, addresses: nil)
+            return
         }
-
-        guard let userInfo = timer?.userInfo else {
+        let reference = CFHostCreateWithName(kCFAllocatorDefault, host as CFString).takeRetainedValue()
+        hostReference = reference
+        var context = CFHostClientContext(
+            version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
+            retain: { info in
+                guard let info else { return nil }
+                _ = Unmanaged<DNSResolver>.fromOpaque(info).retain()
+                return info
+            },
+            release: { info in
+                guard let info else { return }
+                Unmanaged<DNSResolver>.fromOpaque(info).release()
+            }, copyDescription: nil
+        )
+        guard CFHostSetClient(reference, { host, _, _, info in
+            guard let info else { return }
+            let resolver = Unmanaged<DNSResolver>.fromOpaque(info).takeUnretainedValue()
+            resolver.didResolve(host)
+        }, &context) else {
+            finish(error: URLError(.cannotFindHost), addresses: nil)
             return
         }
 
-        let hostReference = unsafeBitCast(userInfo as AnyObject, to: CFHost.self)
-        CFHostCancelInfoResolution(hostReference, .addresses)
-        CFHostUnscheduleFromRunLoop(hostReference, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-        CFHostSetClient(hostReference, nil, nil)
+        CFHostScheduleWithRunLoop(reference, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+        let timer = Timer(timeInterval: timeout, repeats: false) { [weak self] _ in
+            self?.finish(error: DNSResolverError.timeout, addresses: nil)
+        }
+        self.timer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        if !CFHostStartInfoResolution(reference, .addresses, nil) {
+            finish(error: URLError(.cannotFindHost), addresses: nil)
+        }
+    }
 
-        completion?(DNSResolverError.timeout, nil)
+    private func didResolve(_ host: CFHost) {
+        var resolved: DarwinBoolean = false
+        guard let addresses = CFHostGetAddressing(host, &resolved), resolved.boolValue else {
+            finish(error: URLError(.cannotFindHost), addresses: nil)
+            return
+        }
+        var answers = [String]()
+        for case let address as NSData in addresses.takeUnretainedValue() as NSArray {
+            var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(address.bytes.assumingMemoryBound(to: sockaddr.self), socklen_t(address.length),
+                           &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
+                answers.append(String(cString: hostname))
+            }
+        }
+        finish(error: nil, addresses: answers)
+    }
+
+    private func finish(error: Error?, addresses: [String]?) {
+        guard !hasCompleted else { return }
+        hasCompleted = true
+        let block = completion
+        completion = nil
+        timer?.invalidate()
+        timer = nil
+        if let reference = hostReference {
+            hostReference = nil
+            CFHostCancelInfoResolution(reference, .addresses)
+            CFHostUnscheduleFromRunLoop(reference, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+            CFHostSetClient(reference, nil, nil)
+        }
+        // Release the CFHost context before calling clients, which may start
+        // another lookup or resume a checked continuation immediately.
+        block?(error, addresses)
     }
 }
