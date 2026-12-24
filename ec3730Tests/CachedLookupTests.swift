@@ -52,10 +52,10 @@ final class CachedLookupTests: XCTestCase {
             defer { defaults.removePersistentDomain(forName: suite) }
             let model = HostViewModel(defaults: defaults)
             XCTAssertTrue(model.disabledTools.isEmpty)
-            XCTAssertEqual(model.sections.count, 26)
+            XCTAssertEqual(model.sections.count, 27)
             let sections = model.sections.map(\.sectionModel).filter { $0.service.creditServiceID != nil }
             var localSections = [CachedLocalLookupSpy]()
-            // Keep the actual default catalog and stub only the three local tools' network work.
+            // Keep the actual default catalog and stub only the four local tools' network work.
             model.sections = model.sections.map { section in
                 let original = section.sectionModel
                 guard original.service.creditServiceID == nil else { return section }
@@ -95,7 +95,7 @@ final class CachedLookupTests: XCTestCase {
             XCTAssertEqual(storage.calls, 0)
             XCTAssertNil(StoreKitModel.shared.creditBalance)
             XCTAssertFalse(StoreKitModel.shared.hasCheckedEntitlements)
-            XCTAssertEqual(localSections.count, 3)
+            XCTAssertEqual(localSections.count, 4)
             XCTAssertTrue(localSections.allSatisfy { $0.queryCount == 2 })
             XCTAssertFalse(model.isQuerying)
         }
