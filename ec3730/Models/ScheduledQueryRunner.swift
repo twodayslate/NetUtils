@@ -15,11 +15,16 @@ enum ScheduledQueryRunner {
             if let tool = section.service.hostTool { section.querySettings = query.configuration(for: tool) }
         }
         guard !sections.isEmpty, !Task.isCancelled else { return .interrupted }
-        guard let balance = await loadBalance() else { return .balanceUnavailable }
+        var balance: Int?
+        if sections.reduce(0, { $0 + $1.creditCost(for: query.url) }) > 0 {
+            balance = await loadBalance()
+        }
         guard !Task.isCancelled else { return .interrupted }
         let cost = sections.reduce(0) { $0 + $1.creditCost(for: query.url) }
-        // Scheduled work always requires an available, positive balance, including cached queries.
-        guard balance > 0, balance >= cost else { return .insufficientCredits }
+        if cost > 0 {
+            guard let balance else { return .balanceUnavailable }
+            guard balance >= cost else { return .insufficientCredits }
+        }
 
         let errors = await withTaskGroup(of: (failed: Bool, needsCredits: Bool).self) { group in
             for section in sections {

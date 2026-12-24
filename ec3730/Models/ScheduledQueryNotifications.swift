@@ -113,7 +113,7 @@ final class ScheduledQueryNotifications: NSObject, UNUserNotificationCenterDeleg
             let content = UNMutableNotificationContent()
             content.title = String(localized: "Open NetUtils for a Scheduled Query")
             let host = query.url.host ?? query.url.absoluteString
-            content.body = String(localized: "The query for \(host) is waiting. Open NetUtils to run overdue queries if credits are available.")
+            content.body = String(localized: "The query for \(host) is waiting. Open NetUtils to run overdue queries. Paid tools require enough credits.")
             content.sound = .default
             content.threadIdentifier = "scheduled-query-reminders"
             var calendar = Calendar(identifier: .gregorian)
