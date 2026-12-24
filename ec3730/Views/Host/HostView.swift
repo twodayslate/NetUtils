@@ -35,132 +35,120 @@ struct HostView: View {
 
     private var lookupURL: URL? { CachedLookupPolicy.inputURL(draft.text, defaultText: defaultUrl) }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView {
-                // Hosted results can contain thousands of nested rows. Build
-                // cards as they enter the viewport instead of laying out every
-                // enabled tool's complete result on the main thread at once.
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    if model.sections.isEmpty {
-                        ContentUnavailableView {
-                            Label("No Enabled Tools", systemImage: "wrench.and.screwdriver")
-                        } description: {
-                            Text("Enable a tool to include it in lookups.")
-                        } actions: {
-                            Button("Manage Tools") { showToolSettings = true }
-                        }
-                    } else if model.visibleSections.isEmpty {
-                        ContentUnavailableView {
-                            Label("All Tools Hidden", systemImage: "line.3.horizontal.decrease.circle")
-                        } description: {
-                            Text("Enabled tools still run during lookups.")
-                        } actions: {
-                            Button("Show All Tools") { model.hiddenTools = [] }
-                        }
-                    }
-
-                    ForEach(model.visibleSections) { section in
-                        section
-                            .environment(\.hostUsesFreeCache, section.sectionModel.usesFreeCache(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: draft.toolOverrides)))
-                            .environment(\.hostToolCreditCost, section.sectionModel.creditCost(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: draft.toolOverrides)))
-                            .id(section.id)
-                            .onDrag {
-                                dragging = section
-
-                                return NSItemProvider(item: String(section.id) as NSString, typeIdentifier: "com.twodayslate.netutils.hostview.header")
-                            }
-                            .onDrop(of: ["com.twodayslate.netutils.hostview.header"], delegate: HostDragRelocateDelegate(item: section, listData: $model.sections, current: $dragging))
-                    }
-                }
-                .padding(16)
-                .animation(.default, value: model.sections)
-            }
-            .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-            // Fix for the content going above the navigation
-            // See !92 for more information
-            .padding(.top, 0.15)
-            .environmentObject(demoSheetModel)
-        }
-        .safeAreaBar(edge: .bottom, spacing: 0) {
-            HostLookupBarView(text: $draft.text, defaultText: defaultUrl, isQuerying: model.isQuerying,
-                              creditBalance: store.creditBalance,
-                              isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: draft.toolOverrides),
-                              creditTools: model.sections.map {
-                                  HostCreditToolCost(name: $0.sectionModel.title, sourceName: $0.sectionModel.sourceLabel, credits: $0.sectionModel.creditCost(for: lookupURL, configuration: $0.sectionModel.service.hostTool.map { draft.toolOverrides.configuration(for: $0, inheriting: toolDefaults) }))
-                              }, configureTools: { showQueryTools = true }, scheduleQuery: {
-                                  guard let url = lookupURL else {
-                                      errors = [URLError(.badURL)]
-                                      showErrors = true
-                                      return
-                                  }
-                                  scheduledQuery = ScheduledQuery(url: url, nextRun: Date(timeIntervalSinceNow: 3600),
-                                                                  model: model, overrides: draft.toolOverrides)
-                              }) {
-                Task { await lookup() }
-            }
-        }
-        .background(Color(UIColor.systemGroupedBackground))
-        .navigationBarTitle("Host Information", displayMode: .inline)
-        .toolbar {
-            ToolbarItem(id: "host-tool-filter", placement: .topBarTrailing) {
-                HostToolFilterMenu(showSettings: $showToolSettings)
-            }
-            ToolbarItem(placement: .navigationBarTrailing, content: {
-                Button {
-                    showHistory = true
-                } label: {
-                    Image(systemName: "clock")
-                }
-                .accessibilityLabel("History")
-                .accessibilityIdentifier("host-query-history")
+    private var listPreamble: AnyView? {
+        if model.sections.isEmpty {
+            return AnyView(ContentUnavailableView {
+                Label("No Enabled Tools", systemImage: "wrench.and.screwdriver")
+            } description: {
+                Text("Enable a tool to include it in lookups.")
+            } actions: {
+                Button("Manage Tools") { showToolSettings = true }
             })
         }
-        .sheet(item: $demoSheetModel.model) { model in
-            HostViewSectionFocusView(model: model.demoModel, url: model.demoUrl, date: model.demoDate)
+        if model.visibleSections.isEmpty {
+            return AnyView(ContentUnavailableView {
+                Label("All Tools Hidden", systemImage: "line.3.horizontal.decrease.circle")
+            } description: {
+                Text("Enabled tools still run during lookups.")
+            } actions: {
+                Button("Show All Tools") { model.hiddenTools = [] }
+            })
         }
-        .sheet(item: $scheduledQuery) { query in
-            NavigationStack { ScheduledQueryEditorView(query: query) }
-        }
-        .sheet(isPresented: $showToolSettings) {
-            NavigationStack {
-                HostSectionOrganizerView()
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { showToolSettings = false }
-                                .accessibilityIdentifier("close-host-tool-settings")
-                        }
-                    }
-            }
-        }
-        .sheet(isPresented: $showQueryTools) {
-            NavigationStack {
-                HostSectionOrganizerView(queryOverrides: $draft.toolOverrides)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { showQueryTools = false }
-                                .accessibilityIdentifier("close-host-query-tools")
-                        }
-                    }
-            }
-        }
-        .fullScreenCover(isPresented: $showHistory) {
-            NavigationStack {
-                HostHistoryList()
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showHistory = false }
-                        }
-                    }
-            }
-        }
-        .alert("Error", isPresented: $showErrors, presenting: errors, actions: { _ in
-            // Button("Okay", role: .cancel) {}
-        }, message: { errors in
-            let description = Array(Set(errors.map(\.localizedDescription))).joined(separator: "\n")
+        return nil
+    }
 
-            Text(description)
-        })
+    var body: some View {
+        HostResultsList(sections: model.visibleSections, preamble: listPreamble, header: { section in
+            AnyView(section.listHeader
+                .environment(\.hostUsesFreeCache, section.sectionModel.usesFreeCache(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: draft.toolOverrides)))
+                .environment(\.hostToolCreditCost, section.sectionModel.creditCost(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: draft.toolOverrides)))
+                .onDrag {
+                    dragging = section
+                    return NSItemProvider(item: String(section.id) as NSString, typeIdentifier: "com.twodayslate.netutils.hostview.header")
+                }
+                .onDrop(of: ["com.twodayslate.netutils.hostview.header"], delegate: HostDragRelocateDelegate(item: section, listData: $model.sections, current: $dragging)))
+        }, lookupURL: lookupURL, toolOverrides: draft.toolOverrides, demoSheet: demoSheetModel)
+            // Fix for content going above the navigation; see !92.
+            .padding(.top, 0.15)
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                HostLookupBarView(text: $draft.text, defaultText: defaultUrl, isQuerying: model.isQuerying,
+                                  creditBalance: store.creditBalance,
+                                  isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: draft.toolOverrides),
+                                  creditTools: model.sections.map {
+                                      HostCreditToolCost(name: $0.sectionModel.title, sourceName: $0.sectionModel.sourceLabel, credits: $0.sectionModel.creditCost(for: lookupURL, configuration: $0.sectionModel.service.hostTool.map { draft.toolOverrides.configuration(for: $0, inheriting: toolDefaults) }))
+                                  }, configureTools: { showQueryTools = true }, scheduleQuery: {
+                                      guard let url = lookupURL else {
+                                          errors = [URLError(.badURL)]
+                                          showErrors = true
+                                          return
+                                      }
+                                      scheduledQuery = ScheduledQuery(url: url, nextRun: Date(timeIntervalSinceNow: 3600),
+                                                                      model: model, overrides: draft.toolOverrides)
+                                  }) {
+                    Task { await lookup() }
+                }
+            }
+            .background(Color(UIColor.systemGroupedBackground))
+            .navigationBarTitle("Host Information", displayMode: .inline)
+            .toolbar {
+                ToolbarItem(id: "host-tool-filter", placement: .topBarTrailing) {
+                    HostToolFilterMenu(showSettings: $showToolSettings)
+                }
+                ToolbarItem(placement: .navigationBarTrailing, content: {
+                    Button {
+                        showHistory = true
+                    } label: {
+                        Image(systemName: "clock")
+                    }
+                    .accessibilityLabel("History")
+                    .accessibilityIdentifier("host-query-history")
+                })
+            }
+            .sheet(item: $demoSheetModel.model) { model in
+                HostViewSectionFocusView(model: model.demoModel, url: model.demoUrl, date: model.demoDate)
+            }
+            .sheet(item: $scheduledQuery) { query in
+                NavigationStack { ScheduledQueryEditorView(query: query) }
+            }
+            .sheet(isPresented: $showToolSettings) {
+                NavigationStack {
+                    HostSectionOrganizerView()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showToolSettings = false }
+                                    .accessibilityIdentifier("close-host-tool-settings")
+                            }
+                        }
+                }
+            }
+            .sheet(isPresented: $showQueryTools) {
+                NavigationStack {
+                    HostSectionOrganizerView(queryOverrides: $draft.toolOverrides)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showQueryTools = false }
+                                    .accessibilityIdentifier("close-host-query-tools")
+                            }
+                        }
+                }
+            }
+            .fullScreenCover(isPresented: $showHistory) {
+                NavigationStack {
+                    HostHistoryList()
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Done") { showHistory = false }
+                            }
+                        }
+                }
+            }
+            .alert("Error", isPresented: $showErrors, presenting: errors, actions: { _ in
+                // Button("Okay", role: .cancel) {}
+            }, message: { errors in
+                let description = Array(Set(errors.map(\.localizedDescription))).joined(separator: "\n")
+
+                Text(description)
+            })
     }
 
     /// query and set errors (if applicable)  upon completion

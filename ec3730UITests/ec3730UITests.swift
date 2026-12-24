@@ -425,15 +425,22 @@ class EC3730UITests: XCTestCase {
         app.launchArguments += ["-hostviewmodel.hidden", #"("Free WHOIS")"#]
         app.launch()
         openVC("Host")
+        // Use an uncached host without submitting a lookup to expose purchase content.
+        let field = app.textFields["URL"]
+        field.tap()
+        field.typeText("example.net")
+        app.buttons["host-credit-estimate"].tap()
+        app.buttons["close-host-credit-summary"].tap()
         let whois = app.buttons["WHOIS WhoisXML API"]
         let dns = app.buttons["DNS WhoisXML API"]
         let ipLookup = app.buttons["Simple IP Lookup"]
         let whoisCard = app.otherElements["host-tool-WHOIS"]
         XCTAssertTrue(whoisCard.waitForExistence(timeout: 5))
-        let expandedHeight = whoisCard.frame.height
+        let purchaseContent = app.otherElements["host-purchase-WHOIS"]
+        XCTAssertTrue(purchaseContent.exists)
 
         whois.tap()
-        XCTAssertLessThan(whoisCard.frame.height, expandedHeight)
+        XCTAssertTrue(purchaseContent.waitForNonExistence(timeout: 5))
         dns.tap()
         attachScreenshot("Host tool cards collapsed")
 
@@ -463,7 +470,7 @@ class EC3730UITests: XCTestCase {
         openVC("Host")
         XCTAssertTrue(whois.waitForExistence(timeout: 5))
         XCTAssertGreaterThan(whois.frame.minY, dns.frame.minY)
-        XCTAssertLessThan(whoisCard.frame.height, expandedHeight)
+        XCTAssertTrue(purchaseContent.waitForNonExistence(timeout: 5))
 
         whois.press(forDuration: 1)
         attachScreenshot("Host tool card visibility actions")
@@ -505,6 +512,9 @@ class EC3730UITests: XCTestCase {
         }
         manage.tap()
         let enabled = app.switches["host-tool-enabled-WHOIS"]
+        for _ in 0 ..< 12 where !enabled.exists || !enabled.isHittable {
+            app.collectionViews.firstMatch.swipeUp()
+        }
         XCTAssertTrue(enabled.waitForExistence(timeout: 5))
         XCTAssertEqual(enabled.value as? String, "0")
         toggleSwitch(enabled)
@@ -597,7 +607,7 @@ class EC3730UITests: XCTestCase {
         filter.tap()
         visibility.tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
-        XCTAssertTrue(card.staticTexts["127.0.0.1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["127.0.0.1"].waitForExistence(timeout: 5))
 
         filter.tap()
         visibility.tap()
@@ -636,7 +646,7 @@ class EC3730UITests: XCTestCase {
             lookupError.buttons.firstMatch.tap()
         }
         let ipLookup = app.buttons["Simple IP Lookup"]
-        let result = app.otherElements["host-tool-Simple IP Lookup"].staticTexts["127.0.0.1"]
+        let result = app.tables["host-results-list"].staticTexts["127.0.0.1"]
         XCTAssertTrue(result.waitForExistence(timeout: 5))
         attachScreenshot("Host tool cards with loopback result")
 
