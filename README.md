@@ -18,7 +18,7 @@ NetUtils is a Network Utility application that can do a whole lot, including:
 
 ## Additional WhoisXML Host tools
 
-Host includes Domain Availability, reverse IP/MX/NS/DNS/WHOIS, Subdomains, Domains & Subdomains Discovery, IP Netblocks, SSL Certificates, Threat Intelligence, Website Screenshot, Domain Info, VPN & Proxy Detection, Website Technologies, and Typosquatting. Enable them individually under **Host → Filter Tools → Manage Tools**; they start disabled to avoid additional credit use. New results support copy, sharing, demos, and saved history.
+Host includes Domain Availability, reverse IP/MX/NS/DNS/WHOIS, Subdomains, Domains & Subdomains Discovery, IP Netblocks, SSL Certificates, Threat Intelligence, Website Screenshot, Domain Info, VPN & Proxy Detection, Website Technologies, and Typosquatting. All tools are enabled by default. Turn off individual tools under **Host → Filter Tools → Manage Tools**. New results support copy, sharing, demos, and saved history.
 
 All WhoisXML requests and balances use the shared AppServices gateway with App Attest. See [Gateway integration](docs/Gateway.md#additional-host-tools) for the deployed host registrations, shared key aliases, and verification results.
 

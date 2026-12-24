@@ -1,7 +1,7 @@
 import XCTest
 
 final class WhoisXMLHostUITests: XCTestCase {
-    func testChooseAdditionalHostServices() {
+    func testAdditionalHostServicesAreEnabledByDefault() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["UI-Testing"]
@@ -22,20 +22,11 @@ final class WhoisXMLHostUITests: XCTestCase {
             app.swipeUp()
         }
         XCTAssertTrue(enable.isHittable)
-        XCTAssertEqual(enable.value as? String, "0")
+        XCTAssertEqual(enable.value as? String, "1")
         let services = XCTAttachment(screenshot: app.screenshot())
-        services.name = "Additional WhoisXML services"
+        services.name = "WhoisXML services enabled by default"
         services.lifetime = .keepAlways
         add(services)
-        let control = enable.switches.firstMatch
-        if control.exists {
-            control.tap()
-        } else {
-            enable.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -30, dy: 0)).tap()
-        }
-        let selected = app.switches["host-tool-enabled-Domain Availability"]
-        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: selected)
-        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
         app.buttons["close-host-tool-settings"].tap()
         let section = app.otherElements["host-tool-Domain Availability"]
         for _ in 0 ..< 16 where !section.isHittable { app.swipeUp() }

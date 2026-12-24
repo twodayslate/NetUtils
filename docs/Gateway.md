@@ -2,6 +2,8 @@
 
 NetUtils uses the `AppServices` product from [app-services-swift](https://github.com/twodayslate/app-services-swift) to send WhoisXML and Google Web Risk requests through `https://gateway-service.app` (Cloudflare Worker `gateway`). User-provided keys use the SDK's token header; default keys remain encrypted Worker secrets.
 
+`GatewayDataFeedEndpoint` builds routing requests with Foundation and omits optional device-identifier telemetry, avoiding synchronous UIKit lookups during concurrent tool requests. `GatewayClient` authenticates the completed requests with App Attest. The cache regression test executes the full default catalog twice with mocked responses and no wallet access.
+
 | Tools | Upstream host | Worker secret |
 | --- | --- | --- |
 | WHOIS, DNS | `www.whoisxmlapi.com` | `WWW_WHOISXMLAPI_COM_API_KEY` |
@@ -16,7 +18,7 @@ NetUtils uses the `AppServices` product from [app-services-swift](https://github
 
 The Host catalog also includes Domain Availability, Reverse IP, Reverse MX, Reverse NS, Reverse DNS, Reverse WHOIS, Subdomains, Domains & Subdomains Discovery, IP Netblocks, SSL Certificates, Threat Intelligence, Website Screenshot, Domain Info, VPN & Proxy Detection, Website Technologies (TechRecon), and Typosquatting (Bulk Registration Risk).
 
-These tools start disabled. Enable individual tools in **Host → Filter Tools → Manage Tools**. Hiding an enabled tool only changes presentation; disabling it stops requests. Service descriptions explain server-name inputs and larger credit costs. Results, including unrecognized response fields, survive copy, sharing, and saved history. Multi-record APIs fetch a single response without automatically paging through more credits.
+All tools are enabled by default. Turn off individual tools in **Host → Filter Tools → Manage Tools**. Upgrading enables the previously opt-in services when their entire saved catalog is still disabled. Partially enabled selections and disabled original tools are preserved. Hiding an enabled tool only changes presentation; disabling it stops requests. Service descriptions explain server-name inputs and larger credit costs. Results, including unrecognized response fields, survive copy, sharing, and saved history. Multi-record APIs fetch a single response without automatically paging through more credits.
 
 The shared gateway configuration registers these hosts for both existing NetUtils app identities with `authMode: enforce`. Its `GATEWAY_KEY_ALIASES` environment setting maps the following host-specific binding names to the existing encrypted `WWW_WHOISXMLAPI_COM_API_KEY` secret. No duplicate secret values are needed. An optional host-specific secret overrides the alias, and a personal key supplied in the app overrides both. The registration and alias manifest is recorded in `gateway-netutils.json`; changes must also be deployed from the gateway repository.
 
@@ -47,7 +49,7 @@ Domains & Subdomains Discovery takes a registered domain, such as `example.com` 
 
 The screenshot image's Copy and Share actions export the image itself, including after history restoration. The saved result and whole-section export retain the complete JSON payload.
 
-`WhoisXMLHostTests` uses an injected App Attest service and mocked network responses to exercise all 16 APIs and their balances with hosted and personal keys, POST bodies, credit boundaries, image exports after history restoration, credential isolation, errors, caching, saved payloads, cancellation, and opt-in preferences. `WhoisXMLHostUITests` checks the current Tools picker and enabled card. These tests do not consume vendor credits or verify deployed service registrations.
+`WhoisXMLHostTests` uses an injected App Attest service and mocked network responses to exercise all 16 APIs and their balances with hosted and personal keys, POST bodies, credit boundaries, image exports after history restoration, credential isolation, errors, caching, saved payloads, cancellation, default-enabled tools, and preference migration. `WhoisXMLHostUITests` checks that the Tools picker and host card start enabled. These tests do not consume vendor credits or verify deployed service registrations.
 
 WHOIS History and DNS History are excluded. Use the existing WHOIS/DNS tools and Time Machine to compare saved lookups.
 

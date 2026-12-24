@@ -41,6 +41,31 @@ final class GatewayTests: XCTestCase {
         XCTAssertNil(legacy.with(rawText: .some(nil)).rawText)
     }
 
+    func testGatewayRequestPreservesRoutingAndApplicationMetadataWithoutDeviceLookup() throws {
+        let endpoint = GatewayDataFeedEndpoint(host: "provider.example", path: "/api/v1",
+                                               queryItems: [URLQueryItem(name: "search", value: "one & two/+"),
+                                                            URLQueryItem(name: "type", value: "A"),
+                                                            URLQueryItem(name: "type", value: "AAAA")],
+                                               serviceName: "Fixture", serviceId: "fixture", token: "personal-fixture", authenticationKey: "apiKey")
+        let upstream = try XCTUnwrap(URLComponents(url: XCTUnwrap(endpoint.url), resolvingAgainstBaseURL: false))
+        let request = try XCTUnwrap(endpoint.request)
+        let routed = try XCTUnwrap(URLComponents(url: XCTUnwrap(request.url), resolvingAgainstBaseURL: false))
+        XCTAssertEqual(routed.scheme, "https")
+        XCTAssertEqual(routed.host, "gateway-service.app")
+        XCTAssertEqual(routed.percentEncodedPath, upstream.percentEncodedPath)
+        XCTAssertEqual(routed.percentEncodedQuery, upstream.percentEncodedQuery)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-app-id"), GatewayDataFeedEndpoint.appId)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-service-host"), "provider.example")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-service-name"), "Fixture")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-service-id"), "fixture")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-service-auth-type"), "QUERY")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-service-auth-key"), "apiKey")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-service-token"), "personal-fixture")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-bundle-identifier"), Bundle.main.bundleIdentifier)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-bundle-version"), Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
+        XCTAssertNil(request.value(forHTTPHeaderField: "x-gateway-identifier-for-vendor"))
+    }
+
     func testWhoisToolsRouteToTheirUpstreamProducts() throws {
         let cases: [(WhoisXMLService, String, String)] = [
             (WhoisXml.whoisService, "www.whoisxmlapi.com", "/whoisserver/WhoisService"),

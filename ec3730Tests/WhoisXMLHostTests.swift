@@ -477,7 +477,7 @@ final class WhoisXMLHostTests: XCTestCase {
     }
 
     @MainActor
-    func testNewServicesAreOptInAndEnabledChoicePersists() throws {
+    func testAllToolsAreEnabledByDefaultAndChoicesPersist() throws {
         let suite = "WhoisXMLHostTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -491,16 +491,79 @@ final class WhoisXMLHostTests: XCTestCase {
             XCTAssertFalse(model.hiddenTools.contains(name))
             XCTAssertFalse(model.order.contains(name))
         }
-        XCTAssertTrue(WhoisXMLHostAPI.allCases.allSatisfy { model.disabledTools.contains($0.name) })
-        XCTAssertFalse(model.sections.contains { $0.sectionModel is WhoisXMLLookupSectionModel })
-        model.setToolEnabled("Subdomains", isEnabled: true)
-        XCTAssertTrue(model.sections.contains { $0.sectionModel.service.name == "Subdomains" })
-        model.setToolVisibility("Subdomains", isVisible: false)
-        XCTAssertTrue(model.sections.contains { $0.sectionModel.service.name == "Subdomains" })
+        let availableNames = Set(HostSectionModel.availableModels().map(\.service.name))
+        XCTAssertTrue(model.disabledTools.isEmpty)
+        XCTAssertEqual(Set(model.visibleSections.map(\.sectionModel.service.name)), availableNames)
+        model.setToolEnabled("Subdomains", isEnabled: false)
+        model.setToolVisibility("Domain Availability", isVisible: false)
         let reloaded = HostViewModel(defaults: defaults)
-        XCTAssertTrue(reloaded.sections.contains { $0.sectionModel.service.name == "Subdomains" })
-        XCTAssertTrue(reloaded.hiddenTools.contains("Subdomains"))
+        XCTAssertEqual(reloaded.disabledTools, ["Subdomains"])
+        XCTAssertFalse(reloaded.sections.contains { $0.sectionModel.service.name == "Subdomains" })
+        XCTAssertTrue(reloaded.sections.contains { $0.sectionModel.service.name == "Domain Availability" })
+        XCTAssertTrue(reloaded.hiddenTools.contains("Domain Availability"))
+        XCTAssertFalse(reloaded.visibleSections.contains { $0.sectionModel.service.name == "Domain Availability" })
+        reloaded.setToolEnabled("Subdomains", isEnabled: true)
+        XCTAssertTrue(HostViewModel(defaults: defaults).disabledTools.isEmpty)
         XCTAssertEqual(Set(WhoisXml.current.services.map(\.name)).count, 22)
+    }
+
+    @MainActor
+    func testUntouchedOptInDefaultsMigrateOnceWhilePreservingOtherPreferences() throws {
+        let suite = "WhoisXMLHostTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let optInNames = WhoisXMLHostAPI.allCases.map(\.name)
+        defaults.set(optInNames, forKey: HostViewModel.knownWhoisServicesKey)
+        defaults.set(["WHOIS"] + optInNames, forKey: HostViewModel.disabledToolsKey)
+        defaults.set(["DNS"], forKey: HostViewModel.hiddenToolsKey)
+        defaults.set(["Parse URL", "DNS"], forKey: HostViewModel.orderKey)
+
+        let model = HostViewModel(defaults: defaults)
+        XCTAssertEqual(model.disabledTools, ["WHOIS"])
+        XCTAssertTrue(Set(optInNames).isSubset(of: Set(model.sections.map(\.sectionModel.service.name))))
+        XCTAssertEqual(model.hiddenTools, ["DNS"])
+        XCTAssertEqual(Array(model.order.prefix(2)), ["Parse URL", "DNS"])
+        XCTAssertNil(defaults.object(forKey: HostViewModel.knownWhoisServicesKey))
+
+        // Turning every new tool off after migration must survive subsequent launches.
+        for name in optInNames {
+            model.setToolEnabled(name, isEnabled: false)
+        }
+        let reloaded = HostViewModel(defaults: defaults)
+        XCTAssertEqual(reloaded.disabledTools, ["WHOIS"] + optInNames)
+        XCTAssertEqual(reloaded.hiddenTools, ["DNS"])
+        XCTAssertEqual(reloaded.order, model.order)
+    }
+
+    @MainActor
+    func testCustomizedOptInSelectionIsPreserved() throws {
+        let suite = "WhoisXMLHostTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let optInNames = WhoisXMLHostAPI.allCases.map(\.name)
+        let disabled = ["WHOIS"] + optInNames.filter { $0 != "Subdomains" }
+        defaults.set(optInNames, forKey: HostViewModel.knownWhoisServicesKey)
+        defaults.set(disabled, forKey: HostViewModel.disabledToolsKey)
+
+        let model = HostViewModel(defaults: defaults)
+        XCTAssertEqual(model.disabledTools, disabled)
+        XCTAssertTrue(model.sections.contains { $0.sectionModel.service.name == "Subdomains" })
+        XCTAssertEqual(HostViewModel(defaults: defaults).disabledTools, disabled)
+        XCTAssertNil(defaults.object(forKey: HostViewModel.knownWhoisServicesKey))
+    }
+
+    @MainActor
+    func testCatalogAdditionsAreEnabledWithoutDisablingPreviouslyAvailableTools() throws {
+        let suite = "WhoisXMLHostTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let olderCatalog = Array(WhoisXMLHostAPI.allCases.prefix(3).map(\.name))
+        defaults.set(olderCatalog, forKey: HostViewModel.knownWhoisServicesKey)
+        defaults.set(["WHOIS"] + olderCatalog, forKey: HostViewModel.disabledToolsKey)
+
+        let model = HostViewModel(defaults: defaults)
+        XCTAssertEqual(model.disabledTools, ["WHOIS"])
+        XCTAssertTrue(Set(WhoisXMLHostAPI.allCases.map(\.name)).isSubset(of: Set(model.visibleSections.map(\.sectionModel.service.name))))
     }
 
     @MainActor
