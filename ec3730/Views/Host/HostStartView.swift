@@ -442,7 +442,9 @@ struct HostDemoLookupPrompt: View {
     let buttonFrame: CGRect
     let barFrame: CGRect
     let containerSize: CGSize
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .headline) private var captionClearance = 44
 
     var body: some View {
         let direction: CGFloat = buttonFrame.midX >= containerSize.width / 2 ? 1 : -1
@@ -450,13 +452,13 @@ struct HostDemoLookupPrompt: View {
         let isCompact = barFrame.minY < 180
         let inlineCaption = !dynamicTypeSize.isAccessibilitySize
         let start = CGPoint(x: tip.x - direction * 104,
-                            y: max(48, barFrame.minY - (inlineCaption ? 32 : (isCompact ? 12 : 20))))
+                            y: max(48, barFrame.minY - (inlineCaption ? captionClearance : (isCompact ? 12 : 20))))
         let captionWidth = min(dynamicTypeSize.isAccessibilitySize ? 420 : 220, max(0, containerSize.width - 32))
         let captionX = min(max(start.x - direction * (inlineCaption ? captionWidth / 2 + 12 : 40),
                                captionWidth / 2 + 16), containerSize.width - captionWidth / 2 - 16)
         // Align the text beside the tail; larger accessibility text keeps room above it.
         let captionY = inlineCaption ? start.y
-            : (isCompact ? max(32, barFrame.minY - 52) : max(72, barFrame.minY - 84))
+            : (isCompact ? max(32, barFrame.minY - 52) : max(72, barFrame.minY - captionClearance))
         let arrow = HostDemoLookupArrow(start: start, tip: tip, direction: direction)
 
         ZStack(alignment: .topLeading) {
@@ -464,18 +466,27 @@ struct HostDemoLookupPrompt: View {
                 .accessibilityHidden(true)
             arrow.stroke(.tint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
                 .accessibilityHidden(true)
-            (isCompact ? Text("Start here") : Text("Try the free demo"))
-                .font(.headline)
-                .foregroundStyle(.tint)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .frame(width: captionWidth)
-                .background(.regularMaterial, in: .capsule)
-                .rotationEffect(.degrees(-4 * direction))
-                .position(x: captionX, y: captionY)
-                .accessibilityLabel("Tap Lookup to run the free example.com demo and continue.")
-                .accessibilityIdentifier("host-onboarding-query-instruction")
+            VStack(spacing: 2) {
+                if inlineCaption || !isCompact {
+                    (isCompact ? Text("Query insights") : Text("Query for insights"))
+                        .font(.headline)
+                        .foregroundStyle(.tint)
+                }
+                Text("Free demo")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(colorScheme == .dark ? Color.green : Color(red: 0.1, green: 0.45, blue: 0.2))
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(width: captionWidth)
+            .background(.regularMaterial, in: .capsule)
+            .rotationEffect(.degrees(-4 * direction))
+            .position(x: captionX, y: captionY)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityLabel("Tap Lookup to run the free example.com demo and continue.")
+            .accessibilityIdentifier("host-onboarding-query-instruction")
         }
     }
 }
