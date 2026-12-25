@@ -72,8 +72,9 @@ struct HostView: View {
                 .onDrop(of: ["com.twodayslate.netutils.hostview.header"], delegate: HostDragRelocateDelegate(item: section, listData: $model.sections, current: $dragging)))
         }, lookupURL: lookupURL, toolOverrides: draft.toolOverrides, demoSheet: demoSheetModel,
         bottomOverlayHeight: queryBarHeight, bottomEdgeInteraction: queryEdgeInteraction)
-            // Let UIKit draw behind the bars and inset the scrollable content.
-            .ignoresSafeArea(.container, edges: .vertical)
+            // Let UIKit draw behind the bars and inset cell content. The scroll
+            // indicator stays at the outer edge, including beside a tab sidebar.
+            .ignoresSafeArea(.container)
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 HostScrollEdgeBar(interaction: queryEdgeInteraction) {
                     HostLookupBarView(text: $draft.text, defaultText: defaultUrl, isQuerying: model.isQuerying,
