@@ -54,14 +54,89 @@ class EC3730UITests: XCTestCase {
         super.tearDown()
     }
 
-    private func launchHostWithURLParsingOnly() {
+    func testHostOnboardingPiPExampleAdvancesToEmail() {
+        launchHostWithURLParsing()
+        openHostStartOption("host-browse-tools")
+        app.textFields["URL"].clearAndEnterText("example.net")
+        app.buttons["host-query-submit"].tap()
+        let example = app.buttons["host-use-example"]
+        XCTAssertTrue(example.waitForExistence(timeout: 5))
+        example.tap()
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
+        XCTAssertTrue(example.waitForNonExistence(timeout: 5))
+        app.buttons["host-expand-onboarding"].tap()
+        let step = app.staticTexts["host-onboarding-progress"]
+        XCTAssertTrue(step.waitForExistence(timeout: 5))
+        XCTAssertTrue(step.label.contains("2 of 6"))
+        XCTAssertEqual(app.staticTexts["host-start-title"].label, "Would you trust an email from this domain?")
+    }
+
+    func testHostOnboardingBackToStartUsesOnlyTheFreeDemo() {
+        launchHostWithURLParsing()
+        app.buttons["host-onboarding-skip"].tap()
+        let field = app.textFields["URL"]
+        field.clearAndEnterText("example.net")
+        let back = app.buttons["host-back-to-start"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "example.com")
+        XCTAssertFalse(field.isEnabled)
+        app.buttons["host-query-submit"].tap()
+        let list = app.tables["host-results-list"]
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertTrue(list.staticTexts["example.com"].waitForExistence(timeout: 5))
+        XCTAssertFalse(list.staticTexts["example.net"].exists)
+        app.buttons["host-finish-onboarding"].tap()
+        XCTAssertEqual(field.value as? String, "example.net", "The demo must preserve the user's draft")
+        XCTAssertTrue(field.isEnabled)
+    }
+
+    func testHostOnboardingSkipSurvivesRelaunch() {
+        launchHostWithURLParsing()
+        app.buttons["host-onboarding-skip"].tap()
+        XCTAssertTrue(app.textFields["URL"].isEnabled)
         app.terminate()
-        // Exercise real queries without hosted services or external lookups.
-        let excludedTools = ["Simple IP Lookup", "Free WHOIS", "WHOIS", "DNS", "Reputation", "Contacts", "Geolocation",
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        openVC("Host")
+        XCTAssertTrue(app.textFields["URL"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["host-start-title"].exists)
+        XCTAssertTrue(app.textFields["URL"].isEnabled)
+        XCTAssertTrue(app.buttons["host-back-to-start"].exists)
+    }
+
+    func testHostOnboardingRestoresPersonalDefaultsAfterDemo() {
+        launchHostWithURLParsing(includeReputation: true)
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["Manage Tools"].tap()
+        app.buttons["tool-settings-reputation"].tap()
+        app.buttons["tool-option-reputation-mode"].tap()
+        app.buttons["Full (2,340 credits)"].tap()
+        assertToolCreditCost(2340)
+        app.navigationBars["Reputation"].buttons.firstMatch.tap()
+        app.buttons["close-host-tool-settings"].tap()
+        let estimate = app.buttons["host-credit-estimate"]
+        XCTAssertEqual(estimate.label, "0 credits (cached)")
+        app.buttons["host-query-submit"].tap()
+        if app.alerts["Error"].waitForExistence(timeout: 3) { app.alerts["Error"].buttons.firstMatch.tap() }
+        let finish = app.buttons["host-finish-onboarding"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 10))
+        finish.tap()
+        let field = app.textFields["URL"]
+        field.clearAndEnterText("example.net")
+        XCTAssertEqual(estimate.label, "2,340 credits")
+    }
+
+    private func launchHostWithURLParsing(includeReputation: Bool = false) {
+        app.terminate()
+        // Most flows need only local URL parsing. The pricing test adds one hosted tool.
+        var excludedTools = ["Simple IP Lookup", "Free WHOIS", "WHOIS", "DNS", "Reputation", "Contacts", "Geolocation",
                              "Website Categorization", "Google Web Risk Lookup API", "NSFW Check", "Domain Availability",
                              "Reverse IP", "Reverse MX", "Reverse NS", "Reverse DNS", "Reverse WHOIS", "Subdomains",
                              "Domains & Subdomains Discovery", "IP Netblocks", "SSL Certificates", "Threat Intelligence",
                              "Website Screenshot", "Domain Info", "VPN & Proxy Detection", "Website Technologies", "Typosquatting"]
+        if includeReputation { excludedTools.removeAll { $0 == "Reputation" } }
         let disabled = "(" + excludedTools.map { "\"" + $0 + "\"" }.joined(separator: ",") + ")"
         app.launchArguments += ["-hostviewmodel.hidden", disabled]
         app.launch()
@@ -112,7 +187,7 @@ class EC3730UITests: XCTestCase {
     }
 
     func testHostInteractiveOnboardingPreviewsPaidDataWithoutChangingFreeChoice() {
-        launchHostWithURLParsingOnly()
+        launchHostWithURLParsing()
         XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("1 of 6"))
         advanceHostOnboarding()
         let questions = ["Would you trust an email from this domain?", "What can HTTPS tell you?",
@@ -230,7 +305,7 @@ class EC3730UITests: XCTestCase {
     }
 
     func testHostExpandedOnboardingOffersPlansAndEnablesPaidTools() {
-        launchHostWithURLParsingOnly()
+        launchHostWithURLParsing()
         app.buttons["host-query-submit"].tap()
         XCTAssertTrue(app.buttons["host-expand-onboarding"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["host-minimize-onboarding"].exists)
@@ -263,7 +338,7 @@ class EC3730UITests: XCTestCase {
     }
 
     func testHostSettingsReplayFullOnboardingAfterFinishingIt() {
-        launchHostWithURLParsingOnly()
+        launchHostWithURLParsing()
         let field = app.textFields["URL"]
         XCTAssertEqual(field.value as? String, "example.com")
         XCTAssertFalse(field.isEnabled)
@@ -314,7 +389,7 @@ class EC3730UITests: XCTestCase {
     }
 
     func testHostStartKeepsOnboardingBesideResultsAndQueriesTheFreeExample() {
-        launchHostWithURLParsingOnly()
+        launchHostWithURLParsing()
         XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
         let field = app.textFields["URL"]
         XCTAssertEqual(field.value as? String, "example.com")
@@ -375,7 +450,7 @@ class EC3730UITests: XCTestCase {
     }
 
     func testHostOnboardingDragsAndPinsAboveResults() {
-        launchHostWithURLParsingOnly()
+        launchHostWithURLParsing()
         app.buttons["host-query-submit"].tap()
         let guide = app.buttons["host-companion-guide"]
         let continueGuide = app.buttons["host-companion-paid-tools"]
@@ -465,7 +540,7 @@ class EC3730UITests: XCTestCase {
         app.buttons["close-host-guide"].tap()
         XCTAssertFalse(app.navigationBars["Host Guide"].exists)
 
-        launchHostWithURLParsingOnly()
+        launchHostWithURLParsing()
         app.buttons["host-query-submit"].tap()
         let companion = app.buttons["host-companion-guide"]
         XCTAssertTrue(companion.waitForExistence(timeout: 5))

@@ -24,7 +24,6 @@ struct HostView: View {
     }
 
     @State var dismissKeyboard = UUID()
-    var defaultUrl = CachedLookupPolicy.exampleInput
 
     @State var showErrors = false
     @State var errors: [Error]?
@@ -44,18 +43,8 @@ struct HostView: View {
 
     @StateObject var demoSheetModel = DemoSheet()
 
-    private var lookupURL: URL? {
-        CachedLookupPolicy.inputURL(isOnboardingDemo ? CachedLookupPolicy.exampleInput : draft.text, defaultText: defaultUrl)
-    }
-
     private var isOnboardingDemo: Bool {
-        draft.showsOnboarding && draft.onboarding.step != .personalize && (showsStart || !draft.showsTools)
-    }
-
-    private var lookupToolOverrides: HostToolPreferences {
-        var options = draft.toolOverrides
-        if isOnboardingDemo { options.useDefaultRequestSettings(inheriting: toolDefaults) }
-        return options
+        draft.onboarding.step != .personalize && (showsStart || (hasLookupContent && draft.mode == .guided))
     }
 
     private var hasLookupContent: Bool {
@@ -72,7 +61,7 @@ struct HostView: View {
     private var usesOnlyFreeTools: Bool { !model.hasPaidTools(toolOverrides: draft.toolOverrides) }
 
     private var showsStart: Bool {
-        showFullOnboarding || (!hasLookupContent && !draft.showsTools && !model.sections.isEmpty)
+        showFullOnboarding || (!hasLookupContent && draft.mode == .guided && !model.sections.isEmpty)
     }
 
     private var listPreamble: AnyView? {
@@ -94,7 +83,7 @@ struct HostView: View {
                     showGuide = true
                 } browseTools: {
                     resumeFromOnboarding()
-                    draft.showsTools = true
+                    draft.mode = .browsing
                 }
             } else if model.sections.isEmpty {
                 ContentUnavailableView {
@@ -113,11 +102,11 @@ struct HostView: View {
                     Button("Show All Tools") { model.hiddenTools = [] }
                 }
             }
-            if !showFullOnboarding, !hasLookupContent, draft.showsTools {
+            if !showFullOnboarding, !hasLookupContent, draft.mode != .guided {
                 HStack {
                     Text("Tools").font(.title2.bold())
                     Spacer()
-                    Button("Back to Start") { draft.showsTools = false }
+                    Button("Back to Start") { draft.restartOnboarding() }
                         .accessibilityIdentifier("host-back-to-start")
                 }
             }
@@ -125,9 +114,11 @@ struct HostView: View {
     }
 
     var body: some View {
-        let requestOptions = lookupToolOverrides
+        let request = draft.lookupRequest(demo: isOnboardingDemo, preferences: toolDefaults)
+        let lookupURL = request.url
+        let requestOptions = request.options
         let queryBar = HostLookupBarView(text: isOnboardingDemo ? .constant(CachedLookupPolicy.exampleInput) : $draft.text,
-                                         defaultText: defaultUrl, isQuerying: model.isQuerying,
+                                         defaultText: CachedLookupPolicy.exampleInput, isQuerying: model.isQuerying,
                                          creditBalance: store.creditBalance,
                                          isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: requestOptions),
                                          usesOnlyFreeTools: usesOnlyFreeTools, isOnboardingDemo: isOnboardingDemo,
@@ -141,14 +132,14 @@ struct HostView: View {
                                                  return
                                              }
                                              scheduledQuery = ScheduledQuery(url: url, nextRun: Date(timeIntervalSinceNow: 3600),
-                                                                             model: model, overrides: draft.toolOverrides)
+                                                                             model: model, overrides: requestOptions)
                                          }) {
-            Task { await lookup() }
+            Task { await lookup(request) }
         }
         ZStack {
             // Retain the results controller when the guide expands.
             if !showsStart || hasLookupContent {
-                HostResultsList(sections: hasLookupContent || draft.showsTools ? model.visibleSections : [],
+                HostResultsList(sections: model.visibleSections,
                                 preamble: showsStart ? nil : listPreamble, header: { section in
                                     AnyView(section.listHeader
                                         .environment(\.hostUsesFreeCache, section.sectionModel.usesFreeCache(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: requestOptions)))
@@ -183,7 +174,7 @@ struct HostView: View {
                 .transition(.opacity)
                 .zIndex(1)
             }
-            if hasLookupContent, draft.showsOnboarding, !showsStart {
+            if hasLookupContent, draft.mode != .dismissed, !showsStart {
                 HostOnboardingOverlay(pinnedEdge: $draft.onboardingPin,
                                       transitionNamespace: onboardingTransition,
                                       step: draft.onboarding.step,
@@ -195,7 +186,7 @@ struct HostView: View {
                                       continueGuide: {
                                           showFullOnboarding = true
                                       },
-                                      finish: { draft.showsOnboarding = false })
+                                      finish: skipOnboarding)
                     .transition(.opacity)
                     .zIndex(1)
             }
@@ -219,8 +210,7 @@ struct HostView: View {
         .onChange(of: onboardingReplay, initial: true) { _, replay in
             guard draft.onboardingReplay != replay else { return }
             draft.onboardingReplay = replay
-            draft.onboarding.step = .explore
-            draft.showsOnboarding = true
+            draft.restartOnboarding()
         }
         .navigationBarTitle("Host Information", displayMode: .inline)
         .toolbar {
@@ -234,7 +224,7 @@ struct HostView: View {
             ToolbarItem(id: "host-tool-filter", placement: .topBarTrailing) {
                 HostToolFilterMenu(showSettings: $showToolSettings, showToolOnboarding: $showToolOnboarding) {
                     if hasLookupContent, !showFullOnboarding {
-                        draft.showsOnboarding = true
+                        if draft.mode == .dismissed { draft.mode = .browsing }
                     } else {
                         showGuide = true
                     }
@@ -315,26 +305,8 @@ struct HostView: View {
         })
     }
 
-    /// query and set errors (if applicable)  upon completion
-    func lookup() async {
-        await query { errors in
-            guard errors.isEmpty else {
-                self.errors = errors
-                showErrors = true
-                return
-            }
-        }
-    }
-
-    func cancel() {
-        model.cancel()
-    }
-
     private func resumeFromOnboarding() {
-        guard showFullOnboarding else { return }
         showFullOnboarding = false
-        draft.showsTools = false
-        draft.showsOnboarding = true
     }
 
     private func enablePaidTools() {
@@ -344,7 +316,7 @@ struct HostView: View {
 
     private func enterOwnDomain() {
         resumeFromOnboarding()
-        draft.showsTools = true
+        draft.mode = .browsing
         focusDomainRequest = UUID()
     }
 
@@ -353,53 +325,47 @@ struct HostView: View {
         model.applyToolPreset(freeOnly: true)
         draft.toolOverrides.includeAllTools()
         enterOwnDomain()
-        draft.showsOnboarding = false
+        draft.mode = .dismissed
     }
 
     private func skipOnboarding() {
         resumeFromOnboarding()
-        draft.showsTools = true
-        draft.showsOnboarding = false
+        draft.mode = .dismissed
     }
 
     @MainActor
     private func selectExample(_ input: String) {
-        guard !model.isQuerying,
-              let url = CachedLookupPolicy.inputURL(input),
-              CachedLookupPolicy.target(for: url) != nil else { return }
+        guard !model.isQuerying, hasLookupContent, !showFullOnboarding,
+              input == CachedLookupPolicy.exampleInput else { return }
         draft.text = input
-        draft.onboarding.exampleInput = input
-        draft.selectedExample = input
-        draft.toolOverrides.useDefaultRequestSettings(inheriting: toolDefaults)
-        if hasLookupContent, !showFullOnboarding {
-            Task { await lookup() }
-        }
+        let request = draft.lookupRequest(demo: true, preferences: toolDefaults)
+        Task { await lookup(request) }
     }
 
-    /// iOS 15 todo: https://www.hackingwithswift.com/quick-start/swiftui/how-to-take-action-when-the-user-submits-a-textfield
     @MainActor
-    func query(completion block: (([Error]) -> Void)? = nil) async {
-        guard let url = lookupURL else {
+    private func lookup(_ request: HostPageState.LookupRequest) async {
+        guard let url = request.url else {
             errors = [URLError(.badURL)]
             showErrors = true
             return
         }
 
+        // Check again at dispatch in case saved tool options changed since the bar rendered.
+        if request.isDemo, !request.qualifiesForFreeDemo(in: model) {
+            errors = [CachedLookupPolicy.unavailable]
+            showErrors = true
+            return
+        }
+
         let wasShowingFullOnboarding = showFullOnboarding
-        let isDemoLookup = isOnboardingDemo
-        let requestOptions = lookupToolOverrides
-        if isDemoLookup {
-            // Keep step 1 visible while loading; results reveal step 2 only after completion.
+        let startedInGuide = request.isDemo && showsStart
+        if startedInGuide {
+            // Keep the introduction visible until this lookup produces results.
             showFullOnboarding = true
-            draft.showsTools = false
-        } else {
+        } else if !request.isDemo {
             resumeFromOnboarding()
         }
-        let keepsExampleOptions = isDemoLookup || draft.selectedExample.map { CachedLookupPolicy.inputURL($0) == url } == true
-            && model.sections.allSatisfy {
-                model.configuration(for: $0.sectionModel, overrides: draft.toolOverrides)?.usesDefaultRequestSettings != false
-            }
-        await model.query(url: url, toolOverrides: requestOptions, completion: { outcome in
+        await model.query(url: url, toolOverrides: request.options) { outcome in
             let actualErrors = outcome.errors.filter {
                 if let se = $0 as? MoreStoreKitError {
                     return se != .NotPurchased
@@ -408,14 +374,11 @@ struct HostView: View {
             }
 
             if case .completed = outcome {
-                if isDemoLookup {
-                    let hasResults = model.sections.contains { $0.sectionModel.latestData != nil }
-                    draft.onboarding.completeDemoLookup(url: url, hasResults: hasResults)
-                    showFullOnboarding = draft.onboarding.step == .explore
-                }
-                draft.toolOverrides = .init()
-                if keepsExampleOptions {
-                    draft.toolOverrides.useDefaultRequestSettings(inheriting: toolDefaults)
+                if request.isDemo {
+                    draft.onboarding.completeDemoLookup(url: url, hasResults: hasExampleResults)
+                    if startedInGuide, draft.onboarding.step != .explore { resumeFromOnboarding() }
+                } else {
+                    draft.toolOverrides = .init()
                 }
                 var datas = Set<HostData>()
                 for section in model.sections {
@@ -429,8 +392,11 @@ struct HostView: View {
                 showFullOnboarding = true
             }
 
-            block?(actualErrors)
-        })
+            if !actualErrors.isEmpty {
+                errors = actualErrors
+                showErrors = true
+            }
+        }
     }
 }
 
@@ -550,12 +516,55 @@ struct ContentView_Previews: PreviewProvider {
 
 @Observable
 final class HostPageState {
+    enum Mode {
+        case guided, browsing, dismissed
+    }
+
+    struct LookupRequest {
+        let url: URL?
+        let options: HostToolPreferences
+        let isDemo: Bool
+
+        @MainActor
+        func qualifiesForFreeDemo(in model: HostViewModel) -> Bool {
+            guard CachedLookupPolicy.target(for: url) != nil else { return false }
+            return !model.hasPaidTools(toolOverrides: options) || model.usesFreeCache(for: url, toolOverrides: options)
+        }
+    }
+
     var text = ""
     var toolOverrides = HostToolPreferences()
-    var showsTools = false
-    var showsOnboarding = true
+    var mode: Mode {
+        didSet {
+            if mode != oldValue {
+                defaults.set(mode == .dismissed, forKey: HostOnboardingPreferences.dismissedKey)
+            }
+        }
+    }
+
     var onboardingPin: HostOnboardingPin = .bottom
-    var selectedExample: String?
     var onboarding = HostOnboardingFlow()
-    var onboardingReplay: Int?
+    var onboardingReplay: Int
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        onboardingReplay = defaults.integer(forKey: HostOnboardingPreferences.replayKey)
+        let dismissed = defaults.bool(forKey: HostOnboardingPreferences.dismissedKey)
+        mode = dismissed && !defaults.bool(forKey: HostOnboardingPreferences.showFullKey) ? .dismissed : .guided
+    }
+
+    @MainActor
+    func restartOnboarding() {
+        mode = .guided
+        onboarding.step = .explore
+    }
+
+    /// Capture the target and options together. A demo must never consume the user's next lookup.
+    func lookupRequest(demo: Bool, preferences: HostToolPreferences) -> LookupRequest {
+        var options = toolOverrides
+        if demo { options.useDefaultRequestSettings(inheriting: preferences) }
+        let url = CachedLookupPolicy.inputURL(demo ? CachedLookupPolicy.exampleInput : text)
+        return LookupRequest(url: url, options: options, isDemo: demo)
+    }
 }

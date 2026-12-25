@@ -3,6 +3,7 @@ import SwiftUI
 enum HostOnboardingPreferences {
     static let showFullKey = "host.onboarding.showFull"
     static let replayKey = "host.onboarding.replay"
+    static let dismissedKey = "host.onboarding.dismissed"
 }
 
 enum HostOnboardingStep: Int, CaseIterable {

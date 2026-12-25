@@ -3,6 +3,67 @@ import XCTest
 
 @MainActor
 final class HostToolSettingsTests: XCTestCase {
+    func testDemoRequestKeepsPersonalTargetAndNextLookupOptionsSeparate() throws {
+        let suite = "HostDemoRequest.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let draft = HostPageState(defaults: defaults)
+        draft.text = "example.net"
+        let saved = preferences(.reputation, ["mode": "full"])
+        draft.toolOverrides = preferences(.whois, ["freshness": "live"])
+        try draft.toolOverrides.set("0", for: .dns, option: XCTUnwrap(HostTool.dns.options.first { $0.id == "enabled" }))
+
+        let demo = draft.lookupRequest(demo: true, preferences: saved)
+        XCTAssertEqual(demo.url?.host, "example.com")
+        XCTAssertTrue(demo.isDemo)
+        XCTAssertFalse(demo.options.configuration(for: .dns, inheriting: saved).isEnabled)
+        for tool in HostTool.allCases {
+            let configuration = demo.options.configuration(for: tool, inheriting: saved)
+            XCTAssertNotNil(CachedLookupPolicy.target(for: demo.url, configuration: configuration), tool.rawValue)
+        }
+
+        let personal = draft.lookupRequest(demo: false, preferences: saved)
+        XCTAssertEqual(personal.url?.host, "example.net")
+        XCTAssertFalse(personal.isDemo)
+        XCTAssertEqual(personal.options.configuration(for: .reputation, inheriting: saved).values["mode"], "full")
+        XCTAssertEqual(personal.options.configuration(for: .whois, inheriting: saved).values["freshness"], "live")
+        XCTAssertFalse(personal.options.configuration(for: .dns, inheriting: saved).isEnabled)
+    }
+
+    func testDismissedGuideStaysClosedUntilExplicitReplay() throws {
+        let suite = "HostGuideReplay.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(3, forKey: HostOnboardingPreferences.replayKey)
+        let draft = HostPageState(defaults: defaults)
+        XCTAssertEqual(draft.mode, .guided)
+        draft.mode = .dismissed
+        let reopened = HostPageState(defaults: defaults)
+        XCTAssertEqual(reopened.mode, .dismissed)
+        XCTAssertEqual(reopened.onboardingReplay, 3)
+        reopened.restartOnboarding()
+        XCTAssertEqual(reopened.mode, .guided)
+        XCTAssertEqual(reopened.onboarding.step, .explore)
+        XCTAssertEqual(HostPageState(defaults: defaults).mode, .guided)
+    }
+
+    func testDemoChecksCacheEligibilityAgainBeforeDispatch() throws {
+        let suite = "HostDemoDispatch.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let draft = HostPageState(defaults: defaults)
+        let model = HostViewModel(defaults: defaults)
+        let demo = draft.lookupRequest(demo: true, preferences: model.savedToolPreferences)
+        XCTAssertTrue(demo.qualifiesForFreeDemo(in: model))
+        defaults.set(preferences(.reputation, ["mode": "full"]).rawValue, forKey: HostToolPreferences.defaultsKey)
+        XCTAssertFalse(demo.qualifiesForFreeDemo(in: model), "A stale estimate must never allow a paid demo")
+        XCTAssertTrue(draft.lookupRequest(demo: true, preferences: model.savedToolPreferences).qualifiesForFreeDemo(in: model))
+        model.applyToolPreset(freeOnly: true)
+        XCTAssertTrue(demo.qualifiesForFreeDemo(in: model))
+        draft.text = "example.net"
+        XCTAssertFalse(draft.lookupRequest(demo: false, preferences: model.savedToolPreferences).qualifiesForFreeDemo(in: model))
+    }
+
     func testOnboardingAdvancesOnlyAfterACompletedExampleLookup() throws {
         let flow = HostOnboardingFlow()
         let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
