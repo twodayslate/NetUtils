@@ -8,6 +8,7 @@ struct HostLookupBarView: View {
     var isServerCached = false
     var usesOnlyFreeTools = false
     var isOnboardingDemo = false
+    var welcomeFlow: HostOnboardingFlow?
     @Binding var focusRequest: UUID?
     var creditTools: [HostCreditToolCost] = []
     var configureTools: () -> Void = {}
@@ -17,6 +18,8 @@ struct HostLookupBarView: View {
     @FocusState private var isFocused: Bool
     @State private var showCreditSummary = false
     @Namespace private var creditTransition
+    @Namespace private var actionTransition
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var actionLayout: AnyLayout {
@@ -43,134 +46,15 @@ struct HostLookupBarView: View {
 
     var body: some View {
         GlassCapsuleBar(isInteractive: true, shape: AnyShape(RoundedRectangle(cornerRadius: 28))) {
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    TextField(defaultText, text: $text)
-                        .textFieldStyle(.plain)
-                        .disabled(isOnboardingDemo)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .disableAutocorrection(true)
-                        .submitLabel(.go)
-                        .focused($isFocused)
-                        .task(id: focusRequest) {
-                            guard focusRequest != nil else { return }
-                            // The onboarding page can be replaced during this handoff.
-                            // Request focus after the field has joined the new hierarchy.
-                            await Task.yield()
-                            guard !Task.isCancelled else { return }
-                            isFocused = true
-                            focusRequest = nil
-                        }
-                        .onSubmit(submit)
-                        .accessibilityLabel("URL")
-                        .frame(minHeight: 44)
-
-                    if !text.isEmpty, !isOnboardingDemo {
-                        Button {
-                            text = ""
-                            isFocused = true
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                                .frame(minWidth: 44, minHeight: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Clear URL")
-                    }
-                }
-                .padding(.leading, 14)
-
-                actionLayout {
-                    if usesOnlyFreeTools {
-                        Button {
-                            isFocused = false
-                            explainMissingData()
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                if showsDemoCreditOffer {
-                                    HostDemoCreditOffer(normalCost: normalCreditCost)
-                                }
-                                Label("Missing data", systemImage: "exclamationmark.triangle.fill")
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Free tools only. Missing important data.")
-                        .accessibilityValue(showsDemoCreditOffer ? Text("Free now. No credits used for the example.com demo.") : Text(""))
-                        .accessibilityHint("See which data is missing and choose additional tools")
-                        .accessibilityIdentifier("host-limited-data-warning")
-                    } else {
-                        Button {
-                            isFocused = false
-                            showCreditSummary = true
-                        } label: {
-                            HStack {
-                                if showsDemoCreditOffer {
-                                    HostDemoCreditOffer(normalCost: normalCreditCost)
-                                } else {
-                                    HostCreditIndicator(balance: creditBalance, maximumCost: maximumCreditCost, isServerCached: isServerCached)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .matchedTransitionSource(id: "host-credit-summary", in: creditTransition)
-                        .accessibilityIdentifier("host-credit-estimate")
-                        .accessibilityHint("Show the credit balance and lookup cost breakdown")
-                    }
-
-                    HStack(spacing: 8) {
-                        if !isOnboardingDemo {
-                            Button {
-                                isFocused = false
-                                configureTools()
-                            } label: {
-                                Image(systemName: "slider.horizontal.3")
-                                    .foregroundStyle(.tint)
-                                    .frame(minWidth: 44, minHeight: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(isQuerying)
-                            .accessibilityLabel("Tools")
-                            .accessibilityIdentifier("host-query-tools")
-                            .accessibilityHint("Choose tools and options for this lookup only")
-
-                            Button {
-                                isFocused = false
-                                scheduleQuery()
-                            } label: {
-                                Image(systemName: "calendar.badge.plus")
-                                    .foregroundStyle(.tint)
-                                    .frame(minWidth: 44, minHeight: 44)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(isQuerying)
-                            .accessibilityLabel("Schedule Query")
-                            .accessibilityIdentifier("host-schedule-query")
-                        }
-
-                        GlassBarButton(
-                            title: "Lookup",
-                            systemImage: "paperplane.fill",
-                            isLoading: isQuerying,
-                            action: submit
-                        )
-                        .disabled(!canAffordLookup)
-                        .accessibilityIdentifier("host-query-submit")
-                        .accessibilityHint(isOnboardingDemo ? Text("Run the free example.com demo to continue onboarding") : Text("Run the selected tools for this URL"))
-                        .anchorPreference(key: HostDemoLookupBounds.self, value: .bounds) { [.button: $0] }
-                    }
-                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, alignment: .trailing)
-                }
-                .padding(.leading, 14)
+            // Keep the surface and glass container alive across both onboarding pages.
+            if let welcomeFlow {
+                HostWelcomeActions(flow: welcomeFlow, transitionNamespace: actionTransition)
+            } else {
+                queryControls
             }
         }
+        .animation(reduceMotion ? .easeInOut(duration: 0.18) : .spring(response: 0.48, dampingFraction: 0.88),
+                   value: welcomeFlow != nil)
         .transformAnchorPreference(key: HostDemoLookupBounds.self, value: .bounds) { anchors, bounds in
             anchors[.bar] = bounds
         }
@@ -179,6 +63,140 @@ struct HostLookupBarView: View {
                 .navigationTransition(.zoom(sourceID: "host-credit-summary", in: creditTransition))
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+    }
+
+    private var queryControls: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                TextField(defaultText, text: $text)
+                    .textFieldStyle(.plain)
+                    .disabled(isOnboardingDemo)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .disableAutocorrection(true)
+                    .submitLabel(.go)
+                    .focused($isFocused)
+                    .task(id: focusRequest) {
+                        guard focusRequest != nil else { return }
+                        // The onboarding page can be replaced during this handoff.
+                        // Request focus after the field has joined the new hierarchy.
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        isFocused = true
+                        focusRequest = nil
+                    }
+                    .onSubmit(submit)
+                    .accessibilityLabel("URL")
+                    .frame(minHeight: 44)
+
+                if !text.isEmpty, !isOnboardingDemo {
+                    Button {
+                        text = ""
+                        isFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear URL")
+                }
+            }
+            .padding(.leading, 14)
+
+            actionLayout {
+                if usesOnlyFreeTools {
+                    Button {
+                        isFocused = false
+                        explainMissingData()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            if showsDemoCreditOffer {
+                                HostDemoCreditOffer(normalCost: normalCreditCost)
+                            }
+                            Label("Missing data", systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Free tools only. Missing important data.")
+                    .accessibilityValue(showsDemoCreditOffer ? Text("Free now. No credits used for the example.com demo.") : Text(""))
+                    .accessibilityHint("See which data is missing and choose additional tools")
+                    .accessibilityIdentifier("host-limited-data-warning")
+                } else {
+                    Button {
+                        isFocused = false
+                        showCreditSummary = true
+                    } label: {
+                        HStack {
+                            if showsDemoCreditOffer {
+                                HostDemoCreditOffer(normalCost: normalCreditCost)
+                            } else {
+                                HostCreditIndicator(balance: creditBalance, maximumCost: maximumCreditCost, isServerCached: isServerCached)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .matchedTransitionSource(id: "host-credit-summary", in: creditTransition)
+                    .accessibilityIdentifier("host-credit-estimate")
+                    .accessibilityHint("Show the credit balance and lookup cost breakdown")
+                }
+
+                HStack(spacing: 8) {
+                    if !isOnboardingDemo {
+                        Button {
+                            isFocused = false
+                            configureTools()
+                        } label: {
+                            Image(systemName: "slider.horizontal.3")
+                                .foregroundStyle(.tint)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isQuerying)
+                        .accessibilityLabel("Tools")
+                        .accessibilityIdentifier("host-query-tools")
+                        .accessibilityHint("Choose tools and options for this lookup only")
+
+                        Button {
+                            isFocused = false
+                            scheduleQuery()
+                        } label: {
+                            Image(systemName: "calendar.badge.plus")
+                                .foregroundStyle(.tint)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isQuerying)
+                        .accessibilityLabel("Schedule Query")
+                        .accessibilityIdentifier("host-schedule-query")
+                    }
+
+                    GlassBarButton(
+                        title: "Lookup",
+                        systemImage: "paperplane.fill",
+                        isLoading: isQuerying,
+                        action: submit
+                    )
+                    .glassEffectID("host-primary-action", in: actionTransition)
+                    .glassEffectTransition(reduceMotion ? .materialize : .identity)
+                    .matchedGeometryEffect(id: "host-primary-action-frame", in: actionTransition,
+                                           properties: reduceMotion ? [] : .frame)
+                    .disabled(!canAffordLookup)
+                    .accessibilityIdentifier("host-query-submit")
+                    .accessibilityHint(isOnboardingDemo ? Text("Run the free example.com demo to continue onboarding") : Text("Run the selected tools for this URL"))
+                    .anchorPreference(key: HostDemoLookupBounds.self, value: .bounds) { [.button: $0] }
+                }
+                .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, alignment: .trailing)
+            }
+            .padding(.leading, 14)
         }
     }
 

@@ -531,6 +531,8 @@ private struct HostWelcomeStep: View {
 
 struct HostWelcomeActions: View {
     @Bindable var flow: HostOnboardingFlow
+    let transitionNamespace: Namespace.ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 4) {
@@ -538,8 +540,13 @@ struct HostWelcomeActions: View {
                 Label("Continue", systemImage: "arrow.right")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.capsule)
             .controlSize(.large)
+            .glassEffectID("host-primary-action", in: transitionNamespace)
+            .glassEffectTransition(reduceMotion ? .materialize : .identity)
+            .matchedGeometryEffect(id: "host-primary-action-frame", in: transitionNamespace,
+                                   properties: reduceMotion ? [] : .frame)
             .disabled(flow.goal == nil)
             .accessibilityIdentifier("host-onboarding-goal-continue")
             Button("Just show me around") {
@@ -549,10 +556,8 @@ struct HostWelcomeActions: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .accessibilityIdentifier("host-onboarding-goal-skip")
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 12)
-        .padding(.bottom, 4)
-        .background(.regularMaterial)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
     }
 }
 

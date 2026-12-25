@@ -117,6 +117,7 @@ struct HostView: View {
                                          creditBalance: store.creditBalance,
                                          isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: requestOptions),
                                          usesOnlyFreeTools: usesOnlyFreeTools, isOnboardingDemo: isOnboardingDemo,
+                                         welcomeFlow: showsStart && draft.onboarding.step == .welcome ? draft.onboarding : nil,
                                          focusRequest: $focusDomainRequest,
                                          creditTools: model.sections.map { section in
                                              let configuration = section.sectionModel.service.hostTool.map {
@@ -197,9 +198,7 @@ struct HostView: View {
                    value: showsStart)
         .safeAreaBar(edge: .bottom, spacing: 0) {
             Group {
-                if showsStart, draft.onboarding.step == .welcome {
-                    HostWelcomeActions(flow: draft.onboarding)
-                } else if showsStart {
+                if showsStart {
                     queryBar
                 } else {
                     HostScrollEdgeBar(interaction: queryEdgeInteraction) { queryBar }
