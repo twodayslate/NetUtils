@@ -19,8 +19,8 @@ struct HostView: View {
 
     @Bindable var draft: HostPageState
 
-    init(draft: HostPageState = HostPageState()) {
-        self.draft = draft
+    init(draft: HostPageState? = nil) {
+        self.draft = draft ?? HostPageState()
     }
 
     @State var dismissKeyboard = UUID()
@@ -30,7 +30,7 @@ struct HostView: View {
     @State private var showHistory = false
     @State private var showToolSettings = false
     @State private var showQueryTools = false
-    @State private var showGuide = false
+    @State private var showSkipConfirmation = false
     @State private var showToolOnboarding = false
     @State private var showCreditPlans = false
     @State private var scheduledQuery: ScheduledQuery?
@@ -40,6 +40,7 @@ struct HostView: View {
     @AppStorage(HostOnboardingPreferences.showFullKey) private var showFullOnboarding = false
     @AppStorage(HostOnboardingPreferences.replayKey) private var onboardingReplay = 0
     @State private var focusDomainRequest: UUID?
+    @State private var queryButtonIsReady = false
 
     @StateObject var demoSheetModel = DemoSheet()
 
@@ -79,12 +80,7 @@ struct HostView: View {
                               hasSubscription: store.owns(.credits), isQuerying: model.isQuerying,
                               enablePaidTools: enablePaidTools, viewPlans: { showCreditPlans = true },
                               focusDomain: enterOwnDomain, continueWithFreeTools: continueWithFreeTools,
-                              skip: skipOnboarding) {
-                    showGuide = true
-                } browseTools: {
-                    resumeFromOnboarding()
-                    draft.mode = .browsing
-                }
+                              skip: { showSkipConfirmation = true })
             } else if model.sections.isEmpty {
                 ContentUnavailableView {
                     Label("No Enabled Tools", systemImage: "wrench.and.screwdriver")
@@ -122,9 +118,16 @@ struct HostView: View {
                                          creditBalance: store.creditBalance,
                                          isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: requestOptions),
                                          usesOnlyFreeTools: usesOnlyFreeTools, isOnboardingDemo: isOnboardingDemo,
+                                         welcomeFlow: showsStart && draft.onboarding.step == .welcome ? draft.onboarding : nil,
+                                         queryButtonIsReady: $queryButtonIsReady,
                                          focusRequest: $focusDomainRequest,
-                                         creditTools: model.sections.map {
-                                             HostCreditToolCost(name: $0.sectionModel.title, sourceName: $0.sectionModel.sourceLabel, credits: $0.sectionModel.creditCost(for: lookupURL, configuration: $0.sectionModel.service.hostTool.map { requestOptions.configuration(for: $0, inheriting: toolDefaults) }))
+                                         creditTools: model.sections.map { section in
+                                             let configuration = section.sectionModel.service.hostTool.map {
+                                                 requestOptions.configuration(for: $0, inheriting: toolDefaults)
+                                             }
+                                             return HostCreditToolCost(name: section.sectionModel.title, sourceName: section.sectionModel.sourceLabel,
+                                                                       credits: section.sectionModel.creditCost(for: lookupURL, configuration: configuration),
+                                                                       normalCredits: section.sectionModel.creditCost(for: nil, configuration: configuration))
                                          }, configureTools: { showQueryTools = true }, explainMissingData: { showToolOnboarding = true }, scheduleQuery: {
                                              guard let url = lookupURL else {
                                                  errors = [URLError(.badURL)]
@@ -178,6 +181,8 @@ struct HostView: View {
                 HostOnboardingOverlay(pinnedEdge: $draft.onboardingPin,
                                       transitionNamespace: onboardingTransition,
                                       step: draft.onboarding.step,
+                                      stepNumber: draft.onboarding.stepNumber,
+                                      stepCount: draft.onboarding.steps.count,
                                       usesOnlyFreeTools: usesOnlyFreeTools,
                                       hasExampleResults: hasExampleResults,
                                       isQuerying: model.isQuerying,
@@ -203,7 +208,17 @@ struct HostView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { queryBarHeight = $0 }
             .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("host-query-bar")
+            .accessibilityIdentifier(showsStart && draft.onboarding.step == .welcome ? "host-onboarding-goal-actions" : "host-query-bar")
+        }
+        .overlayPreferenceValue(HostDemoLookupBounds.self) { anchors in
+            GeometryReader { geometry in
+                if showsStart, draft.onboarding.step == .explore, !model.isQuerying, queryButtonIsReady,
+                   let button = anchors[.button], let bar = anchors[.bar] {
+                    HostDemoLookupPrompt(buttonFrame: geometry[button], barFrame: geometry[bar],
+                                         containerSize: geometry.size)
+                }
+            }
+            .allowsHitTesting(false)
         }
         .background(Color(UIColor.systemGroupedBackground))
         .task { draft.onboarding.prepareTools() }
@@ -212,13 +227,21 @@ struct HostView: View {
             draft.onboardingReplay = replay
             draft.restartOnboarding()
         }
-        .navigationBarTitle("Host Information", displayMode: .inline)
+        .navigationTitle(showsStart ? Text("Host Guide") : Text("Host Information"))
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if showFullOnboarding, hasLookupContent {
+            if showsStart {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Results", systemImage: "pip.enter", action: resumeFromOnboarding)
-                        .accessibilityLabel("Back to Results")
-                        .accessibilityIdentifier("host-return-to-results")
+                    Button {
+                        resumeFromOnboarding()
+                        if !hasLookupContent { draft.mode = .browsing }
+                    } label: {
+                        Label {
+                            Text(hasLookupContent ? LocalizedStringResource("Back to Results") : LocalizedStringResource("Browse Tools"))
+                        } icon: { Image(systemName: "pip.enter") }
+                    }
+                    .labelStyle(.iconOnly)
+                    .accessibilityIdentifier(hasLookupContent ? "host-return-to-results" : "host-browse-tools")
                 }
             }
             ToolbarItem(id: "host-tool-filter", placement: .topBarTrailing) {
@@ -226,9 +249,11 @@ struct HostView: View {
                     if hasLookupContent, !showFullOnboarding {
                         if draft.mode == .dismissed { draft.mode = .browsing }
                     } else {
-                        showGuide = true
+                        draft.restartOnboarding()
+                        showFullOnboarding = true
                     }
                 }
+                .disabled(showsStart)
             }
             ToolbarItem(placement: .navigationBarTrailing, content: {
                 Button {
@@ -238,13 +263,11 @@ struct HostView: View {
                 }
                 .accessibilityLabel("History")
                 .accessibilityIdentifier("host-query-history")
+                .disabled(showsStart)
             })
         }
         .sheet(item: $demoSheetModel.model) { model in
             HostViewSectionFocusView(model: model.demoModel, url: model.demoUrl, date: model.demoDate)
-        }
-        .sheet(isPresented: $showGuide) {
-            HostGuideView()
         }
         .sheet(isPresented: $showToolOnboarding) {
             HostToolOnboardingView(isQuerying: model.isQuerying, usesOnlyFreeTools: usesOnlyFreeTools,
@@ -295,6 +318,12 @@ struct HostView: View {
                         }
                     }
             }
+        }
+        .confirmationDialog("Skip the guide?", isPresented: $showSkipConfirmation, titleVisibility: .visible) {
+            Button("Skip Guide", action: skipOnboarding)
+            Button("Continue Guide", role: .cancel) {}
+        } message: {
+            Text("You can reopen the full guide anytime in Settings → Host → Show Onboarding Again.")
         }
         .alert("Error", isPresented: $showErrors, presenting: errors, actions: { _ in
             // Button("Okay", role: .cancel) {}
@@ -514,7 +543,7 @@ struct ContentView_Previews: PreviewProvider {
     }
 }
 
-@Observable
+@MainActor @Observable
 final class HostPageState {
     enum Mode {
         case guided, browsing, dismissed
@@ -543,12 +572,13 @@ final class HostPageState {
     }
 
     var onboardingPin: HostOnboardingPin = .bottom
-    var onboarding = HostOnboardingFlow()
+    var onboarding: HostOnboardingFlow
     var onboardingReplay: Int
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        onboarding = HostOnboardingFlow(defaults: defaults)
         onboardingReplay = defaults.integer(forKey: HostOnboardingPreferences.replayKey)
         let dismissed = defaults.bool(forKey: HostOnboardingPreferences.dismissedKey)
         let completed = defaults.bool(forKey: HostOnboardingPreferences.completedKey)
@@ -567,7 +597,7 @@ final class HostPageState {
         defaults.set(false, forKey: HostOnboardingPreferences.completedKey)
         defaults.set(false, forKey: HostOnboardingPreferences.dismissedKey)
         mode = .guided
-        onboarding.step = .explore
+        onboarding.step = .welcome
     }
 
     /// Capture the target and options together. A demo must never consume the user's next lookup.

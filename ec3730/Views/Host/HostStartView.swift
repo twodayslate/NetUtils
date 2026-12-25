@@ -5,13 +5,15 @@ enum HostOnboardingPreferences {
     static let replayKey = "host.onboarding.replay"
     static let dismissedKey = "host.onboarding.dismissed"
     static let completedKey = "host.onboarding.completed"
+    static let goalKey = "host.onboarding.goal"
 }
 
 enum HostOnboardingStep: Int, CaseIterable {
-    case explore, email, certificates, infrastructure, connections, personalize
+    case welcome, explore, email, certificates, infrastructure, connections, personalize
 
     var title: LocalizedStringResource {
         switch self {
+        case .welcome: "Your goal"
         case .explore: "Explore"
         case .email: "Email"
         case .certificates: "Certificates"
@@ -27,12 +29,94 @@ enum HostOnboardingStep: Int, CaseIterable {
         case .certificates: .security
         case .infrastructure: .infrastructure
         case .connections: .connections
-        case .explore, .personalize: nil
+        case .welcome, .explore, .personalize: nil
+        }
+    }
+}
+
+enum HostOnboardingGoal: String, CaseIterable, Identifiable {
+    case troubleshoot, investigate, research, learn
+    var id: Self { self }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .troubleshoot: "Fix a website or connection"
+        case .investigate: "Check a domain or email"
+        case .research: "Research domains"
+        case .learn: "Learn and explore"
         }
     }
 
-    var next: Self? { Self(rawValue: rawValue + 1) }
-    var previous: Self? { Self(rawValue: rawValue - 1) }
+    var detail: LocalizedStringResource {
+        switch self {
+        case .troubleshoot: "Check DNS, HTTPS, and hosting."
+        case .investigate: "Look into links and senders."
+        case .research: "Map providers and related hosts."
+        case .learn: "See what internet data can tell you."
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .troubleshoot: "wrench.and.screwdriver"
+        case .investigate: "shield.lefthalf.filled"
+        case .research: "point.3.connected.trianglepath.dotted"
+        case .learn: "sparkles"
+        }
+    }
+
+    var investigations: [HostOnboardingStep] {
+        switch self {
+        case .troubleshoot: [.certificates, .infrastructure, .email, .connections]
+        case .investigate, .learn: [.email, .certificates, .infrastructure, .connections]
+        case .research: [.infrastructure, .connections, .certificates, .email]
+        }
+    }
+
+    var demoIntroduction: LocalizedStringResource {
+        switch self {
+        case .troubleshoot: "Start with example.com to see how certificate, network, and email checks can help explain a website issue. Then use the same approach on your own domain."
+        case .investigate: "Start with example.com to see which clues help you investigate an unfamiliar domain or sender. Compare basic results with the context paid tools add."
+        case .research: "Start with example.com to explore its network provider, known subdomains, and other connections. See what paid tools add to a domain's footprint."
+        case .learn: "Explore example.com one clue at a time. We'll explain what basic tools reveal and how paid tools help you dig deeper."
+        }
+    }
+
+    func benefit(for topic: HostOnboardingTopic) -> LocalizedStringResource {
+        switch (self, topic) {
+        case (.troubleshoot, .security): "A browser warning can point to HTTPS configuration. Inspect certificate names and expiration to learn what to check on your own website."
+        case (.troubleshoot, .infrastructure): "Before contacting support, identify the network provider and allocation behind a domain."
+        case (.troubleshoot, .dns): "Mail problems can point to DNS setup. Inspect the mail servers and sender policy to understand which records to check."
+        case (.troubleshoot, .connections): "A website can rely on several hostnames. Discover known subdomains to decide which services to check next."
+        case (.investigate, .dns): "An unexpected sender deserves a closer look. Check the domain's mail servers and sender policy for clues."
+        case (.investigate, .security): "A padlock alone does not establish trust. Inspect the certificate's names, issuer, and expiration for more context."
+        case (.investigate, .infrastructure): "Learn which network provides the infrastructure behind an unfamiliar domain."
+        case (.investigate, .connections): "Explore known subdomains to build context around a domain you're investigating."
+        case (.research, .infrastructure): "Go beyond an IP address to identify the network allocation and infrastructure provider."
+        case (.research, .connections): "Discover known subdomains to map more of a domain's footprint."
+        case (.research, .security): "Inspect certificate names, issuer, and expiration to understand how the domain uses HTTPS."
+        case (.research, .dns): "Mail servers and sender policies reveal another part of a domain's setup."
+        case (.learn, _): topic.benefit
+        }
+    }
+
+    var personalTitle: LocalizedStringResource {
+        switch self {
+        case .troubleshoot: "Diagnose your own domain"
+        case .investigate: "Investigate a domain you care about"
+        case .research: "Build a fuller domain picture"
+        case .learn: "Keep exploring with your own domain"
+        }
+    }
+
+    var personalMessage: LocalizedStringResource {
+        switch self {
+        case .troubleshoot: "Use certificate, network, and email details to investigate an issue on your own domain. Add credits or subscribe to use paid tools, then review the estimate before Lookup."
+        case .investigate: "Bring more context to your next domain or email investigation. Add credits or subscribe for email policies, certificate details, network information, and known subdomains."
+        case .research: "Build on basic registration and address data with network allocations, known subdomains, certificates, and email policies. Add credits or subscribe to research your own domains."
+        case .learn: "Try these investigations on a domain you care about. Add credits or subscribe to explore beyond basic results, and review the estimate before each lookup."
+        }
+    }
 }
 
 enum HostOnboardingTopic: String, CaseIterable, Identifiable {
@@ -103,7 +187,11 @@ final class HostOnboardingFlow {
         let topic: HostOnboardingTopic
     }
 
-    var step: HostOnboardingStep = .explore {
+    var goal: HostOnboardingGoal? {
+        didSet { defaults?.set(goal?.rawValue, forKey: HostOnboardingPreferences.goalKey) }
+    }
+
+    var step: HostOnboardingStep = .welcome {
         didSet {
             guard step != oldValue else { return }
             previewsPaidData = false
@@ -123,28 +211,40 @@ final class HostOnboardingFlow {
     private(set) var availableTools = [HostSectionModel]()
     private var reloadGeneration = 0
     @ObservationIgnored private let lookup: Lookup?
+    @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private var latestRequestID: UUID?
     @ObservationIgnored private var comparisons = [Comparison: (free: HostOnboardingQuerySnapshot, paid: HostOnboardingQuerySnapshot)]()
 
-    nonisolated init(lookup: Lookup? = nil) { self.lookup = lookup }
+    init(defaults: UserDefaults? = nil, lookup: Lookup? = nil) {
+        self.defaults = defaults
+        self.lookup = lookup
+        goal = defaults?.string(forKey: HostOnboardingPreferences.goalKey).flatMap(HostOnboardingGoal.init(rawValue:))
+    }
+
+    var steps: [HostOnboardingStep] {
+        [.welcome, .explore] + (goal ?? .learn).investigations + [.personalize]
+    }
+
+    var stepNumber: Int { (steps.firstIndex(of: step) ?? 0) + 1 }
+    var nextStep: HostOnboardingStep? { steps.dropFirst(stepNumber).first }
 
     var comparisonTaskID: String { "\(exampleInput)|\(topic.rawValue)|\(reloadGeneration)" }
 
-    /// Only a completed example lookup advances the first page.
+    /// Only a completed example lookup advances the demo page.
     func completeDemoLookup(url: URL, hasResults: Bool) {
         guard step == .explore, hasResults, CachedLookupPolicy.target(for: url) != nil else { return }
         previewsPaidData = false
-        step = .email
+        if let nextStep { step = nextStep }
     }
 
     func advance() {
-        guard step != .explore, let next = step.next else { return }
+        guard step != .explore, let next = nextStep else { return }
         step = next
     }
 
     func goBack() {
-        guard let previous = step.previous else { return }
-        step = previous
+        guard let index = steps.firstIndex(of: step), index > 0 else { return }
+        step = steps[index - 1]
     }
 
     func prepareTools() {
@@ -320,7 +420,7 @@ final class HostOnboardingFlow {
     }
 }
 
-/// A manual demo, four investigations, and a choice of tools for the user's domain.
+/// A goal, a manual demo, four investigations, and tools for the user's domain.
 struct HostStartView: View {
     @Bindable var flow: HostOnboardingFlow
     var usesOnlyFreeTools = false
@@ -333,35 +433,35 @@ struct HostStartView: View {
     var focusDomain: () -> Void = {}
     var continueWithFreeTools: () -> Void = {}
     var skip: () -> Void = {}
-    let showGuide: () -> Void
-    let browseTools: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HostOnboardingProgress(step: flow.step, skip: skip)
+            HostOnboardingProgress(step: flow.step, steps: flow.steps, skip: skip)
             switch flow.step {
+            case .welcome:
+                HostWelcomeStep(flow: flow)
             case .explore:
-                HostExploreStep(showGuide: showGuide, browseTools: browseTools)
+                HostExploreStep(goal: flow.goal)
             case .email, .certificates, .infrastructure, .connections:
                 HostCompareStep(flow: flow)
                 Button {
                     flow.advance()
                 } label: {
                     Label {
-                        Text(flow.step == .connections ? LocalizedStringResource("Check My Domain") : LocalizedStringResource("Next Investigation"))
+                        Text(flow.nextStep == .personalize ? LocalizedStringResource("Check My Domain") : LocalizedStringResource("Next Investigation"))
                     } icon: { Image(systemName: "arrow.right") }
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .accessibilityIdentifier("host-onboarding-next")
             case .personalize:
-                HostPersonalizeStep(usesOnlyFreeTools: usesOnlyFreeTools, creditBalance: creditBalance,
+                HostPersonalizeStep(goal: flow.goal, usesOnlyFreeTools: usesOnlyFreeTools, creditBalance: creditBalance,
                                     estimatedPaidCost: estimatedPaidCost, hasSubscription: hasSubscription,
                                     isQuerying: isQuerying, enablePaidTools: enablePaidTools,
                                     viewPlans: viewPlans, focusDomain: focusDomain,
                                     continueWithFreeTools: continueWithFreeTools)
             }
-            if flow.step != .explore {
+            if flow.step != .welcome {
                 Button("Back", systemImage: "chevron.left", action: flow.goBack)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("host-onboarding-back")
@@ -376,12 +476,14 @@ struct HostStartView: View {
 
 private struct HostOnboardingProgress: View {
     let step: HostOnboardingStep
+    let steps: [HostOnboardingStep]
     let skip: () -> Void
 
     var body: some View {
+        let stepNumber = (steps.firstIndex(of: step) ?? 0) + 1
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Step \(step.rawValue + 1) of \(HostOnboardingStep.allCases.count)")
+                Text("Step \(stepNumber) of \(steps.count)")
                     .font(.subheadline.bold())
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("host-onboarding-progress")
@@ -391,9 +493,9 @@ private struct HostOnboardingProgress: View {
                     .accessibilityIdentifier("host-onboarding-skip")
             }
             HStack(spacing: 8) {
-                ForEach(HostOnboardingStep.allCases, id: \.self) { item in
+                ForEach(steps, id: \.self) { item in
                     VStack(alignment: .leading, spacing: 8) {
-                        Capsule().fill(item.rawValue <= step.rawValue ? Color.accentColor : Color.secondary.opacity(0.15))
+                        Capsule().fill(steps.prefix(stepNumber).contains(item) ? Color.accentColor : Color.secondary.opacity(0.15))
                             .frame(height: 4)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -404,9 +506,107 @@ private struct HostOnboardingProgress: View {
     }
 }
 
+private struct HostWelcomeStep: View {
+    @Bindable var flow: HostOnboardingFlow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("What brings you here?")
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("host-start-title")
+            Text("Choose your main goal. We’ll tailor the demo to you.")
+                .foregroundStyle(.secondary)
+            VStack(spacing: 10) {
+                ForEach(HostOnboardingGoal.allCases) { goal in
+                    HostOnboardingGoalButton(goal: goal, isSelected: flow.goal == goal) { flow.goal = goal }
+                }
+            }
+            Text("Saved on this device. Change your answer with Back.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct HostWelcomeActions: View {
+    @Bindable var flow: HostOnboardingFlow
+    let transitionNamespace: Namespace.ID
+    let continueGuide: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Button(action: continueGuide) {
+                Label("Continue", systemImage: "arrow.right")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .glassEffectID("host-primary-action", in: transitionNamespace)
+            .glassEffectTransition(reduceMotion ? .materialize : .identity)
+            .matchedGeometryEffect(id: "host-primary-action-frame", in: transitionNamespace,
+                                   properties: reduceMotion ? [] : .frame)
+            .disabled(flow.goal == nil)
+            .accessibilityIdentifier("host-onboarding-goal-continue")
+            Button("Just show me around") {
+                flow.goal = nil
+                continueGuide()
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .accessibilityIdentifier("host-onboarding-goal-skip")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+    }
+}
+
+private struct HostOnboardingGoalButton: View {
+    let goal: HostOnboardingGoal
+    let isSelected: Bool
+    let select: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        Button(action: select) {
+            HStack(alignment: .top, spacing: 14) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Image(systemName: goal.icon)
+                        .font(.title3)
+                        .foregroundStyle(.tint)
+                        .frame(width: 28)
+                        .frame(minHeight: 28)
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(goal.title).font(.headline).foregroundStyle(.primary)
+                    Text(goal.detail).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.4))
+                    .font(.title3)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .accessibilityHidden(true)
+            }
+            .padding(16)
+            .background(isSelected ? Color.accentColor.opacity(0.08) : Color(uiColor: .secondarySystemGroupedBackground),
+                        in: .rect(cornerRadius: 18))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+            }
+            .contentShape(.rect(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("host-onboarding-goal-\(goal.rawValue)")
+    }
+}
+
 private struct HostExploreStep: View {
-    let showGuide: () -> Void
-    let browseTools: () -> Void
+    let goal: HostOnboardingGoal?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -414,39 +614,129 @@ private struct HostExploreStep: View {
                 .font(.largeTitle.bold())
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("host-start-title")
-            Text("Start with example.com to see how Host works. Then compare basic results with the extra intelligence paid tools provide.")
+            Text(goal?.demoIntroduction ?? LocalizedStringResource("Start with example.com to see how Host works. Then compare basic results with the extra intelligence paid tools provide."))
                 .foregroundStyle(.secondary)
+                .accessibilityIdentifier("host-onboarding-demo-introduction")
             Label("example.com", systemImage: "globe")
                 .font(.title2.bold())
             Text("This demo costs no credits. Hosted results use a shared cache up to 90 days old. Paid lookups for your own domain use credits.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Label("Tap Lookup below to run the demo and continue.", systemImage: "arrow.down.circle.fill")
-                .font(.headline)
-                .foregroundStyle(.tint)
-                .accessibilityIdentifier("host-onboarding-query-instruction")
-            HostOnboardingHelpActions(showGuide: showGuide, browseTools: browseTools)
+            Divider()
+            HostHowItWorks()
+        }
+        // Let the last explanation scroll clear of the floating demo prompt.
+        .padding(.bottom, 180)
+    }
+}
+
+enum HostDemoLookupElement: Hashable {
+    case button, bar
+}
+
+struct HostDemoLookupBounds: PreferenceKey {
+    static var defaultValue: [HostDemoLookupElement: Anchor<CGRect>] { [:] }
+
+    static func reduce(value: inout [HostDemoLookupElement: Anchor<CGRect>],
+                       nextValue: () -> [HostDemoLookupElement: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    }
+}
+
+/// Resolve both anchors outside the scroll view so the tip always meets the real Lookup button.
+struct HostDemoLookupPrompt: View {
+    let buttonFrame: CGRect
+    let barFrame: CGRect
+    let containerSize: CGSize
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isPresented = false
+    @State private var arrowProgress: CGFloat = 0
+    @ScaledMetric(relativeTo: .headline) private var captionClearance = 32
+    private let stickerEdge = Color(uiColor: .systemBackground)
+
+    var body: some View {
+        let direction: CGFloat = buttonFrame.midX >= containerSize.width / 2 ? 1 : -1
+        let tip = CGPoint(x: buttonFrame.midX, y: buttonFrame.minY - 6)
+        let isCompact = barFrame.minY < 180
+        let inlineCaption = !dynamicTypeSize.isAccessibilitySize
+        let start = CGPoint(x: tip.x - direction * 104,
+                            y: max(48, barFrame.minY - (inlineCaption ? captionClearance : (isCompact ? 12 : 20))))
+        let captionWidth = min(dynamicTypeSize.isAccessibilitySize ? 420 : 220, max(0, containerSize.width - 32))
+        let captionX = min(max(start.x - direction * (inlineCaption ? captionWidth / 2 + 8 : 40),
+                               captionWidth / 2 + 16), containerSize.width - captionWidth / 2 - 16)
+        let tailAlignment: Alignment = direction > 0 ? .trailing : .leading
+        let tailAnchor: UnitPoint = direction > 0 ? .trailing : .leading
+        // Align the text beside the tail; larger accessibility text keeps room above it.
+        let captionY = inlineCaption ? start.y
+            : (isCompact ? max(32, barFrame.minY - 52) : max(72, barFrame.minY - captionClearance))
+        let arrow = HostDemoLookupArrow(start: start, tip: tip, direction: direction)
+
+        ZStack(alignment: .topLeading) {
+            arrow.trim(from: 0, to: arrowProgress)
+                .stroke(.background, style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+                .accessibilityHidden(true)
+            arrow.trim(from: 0, to: arrowProgress)
+                .stroke(.tint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+                .accessibilityHidden(true)
+            if inlineCaption || !isCompact {
+                (isCompact ? Text("Query insights") : Text("Query for insights"))
+                    .font(.system(.headline, design: .rounded, weight: .heavy))
+                    .foregroundStyle(.tint)
+                    .multilineTextAlignment(.center)
+                    // Outline the lettering itself, like the white edge of the drawn arrow.
+                    .shadow(color: stickerEdge, radius: 0, x: 2)
+                    .shadow(color: stickerEdge, radius: 0, x: -2)
+                    .shadow(color: stickerEdge, radius: 0, y: 2)
+                    .shadow(color: stickerEdge, radius: 0, y: -2)
+                    .compositingGroup()
+                    .shadow(color: .black.opacity(0.1), radius: 2, y: 1)
+                    .padding(.vertical, 8)
+                    .frame(width: captionWidth, alignment: inlineCaption ? tailAlignment : .center)
+                    .scaleEffect(reduceMotion || isPresented ? 1 : 0.9, anchor: tailAnchor)
+                    .rotationEffect(.degrees(-4 * direction), anchor: inlineCaption ? tailAnchor : .center)
+                    .position(x: captionX, y: captionY)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isStaticText)
+                    .accessibilityLabel("Tap Lookup to run the free example.com demo and continue.")
+                    .accessibilityIdentifier("host-onboarding-query-instruction")
+            }
+        }
+        .opacity(isPresented ? 1 : 0)
+        .task {
+            withAnimation(reduceMotion ? .easeInOut(duration: 0.18) : .spring(response: 0.36, dampingFraction: 0.72)) {
+                isPresented = true
+            }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.4).delay(0.08)) {
+                arrowProgress = 1
+            }
         }
     }
 }
 
-private struct HostOnboardingHelpActions: View {
-    let showGuide: () -> Void
-    let browseTools: () -> Void
+private struct HostDemoLookupArrow: Shape {
+    let start: CGPoint
+    let tip: CGPoint
+    let direction: CGFloat
 
-    var body: some View {
-        HStack {
-            Spacer()
-            Menu {
-                Button("How Host Works", systemImage: "questionmark.circle", action: showGuide)
-                    .accessibilityIdentifier("host-start-guide")
-                Button("Browse Tools", systemImage: "wrench.and.screwdriver", action: browseTools)
-                    .accessibilityIdentifier("host-browse-tools")
-            } label: {
-                Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
-            }
-            .accessibilityLabel("More Options")
-            .accessibilityIdentifier("host-onboarding-more")
+    func path(in _: CGRect) -> Path {
+        let height = max(24, tip.y - start.y)
+        let lastControl = CGPoint(x: tip.x + direction * 10, y: tip.y - 24)
+        let dx = tip.x - lastControl.x
+        let dy = tip.y - lastControl.y
+        let length = hypot(dx, dy)
+        let base = CGPoint(x: tip.x - dx / length * 15, y: tip.y - dy / length * 15)
+        return Path { path in
+            path.move(to: start)
+            path.addCurve(to: CGPoint(x: tip.x - direction * 28, y: tip.y - height * 0.46),
+                          control1: CGPoint(x: tip.x + direction * 16, y: start.y - 12),
+                          control2: CGPoint(x: tip.x - direction * 95, y: tip.y - height * 0.18))
+            path.addCurve(to: tip,
+                          control1: CGPoint(x: tip.x + direction * 8, y: tip.y - height * 0.7),
+                          control2: lastControl)
+            path.move(to: CGPoint(x: base.x - dy / length * 8, y: base.y + dx / length * 8))
+            path.addLine(to: tip)
+            path.addLine(to: CGPoint(x: base.x + dy / length * 8, y: base.y - dx / length * 8))
         }
     }
 }
@@ -464,7 +754,9 @@ private struct HostCompareStep: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("host-onboarding-example")
-            Text(flow.topic.benefit).font(.subheadline)
+            Text(flow.goal?.benefit(for: flow.topic) ?? flow.topic.benefit)
+                .font(.subheadline)
+                .accessibilityIdentifier("host-onboarding-investigation-benefit")
             Text(flow.previewsPaidData
                 ? "These extra fields come from paid tools. They’re included at no cost for this example.com demo."
                 : "Start with the basic result, then reveal what the paid tool adds to this investigation.")
@@ -544,6 +836,7 @@ private struct HostQueryComparisonCard: View {
 }
 
 private struct HostPersonalizeStep: View {
+    let goal: HostOnboardingGoal?
     let usesOnlyFreeTools: Bool
     let creditBalance: Int?
     let estimatedPaidCost: Int?
@@ -556,12 +849,13 @@ private struct HostPersonalizeStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Get answers for your domain")
+            Text(goal?.personalTitle ?? LocalizedStringResource("Get answers for your domain"))
                 .font(.largeTitle.bold())
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("host-start-title")
-            Text("Use the extra checks on a host you care about. Choose your tools, then review the estimate beside Lookup.")
+            Text(goal?.personalMessage ?? LocalizedStringResource("Use the extra checks on a host you care about. Choose your tools, then review the estimate beside Lookup."))
                 .foregroundStyle(.secondary)
+                .accessibilityIdentifier("host-onboarding-personal-message")
             HostPaidToolsOffer(usesOnlyFreeTools: usesOnlyFreeTools, creditBalance: creditBalance,
                                isQuerying: isQuerying, enablePaidTools: enablePaidTools, viewPlans: viewPlans,
                                estimatedCost: estimatedPaidCost, hasSubscription: hasSubscription, showsBenefits: false)
@@ -614,6 +908,8 @@ struct HostOnboardingOverlay: View {
     @Binding var pinnedEdge: HostOnboardingPin
     let transitionNamespace: Namespace.ID
     let step: HostOnboardingStep
+    let stepNumber: Int
+    let stepCount: Int
     let usesOnlyFreeTools: Bool
     let hasExampleResults: Bool
     let isQuerying: Bool
@@ -622,18 +918,15 @@ struct HostOnboardingOverlay: View {
     let continueGuide: () -> Void
     let finish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var dragTranslation: CGFloat = 0
     @State private var cardHeight: CGFloat = 0
 
     var body: some View {
         GeometryReader { geometry in
             // Host's layout already ends inside its navigation and lookup bars.
             let availableHeight = max(0, geometry.size.height - 16)
-            let travel = max(0, availableHeight - cardHeight)
-            let restingOffset = pinnedEdge == .top ? 0 : travel
-            let offset = min(max(restingOffset + dragTranslation, 0), travel)
 
-            HostOnboardingCompanion(pinnedEdge: $pinnedEdge, step: step, usesOnlyFreeTools: usesOnlyFreeTools,
+            HostOnboardingCompanion(pinnedEdge: $pinnedEdge, step: step, stepNumber: stepNumber, stepCount: stepCount,
+                                    usesOnlyFreeTools: usesOnlyFreeTools,
                                     hasExampleResults: hasExampleResults,
                                     compactControls: availableHeight < 280,
                                     isQuerying: isQuerying, selectExample: selectExample,
@@ -642,28 +935,56 @@ struct HostOnboardingOverlay: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
                 .matchedGeometryEffect(id: "host-onboarding", in: transitionNamespace,
                                        properties: reduceMotion ? [] : .frame)
-                .contentShape(.rect)
-                .highPriorityGesture(
-                    DragGesture(minimumDistance: 10, coordinateSpace: .global)
-                        .updating($dragTranslation) { value, translation, transaction in
-                            transaction.animation = nil
-                            translation = value.translation.height
-                        }
-                        .onEnded { value in
-                            let projectedOffset = restingOffset + value.predictedEndTranslation.height
-                            withAnimation(snapAnimation) {
-                                pinnedEdge = projectedOffset < travel / 2 ? .top : .bottom
-                            }
-                        }
-                )
-                .offset(y: offset - restingOffset)
-                // Alignment places the card correctly on its first frame, before it is measured.
-                .frame(maxWidth: .infinity, maxHeight: .infinity,
-                       alignment: pinnedEdge == .top ? .topTrailing : .bottomTrailing)
-                .animation(snapAnimation, value: pinnedEdge)
+                .modifier(HostOnboardingDragPosition(pinnedEdge: $pinnedEdge,
+                                                     travel: max(0, availableHeight - cardHeight)))
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
         }
+    }
+}
+
+/// Keep per-frame drag updates local to positioning, without rebuilding the guide's controls.
+private struct HostOnboardingDragPosition: ViewModifier {
+    @Binding var pinnedEdge: HostOnboardingPin
+    let travel: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var isDragging = false
+    @State private var dragTranslation: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let restingOffset = pinnedEdge == .top ? 0 : travel
+        let offset = min(max(restingOffset + dragTranslation, 0), travel)
+
+        content
+            .contentShape(.rect)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                    .updating($isDragging) { _, isDragging, _ in isDragging = true }
+                    .onChanged { value in
+                        var transaction = Transaction(animation: nil)
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) { dragTranslation = value.translation.height }
+                    }
+                    .onEnded { value in
+                        let projectedOffset = restingOffset + value.predictedEndTranslation.height
+                        // Reset the live offset in the same transaction as the pin, including same-edge drops.
+                        withAnimation(snapAnimation) {
+                            pinnedEdge = projectedOffset < travel / 2 ? .top : .bottom
+                            dragTranslation = 0
+                        }
+                    }
+            )
+            .offset(y: offset - restingOffset)
+            // Alignment places the card correctly on its first frame, before it is measured.
+            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                   alignment: pinnedEdge == .top ? .topTrailing : .bottomTrailing)
+            .animation(snapAnimation, value: pinnedEdge)
+            .onChange(of: isDragging) { _, isDragging in
+                // Cancelled gestures do not call onEnded.
+                if !isDragging, dragTranslation != 0 {
+                    withAnimation(snapAnimation) { dragTranslation = 0 }
+                }
+            }
     }
 
     private var snapAnimation: Animation? {
@@ -675,6 +996,8 @@ struct HostOnboardingOverlay: View {
 struct HostOnboardingCompanion: View {
     @Binding var pinnedEdge: HostOnboardingPin
     let step: HostOnboardingStep
+    let stepNumber: Int
+    let stepCount: Int
     let usesOnlyFreeTools: Bool
     let hasExampleResults: Bool
     var compactControls = false
@@ -734,9 +1057,10 @@ struct HostOnboardingCompanion: View {
             }
 
             if !usesCompactControls {
-                Text("Step \(step.rawValue + 1) of \(HostOnboardingStep.allCases.count) · Host Guide")
+                Text("Step \(stepNumber) of \(stepCount) · Host Guide")
                     .font(.subheadline.bold())
-                Text(step.topic?.question ?? LocalizedStringResource("Try these checks on your domain. Review tools and credits before Lookup."))
+                Text(step == .welcome ? LocalizedStringResource("Tell us what brings you here so we can tailor your guide.")
+                    : step.topic?.question ?? LocalizedStringResource("Try these checks on your domain. Review tools and credits before Lookup."))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -744,14 +1068,15 @@ struct HostOnboardingCompanion: View {
                 if step != .personalize || usesOnlyFreeTools {
                     Button(action: continueGuide) {
                         Label {
-                            Text(step.topic != nil ? LocalizedStringResource("Continue Investigation") : LocalizedStringResource("Check My Domain"))
+                            Text(step == .welcome ? LocalizedStringResource("Personalize My Guide")
+                                : step.topic != nil ? LocalizedStringResource("Continue Investigation") : LocalizedStringResource("Check My Domain"))
                         } icon: { Image(systemName: "sparkles") }
                     }
                     .buttonStyle(.borderedProminent)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("host-companion-paid-tools")
                 }
-                if !hasExampleResults {
+                if !hasExampleResults, step != .welcome {
                     HostFreeExampleButton(isQuerying: isQuerying, selectExample: selectExample)
                         .buttonStyle(.bordered)
                         .accessibilityHint("Runs example.com for free with standard tool options and keeps your enabled tools")
@@ -939,44 +1264,27 @@ struct HostOnboardingPlansView: View {
     }
 }
 
-struct HostGuideView: View {
-    @Environment(\.dismiss) private var dismiss
-
+private struct HostHowItWorks: View {
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    Text("Your first lookup")
-                        .font(.largeTitle.bold())
-                        .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 24) {
+            Text("How Host Works")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("host-how-it-works-title")
 
-                    HostGuideStep(title: "Enter a host", systemImage: "text.cursor",
-                                  detail: "Start with the example.com demo and tap Lookup. Compare basic and paid data, then review credits before checking your own domain.")
-                    HostGuideStep(title: "Review tools and credits", systemImage: "slider.horizontal.3",
-                                  detail: "Tap Tools beside Lookup to choose what runs next. Some tools use credits; tap the estimate to review the cost.")
-                    HostGuideStep(title: "Explore and revisit", systemImage: "clock.arrow.circlepath",
-                                  detail: "Tap a tool’s heading to expand its results. Touch and hold the heading for copy, share, and focus. Open History to revisit saved lookups.")
+            HostGuideStep(title: "Enter a host", systemImage: "text.cursor",
+                          detail: "Start with the example.com demo and tap Lookup. Compare basic and paid data, then review credits before checking your own domain.")
+            HostGuideStep(title: "Review tools and credits", systemImage: "slider.horizontal.3",
+                          detail: "Tap Tools beside Lookup to choose what runs next. Some tools use credits; tap the estimate to review the cost.")
+            HostGuideStep(title: "Explore and revisit", systemImage: "clock.arrow.circlepath",
+                          detail: "Tap a tool’s heading to expand its results. Touch and hold the heading for copy, share, and focus. Open History to revisit saved lookups.")
 
-                    HostGuideStep(title: "Compare the free example", systemImage: "pip",
-                                  detail: "Drag the floating Host Guide to pin it to the top or bottom. Try example.com with standard tool options at no credit cost. Hosted results may be up to 90 days old. Tap Expand Onboarding to revisit the introduction and paid tools, or close the guide when you’re ready.")
+            HostGuideStep(title: "Compare the free example", systemImage: "pip",
+                          detail: "Drag the floating Host Guide to pin it to the top or bottom. Try example.com with standard tool options at no credit cost. Hosted results may be up to 90 days old. Tap Expand Onboarding to continue the guide, or close it when you’re ready.")
 
-                    Text("Filter Tools changes which cards you see. Hidden tools still run. Use Manage Tools to disable tools you don’t need.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: 520, alignment: .leading)
-                .padding(24)
-                .frame(maxWidth: .infinity)
-            }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("Host Guide")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .accessibilityIdentifier("close-host-guide")
-                }
-            }
+            Text("Filter Tools changes which cards you see. Hidden tools still run. Use Manage Tools to disable tools you don’t need.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 }
@@ -1006,13 +1314,9 @@ private struct HostGuideStep: View {
 }
 
 #Preview("Host start") {
-    HostStartView(flow: HostOnboardingFlow(), showGuide: {}, browseTools: {})
+    HostStartView(flow: HostOnboardingFlow())
         .padding()
         .background(Color(uiColor: .systemGroupedBackground))
-}
-
-#Preview("Host guide") {
-    HostGuideView()
 }
 
 /// Explains the tradeoff before applying either saved tool selection.

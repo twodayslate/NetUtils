@@ -10,7 +10,10 @@ final class WhoisXMLHostUITests: XCTestCase {
         if app.alerts.buttons["Okay"].waitForExistence(timeout: 3) {
             app.alerts.buttons["Okay"].tap()
         }
-        XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 10))
+        let continueGuide = app.buttons["host-onboarding-goal-skip"]
+        XCTAssertTrue(continueGuide.waitForExistence(timeout: 5))
+        continueGuide.tap()
         let lookup = app.buttons["Lookup"]
         XCTAssertTrue(lookup.waitForExistence(timeout: 5))
         lookup.tap()
@@ -39,6 +42,9 @@ final class WhoisXMLHostUITests: XCTestCase {
         if app.alerts.buttons["Okay"].waitForExistence(timeout: 3) {
             app.alerts.buttons["Okay"].tap()
         }
+        let browse = app.buttons["host-browse-tools"]
+        XCTAssertTrue(browse.waitForExistence(timeout: 10))
+        browse.tap()
         let filter = app.buttons["host-tool-filter"]
         XCTAssertTrue(filter.waitForExistence(timeout: 10))
         filter.tap()
@@ -58,8 +64,6 @@ final class WhoisXMLHostUITests: XCTestCase {
         services.lifetime = .keepAlways
         add(services)
         app.buttons["close-host-tool-settings"].tap()
-        app.buttons["host-onboarding-more"].tap()
-        app.buttons["host-browse-tools"].tap()
         let section = app.otherElements["host-tool-Domain Availability"]
         for _ in 0 ..< 16 where !section.isHittable { app.swipeUp() }
         XCTAssertTrue(section.isHittable)

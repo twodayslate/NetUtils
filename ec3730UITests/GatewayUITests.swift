@@ -23,9 +23,12 @@ final class GatewayUITests: XCTestCase {
         app.launch()
         let update = app.alerts.buttons["Okay"]
         if update.waitForExistence(timeout: 3) { update.tap() }
-        XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 10))
         let skip = app.buttons["host-onboarding-skip"]
-        if skip.exists { skip.tap() }
+        if skip.exists {
+            skip.tap()
+            app.sheets["Skip the guide?"].buttons["Skip Guide"].firstMatch.tap()
+        }
         let field = app.textFields["URL"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -78,7 +81,10 @@ final class GatewayUITests: XCTestCase {
         let update = app.alerts.buttons["Okay"]
         if update.waitForExistence(timeout: 3) { update.tap() }
         let skip = app.buttons["host-onboarding-skip"]
-        if skip.exists { skip.tap() }
+        if skip.exists {
+            skip.tap()
+            app.sheets["Skip the guide?"].buttons["Skip Guide"].firstMatch.tap()
+        }
         let field = app.textFields["URL"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
@@ -112,7 +118,10 @@ final class GatewayUITests: XCTestCase {
         let update = app.alerts.buttons["Okay"]
         if update.waitForExistence(timeout: 3) { update.tap() }
         let skip = app.buttons["host-onboarding-skip"]
-        if skip.exists { skip.tap() }
+        if skip.exists {
+            skip.tap()
+            app.sheets["Skip the guide?"].buttons["Skip Guide"].firstMatch.tap()
+        }
         let field = app.textFields["URL"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
