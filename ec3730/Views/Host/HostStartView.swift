@@ -444,6 +444,7 @@ struct HostDemoLookupPrompt: View {
     let containerSize: CGSize
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .headline) private var captionClearance = 32
+    private let stickerEdge = Color(uiColor: .systemBackground)
 
     var body: some View {
         let direction: CGFloat = buttonFrame.midX >= containerSize.width / 2 ? 1 : -1
@@ -467,13 +468,19 @@ struct HostDemoLookupPrompt: View {
                 .accessibilityHidden(true)
             if inlineCaption || !isCompact {
                 (isCompact ? Text("Query insights") : Text("Query for insights"))
-                    .font(.headline)
+                    .font(.system(.headline, design: .rounded, weight: .heavy))
                     .foregroundStyle(.tint)
                     .multilineTextAlignment(.center)
+                    // Outline the lettering itself, like the white edge of the drawn arrow.
+                    .shadow(color: stickerEdge, radius: 0, x: 2)
+                    .shadow(color: stickerEdge, radius: 0, x: -2)
+                    .shadow(color: stickerEdge, radius: 0, y: 2)
+                    .shadow(color: stickerEdge, radius: 0, y: -2)
+                    .compositingGroup()
+                    .shadow(color: .black.opacity(0.14), radius: 3, y: 2)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .frame(width: captionWidth)
-                    .background(.regularMaterial, in: .capsule)
                     .rotationEffect(.degrees(-4 * direction))
                     .position(x: captionX, y: captionY)
                     .accessibilityElement(children: .ignore)
