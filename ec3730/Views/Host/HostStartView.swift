@@ -472,24 +472,33 @@ struct HostOnboardingProgress: View {
     let steps: [HostOnboardingStep]
     let goBack: () -> Void
     let skip: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSkipConfirmation = false
 
     var body: some View {
         let stepNumber = (steps.firstIndex(of: step) ?? 0) + 1
         VStack(spacing: 8) {
             HStack(spacing: 12) {
-                HStack(spacing: 4) {
-                    if step != .welcome {
-                        Button("Back", systemImage: "chevron.left", action: goBack)
-                            .labelStyle(.iconOnly)
-                            .font(.title2)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .accessibilityIdentifier("host-onboarding-back")
+                HStack(spacing: 0) {
+                    // Animate the slot's width so the same step label slides beside Back.
+                    ZStack {
+                        if step != .welcome {
+                            Button("Back", systemImage: "chevron.left", action: goBack)
+                                .labelStyle(.iconOnly)
+                                .font(.title2)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .accessibilityIdentifier("host-onboarding-back")
+                                .transition(.opacity)
+                        }
                     }
+                    .frame(width: step == .welcome ? 0 : 44, height: 44, alignment: .leading)
+                    .padding(.trailing, step == .welcome ? 0 : 4)
+
                     Text("Step \(stepNumber) of \(steps.count)")
                         .font(.subheadline.bold())
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.identity)
                         .accessibilityIdentifier("host-onboarding-progress")
                 }
 
@@ -508,6 +517,7 @@ struct HostOnboardingProgress: View {
                         } message: {
                             Text("You can reopen the full guide anytime in Settings → Host → Show Onboarding Again.")
                         }
+                        .transition(.opacity)
                 }
             }
             .frame(minHeight: 44)
@@ -527,6 +537,7 @@ struct HostOnboardingProgress: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("host-onboarding-header")
+        .animation(reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.88), value: step == .welcome)
     }
 }
 

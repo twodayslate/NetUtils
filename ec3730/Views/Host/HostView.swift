@@ -173,8 +173,9 @@ struct HostView: View {
                     .scrollDismissesKeyboard(.interactively)
                     .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
                     .accessibilityIdentifier("host-onboarding-scroll")
+                    // Reset page scrolling while the header animates in place.
+                    .id(draft.onboarding.step)
                 }
-                .id(draft.onboarding.step)
                 .background(Color(uiColor: .systemGroupedBackground))
                 .matchedGeometryEffect(id: "host-onboarding", in: onboardingTransition,
                                        properties: reduceMotion ? [] : .frame)
