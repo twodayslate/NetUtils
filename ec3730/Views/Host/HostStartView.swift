@@ -448,12 +448,15 @@ struct HostDemoLookupPrompt: View {
         let direction: CGFloat = buttonFrame.midX >= containerSize.width / 2 ? 1 : -1
         let tip = CGPoint(x: buttonFrame.midX, y: buttonFrame.minY - 6)
         let isCompact = barFrame.minY < 180
-        let start = CGPoint(x: tip.x - direction * 104, y: max(48, barFrame.minY - (isCompact ? 12 : 20)))
+        let inlineCaption = !dynamicTypeSize.isAccessibilitySize
+        let start = CGPoint(x: tip.x - direction * 104,
+                            y: max(48, barFrame.minY - (inlineCaption ? 32 : (isCompact ? 12 : 20))))
         let captionWidth = min(dynamicTypeSize.isAccessibilitySize ? 420 : 220, max(0, containerSize.width - 32))
-        let captionX = min(max(start.x - direction * 40, captionWidth / 2 + 16), containerSize.width - captionWidth / 2 - 16)
-        let captionY = isCompact ? max(32, barFrame.minY - 52)
-            : max(dynamicTypeSize.isAccessibilitySize ? 72 : 32,
-                  barFrame.minY - (dynamicTypeSize.isAccessibilitySize ? 84 : 48))
+        let captionX = min(max(start.x - direction * (inlineCaption ? captionWidth / 2 + 12 : 40),
+                               captionWidth / 2 + 16), containerSize.width - captionWidth / 2 - 16)
+        // Align the text beside the tail; larger accessibility text keeps room above it.
+        let captionY = inlineCaption ? start.y
+            : (isCompact ? max(32, barFrame.minY - 52) : max(72, barFrame.minY - 84))
         let arrow = HostDemoLookupArrow(start: start, tip: tip, direction: direction)
 
         ZStack(alignment: .topLeading) {
