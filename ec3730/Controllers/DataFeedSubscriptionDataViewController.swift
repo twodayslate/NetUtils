@@ -9,17 +9,23 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
     }
 
     private let subscriber: DataFeedPurchaseProtocol?
+    private let onPurchase: (() -> Void)?
     private var sections = [Section]()
     override var purchaseGroup: PurchaseGroup? { .credits }
 
-    init(subscriber: DataFeedPurchaseProtocol? = nil) {
+    init(subscriber: DataFeedPurchaseProtocol? = nil, onPurchase: (() -> Void)? = nil) {
         self.subscriber = subscriber
+        self.onPurchase = onPurchase
         super.init(style: .insetGrouped)
         title = "NetUtils Credits"
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func didPurchase(_: Product) {
+        onPurchase?()
+    }
 
     override func reloadStore() {
         let products = store.products(for: .credits)

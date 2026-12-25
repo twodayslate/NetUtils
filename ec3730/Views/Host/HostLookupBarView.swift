@@ -6,13 +6,24 @@ struct HostLookupBarView: View {
     var isQuerying: Bool
     var creditBalance: Int?
     var isServerCached = false
+    var usesOnlyFreeTools = false
+    var isOnboardingDemo = false
+    @Binding var focusRequest: UUID?
     var creditTools: [HostCreditToolCost] = []
     var configureTools: () -> Void = {}
+    var explainMissingData: () -> Void = {}
     var scheduleQuery: () -> Void = {}
     var lookup: () -> Void
     @FocusState private var isFocused: Bool
     @State private var showCreditSummary = false
     @Namespace private var creditTransition
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var actionLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 8))
+    }
 
     private var maximumCreditCost: Int {
         creditTools.reduce(0) { $0 + $1.credits }
@@ -28,16 +39,26 @@ struct HostLookupBarView: View {
                 HStack(spacing: 8) {
                     TextField(defaultText, text: $text)
                         .textFieldStyle(.plain)
+                        .disabled(isOnboardingDemo)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .disableAutocorrection(true)
                         .submitLabel(.go)
                         .focused($isFocused)
+                        .task(id: focusRequest) {
+                            guard focusRequest != nil else { return }
+                            // The onboarding page can be replaced during this handoff.
+                            // Request focus after the field has joined the new hierarchy.
+                            await Task.yield()
+                            guard !Task.isCancelled else { return }
+                            isFocused = true
+                            focusRequest = nil
+                        }
                         .onSubmit(submit)
                         .accessibilityLabel("URL")
                         .frame(minHeight: 44)
 
-                    if !text.isEmpty {
+                    if !text.isEmpty, !isOnboardingDemo {
                         Button {
                             text = ""
                             isFocused = true
@@ -52,56 +73,79 @@ struct HostLookupBarView: View {
                 }
                 .padding(.leading, 14)
 
-                HStack(spacing: 8) {
-                    Button {
-                        isFocused = false
-                        showCreditSummary = true
-                    } label: {
-                        HostCreditIndicator(balance: creditBalance, maximumCost: maximumCreditCost, isServerCached: isServerCached)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
+                actionLayout {
+                    if usesOnlyFreeTools {
+                        Button {
+                            isFocused = false
+                            explainMissingData()
+                        } label: {
+                            Label("Missing data", systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Free tools only. Missing important data.")
+                        .accessibilityHint("See which data is missing and choose additional tools")
+                        .accessibilityIdentifier("host-limited-data-warning")
+                    } else {
+                        Button {
+                            isFocused = false
+                            showCreditSummary = true
+                        } label: {
+                            HostCreditIndicator(balance: creditBalance, maximumCost: maximumCreditCost, isServerCached: isServerCached)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .matchedTransitionSource(id: "host-credit-summary", in: creditTransition)
+                        .accessibilityIdentifier("host-credit-estimate")
+                        .accessibilityHint("Show the credit balance and lookup cost breakdown")
                     }
-                    .buttonStyle(.plain)
-                    .matchedTransitionSource(id: "host-credit-summary", in: creditTransition)
-                    .accessibilityIdentifier("host-credit-estimate")
-                    .accessibilityHint("Show the credit balance and lookup cost breakdown")
 
-                    Button {
-                        isFocused = false
-                        configureTools()
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .foregroundStyle(.tint)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                    HStack(spacing: 8) {
+                        if !isOnboardingDemo {
+                            Button {
+                                isFocused = false
+                                configureTools()
+                            } label: {
+                                Image(systemName: "slider.horizontal.3")
+                                    .foregroundStyle(.tint)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isQuerying)
+                            .accessibilityLabel("Tools")
+                            .accessibilityIdentifier("host-query-tools")
+                            .accessibilityHint("Choose tools and options for this lookup only")
+
+                            Button {
+                                isFocused = false
+                                scheduleQuery()
+                            } label: {
+                                Image(systemName: "calendar.badge.plus")
+                                    .foregroundStyle(.tint)
+                                    .frame(minWidth: 44, minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isQuerying)
+                            .accessibilityLabel("Schedule Query")
+                            .accessibilityIdentifier("host-schedule-query")
+                        }
+
+                        GlassBarButton(
+                            title: "Lookup",
+                            systemImage: "paperplane.fill",
+                            isLoading: isQuerying,
+                            action: submit
+                        )
+                        .disabled(!canAffordLookup)
+                        .accessibilityIdentifier("host-query-submit")
+                        .accessibilityHint(isOnboardingDemo ? Text("Run the free example.com demo to continue onboarding") : Text("Run the selected tools for this URL"))
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isQuerying)
-                    .accessibilityLabel("Tools")
-                    .accessibilityIdentifier("host-query-tools")
-                    .accessibilityHint("Choose tools and options for this lookup only")
-
-                    Button {
-                        isFocused = false
-                        scheduleQuery()
-                    } label: {
-                        Image(systemName: "calendar.badge.plus")
-                            .foregroundStyle(.tint)
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isQuerying)
-                    .accessibilityLabel("Schedule Query")
-                    .accessibilityIdentifier("host-schedule-query")
-
-                    GlassBarButton(
-                        title: "Lookup",
-                        systemImage: "paperplane.fill",
-                        isLoading: isQuerying,
-                        action: submit
-                    )
-                    .disabled(!canAffordLookup)
-                    .accessibilityIdentifier("host-query-submit")
+                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, alignment: .trailing)
                 }
                 .padding(.leading, 14)
             }
@@ -162,7 +206,7 @@ private struct HostCreditIndicator: View {
     }
 
     private var usageDescription: Text {
-        if isServerCached { return Text("Uses no credits. Hosted results come from a shared 7-day server cache.") }
+        if isServerCached { return Text("Uses no credits. Hosted results come from a shared 90-day server cache.") }
         guard maximumCost > 0 else { return Text("Uses no credits") }
         guard let balance else { return Text("Balance unavailable") }
         guard balance > 0 else { return Text("No credits available. Add credits before running this lookup.") }
@@ -255,7 +299,7 @@ private struct HostCreditSummaryView: View {
                     }
                 } footer: {
                     if isServerCached {
-                        Text("These default tool settings qualify for the free shared 7-day server cache. Custom options use normal pricing. Results may be up to 7 days old. If the server cannot provide a cached result, the lookup stops without using credits.")
+                        Text("These default tool settings qualify for the free shared 90-day server cache. Custom options use normal pricing. Results may be up to 90 days old. If the server cannot provide a cached result, the lookup stops without using credits.")
                     } else if maximumCost == 0 {
                         Text("These tools use no NetUtils credits.")
                     } else if store.creditBalance == nil {
@@ -313,9 +357,10 @@ private struct HostCreditSummaryView: View {
         static var previews: some View {
             HostLookupBarView(
                 text: .constant("example.com"),
-                defaultText: "google.com",
+                defaultText: CachedLookupPolicy.exampleInput,
                 isQuerying: false,
                 creditBalance: 10000,
+                focusRequest: .constant(nil),
                 creditTools: [HostCreditToolCost(name: "WHOIS", credits: 60), HostCreditToolCost(name: "DNS", credits: 14)],
                 lookup: {}
             )

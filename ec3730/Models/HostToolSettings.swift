@@ -165,6 +165,28 @@ struct HostToolPreferences: RawRepresentable, Equatable {
 
     func hasOverrides(for tool: HostTool) -> Bool { !(tools[tool.rawValue] ?? [:]).isEmpty }
     mutating func reset(_ tool: HostTool) { tools[tool.rawValue] = nil }
+
+    /// Presets change inclusion without discarding a tool's request options.
+    mutating func includeAllTools() {
+        for tool in HostTool.allCases {
+            tools[tool.rawValue]?.removeValue(forKey: "enabled")
+            if tools[tool.rawValue]?.isEmpty == true { tools[tool.rawValue] = nil }
+        }
+    }
+
+    /// Free cached examples require standard request options, but keep tool inclusion.
+    mutating func useDefaultRequestSettings(inheriting defaults: Self) {
+        for tool in HostTool.allCases {
+            let inherited = defaults.configuration(for: tool)
+            for option in tool.options where option.id != "enabled" {
+                tools[tool.rawValue]?.removeValue(forKey: option.id)
+                if inherited.values[option.id] != option.defaultValue {
+                    set(option.defaultValue, for: tool, option: option)
+                }
+            }
+            if tools[tool.rawValue]?.isEmpty == true { tools[tool.rawValue] = nil }
+        }
+    }
 }
 
 /// A validated, immutable snapshot shared by the request, cost calculation, and cache policy.

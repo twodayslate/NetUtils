@@ -54,6 +54,572 @@ class EC3730UITests: XCTestCase {
         super.tearDown()
     }
 
+    func testHostOnboardingCompletedPersonalizeSurvivesRelaunch() {
+        launchHostWithURLParsing()
+        advanceHostOnboarding()
+        for _ in 0 ..< 4 { advanceHostOnboarding() }
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("6 of 6"))
+        let enter = app.buttons["host-onboarding-enter-domain"]
+        scrollHostOnboardingTo(enter)
+        enter.tap()
+        XCTAssertTrue(app.textFields["URL"].isEnabled)
+        app.textFields["URL"].clearAndEnterText("example.net")
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.net"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["host-expand-onboarding"].exists, "Completion keeps the floating guide available")
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        openVC("Host")
+        XCTAssertTrue(app.textFields["URL"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["host-start-title"].exists)
+        XCTAssertTrue(app.textFields["URL"].isEnabled)
+
+        openVC("Settings")
+        openPageSettings("host")
+        app.buttons["host-show-onboarding"].tap()
+        XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("1 of 6"))
+        XCTAssertFalse(app.textFields["URL"].isEnabled)
+    }
+
+    func testHostOnboardingReplayWithAllToolsDisabled() throws {
+        launchHostWithURLParsing()
+        app.terminate()
+        let index = try XCTUnwrap(app.launchArguments.firstIndex(of: "-hostviewmodel.hidden"))
+        app.launchArguments[index + 1] = String(app.launchArguments[index + 1].dropLast()) + ",\"Parse URL\")"
+        app.launch()
+        openVC("Host")
+        XCTAssertFalse(app.staticTexts["host-start-title"].exists)
+        openVC("Settings")
+        openPageSettings("host")
+        let replay = app.buttons["host-show-onboarding"]
+        XCTAssertTrue(replay.waitForExistence(timeout: 5))
+        replay.tap()
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("1 of 6"))
+        app.buttons["host-query-submit"].tap()
+        let expand = app.buttons["host-expand-onboarding"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].exists)
+        expand.tap()
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("2 of 6"))
+        app.buttons["host-return-to-results"].tap()
+        app.buttons["host-finish-onboarding"].tap()
+        app.textFields["URL"].clearAndEnterText("example.net")
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(app.staticTexts["No Enabled Tools"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tables["host-results-list"].staticTexts["example.com"].exists)
+    }
+
+    func testHostOnboardingPiPExampleAdvancesToEmail() {
+        launchHostWithURLParsing()
+        openHostStartOption("host-browse-tools")
+        app.textFields["URL"].clearAndEnterText("example.net")
+        app.buttons["host-query-submit"].tap()
+        let example = app.buttons["host-use-example"]
+        XCTAssertTrue(example.waitForExistence(timeout: 5))
+        example.tap()
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
+        XCTAssertTrue(example.waitForNonExistence(timeout: 5))
+        app.buttons["host-expand-onboarding"].tap()
+        let step = app.staticTexts["host-onboarding-progress"]
+        XCTAssertTrue(step.waitForExistence(timeout: 5))
+        XCTAssertTrue(step.label.contains("2 of 6"))
+        XCTAssertEqual(app.staticTexts["host-start-title"].label, "Would you trust an email from this domain?")
+    }
+
+    func testHostOnboardingBackToStartUsesOnlyTheFreeDemo() {
+        launchHostWithURLParsing()
+        app.buttons["host-onboarding-skip"].tap()
+        let field = app.textFields["URL"]
+        field.clearAndEnterText("example.net")
+        let back = app.buttons["host-back-to-start"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "example.com")
+        XCTAssertFalse(field.isEnabled)
+        app.buttons["host-query-submit"].tap()
+        let list = app.tables["host-results-list"]
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertTrue(list.staticTexts["example.com"].waitForExistence(timeout: 5))
+        XCTAssertFalse(list.staticTexts["example.net"].exists)
+        app.buttons["host-finish-onboarding"].tap()
+        XCTAssertEqual(field.value as? String, "example.net", "The demo must preserve the user's draft")
+        XCTAssertTrue(field.isEnabled)
+    }
+
+    func testHostOnboardingSkipSurvivesRelaunch() {
+        launchHostWithURLParsing()
+        app.buttons["host-onboarding-skip"].tap()
+        XCTAssertTrue(app.textFields["URL"].isEnabled)
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        openVC("Host")
+        XCTAssertTrue(app.textFields["URL"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["host-start-title"].exists)
+        XCTAssertTrue(app.textFields["URL"].isEnabled)
+        XCTAssertTrue(app.buttons["host-back-to-start"].exists)
+    }
+
+    func testHostOnboardingRestoresPersonalDefaultsAfterDemo() {
+        launchHostWithURLParsing(includeReputation: true)
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["Manage Tools"].tap()
+        app.buttons["tool-settings-reputation"].tap()
+        app.buttons["tool-option-reputation-mode"].tap()
+        app.buttons["Full (2,340 credits)"].tap()
+        assertToolCreditCost(2340)
+        app.navigationBars["Reputation"].buttons.firstMatch.tap()
+        app.buttons["close-host-tool-settings"].tap()
+        let estimate = app.buttons["host-credit-estimate"]
+        XCTAssertEqual(estimate.label, "0 credits (cached)")
+        app.buttons["host-query-submit"].tap()
+        if app.alerts["Error"].waitForExistence(timeout: 3) { app.alerts["Error"].buttons.firstMatch.tap() }
+        let finish = app.buttons["host-finish-onboarding"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 10))
+        finish.tap()
+        let field = app.textFields["URL"]
+        field.clearAndEnterText("example.net")
+        XCTAssertEqual(estimate.label, "2,340 credits")
+    }
+
+    private func launchHostWithURLParsing(includeReputation: Bool = false) {
+        app.terminate()
+        // Most flows need only local URL parsing. The pricing test adds one hosted tool.
+        var excludedTools = ["Simple IP Lookup", "Free WHOIS", "WHOIS", "DNS", "Reputation", "Contacts", "Geolocation",
+                             "Website Categorization", "Google Web Risk Lookup API", "NSFW Check", "Domain Availability",
+                             "Reverse IP", "Reverse MX", "Reverse NS", "Reverse DNS", "Reverse WHOIS", "Subdomains",
+                             "Domains & Subdomains Discovery", "IP Netblocks", "SSL Certificates", "Threat Intelligence",
+                             "Website Screenshot", "Domain Info", "VPN & Proxy Detection", "Website Technologies", "Typosquatting"]
+        if includeReputation { excludedTools.removeAll { $0 == "Reputation" } }
+        let disabled = "(" + excludedTools.map { "\"" + $0 + "\"" }.joined(separator: ",") + ")"
+        app.launchArguments += ["-hostviewmodel.hidden", disabled]
+        app.launch()
+        openVC("Host")
+    }
+
+    private func scrollHostOnboardingTo(_ element: XCUIElement) {
+        let field = app.textFields["URL"]
+        let top = app.navigationBars["Host Information"].frame.maxY + 32
+        // The lookup bar extends above its text field. Start inside the list,
+        // clear of the bar's background, so the table receives the drag.
+        let bottom = field.frame.minY - 80
+        let distance = min(240, (bottom - top) * 0.6)
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        for _ in 0 ..< 20 {
+            if element.isHittable, element.frame.minY >= top - 32, element.frame.maxY < field.frame.minY { return }
+            let scrollDown = element.exists && !element.frame.isEmpty && element.frame.minY < top - 32
+            origin.withOffset(CGVector(dx: app.frame.midX, dy: scrollDown ? top : bottom))
+                .press(forDuration: 0.05,
+                       thenDragTo: origin.withOffset(CGVector(dx: app.frame.midX, dy: scrollDown ? top + distance : bottom - distance)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(element.isHittable, "Onboarding control frame: \(element.frame)")
+    }
+
+    private func openHostStartOption(_ identifier: String) {
+        if identifier == "host-browse-tools", !app.staticTexts["host-start-title"].exists { return }
+        let option = app.buttons[identifier]
+        if !option.exists || !option.isHittable {
+            let more = app.buttons["host-onboarding-more"]
+            scrollHostOnboardingTo(more)
+            more.tap()
+        }
+        option.tap()
+    }
+
+    private func advanceHostOnboarding() {
+        if app.staticTexts["host-onboarding-progress"].label.contains("1 of 6") {
+            app.buttons["host-query-submit"].tap()
+            let compare = app.buttons["host-companion-paid-tools"]
+            XCTAssertTrue(compare.waitForExistence(timeout: 5))
+            compare.tap()
+            return
+        }
+        let next = app.buttons["host-onboarding-next"]
+        scrollHostOnboardingTo(next)
+        next.tap()
+    }
+
+    func testHostInteractiveOnboardingPreviewsPaidDataWithoutChangingFreeChoice() {
+        launchHostWithURLParsing()
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("1 of 6"))
+        advanceHostOnboarding()
+        let questions = ["Would you trust an email from this domain?", "What can HTTPS tell you?",
+                         "Who provides the infrastructure?", "What else exists under this domain?"]
+        for (index, question) in questions.enumerated() {
+            XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("\(index + 2) of 6"))
+            XCTAssertEqual(app.staticTexts["host-start-title"].label, question)
+            let preview = app.switches["host-onboarding-preview-paid"]
+            XCTAssertTrue(preview.waitForExistence(timeout: 5))
+            XCTAssertEqual(preview.value as? String, "0", "Each investigation starts with the basic result")
+            XCTAssertTrue(app.staticTexts["host-onboarding-example"].label.contains("example.com"))
+            XCTAssertFalse(app.buttons["host-onboarding-example"].exists, "There is only one free example")
+            XCTAssertFalse(app.textFields["URL"].isEnabled, "Every demo investigation stays on example.com")
+            scrollHostOnboardingTo(preview)
+            preview.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            XCTAssertEqual(preview.value as? String, "1")
+            XCTAssertEqual(app.staticTexts["host-onboarding-query-domain"].label, "example.com")
+            XCTAssertTrue(app.buttons["host-limited-data-warning"].exists, "Revealing data must preserve the free-only selection")
+            attachScreenshot("Host - investigation \(index + 1)")
+            if index == 1 {
+                app.buttons["host-return-to-results"].tap()
+                XCTAssertTrue(app.buttons["host-expand-onboarding"].waitForExistence(timeout: 5))
+                app.buttons["host-expand-onboarding"].tap()
+                XCTAssertEqual(app.staticTexts["host-start-title"].label, question, "The floating guide retains the current investigation")
+            }
+            advanceHostOnboarding()
+        }
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("6 of 6"))
+        XCTAssertTrue(app.staticTexts["host-onboarding-paid-estimate"].exists)
+        XCTAssertTrue(app.textFields["URL"].isEnabled)
+        let back = app.buttons["host-onboarding-back"]
+        scrollHostOnboardingTo(back)
+        back.tap()
+        XCTAssertEqual(app.staticTexts["host-start-title"].label, questions.last)
+        XCTAssertEqual(app.staticTexts["host-onboarding-query-domain"].label, "example.com")
+        advanceHostOnboarding()
+        let free = app.buttons["host-onboarding-continue-free"]
+        scrollHostOnboardingTo(free)
+        free.tap()
+        XCTAssertFalse(app.staticTexts["host-start-title"].exists)
+        XCTAssertTrue(app.buttons["host-limited-data-warning"].exists)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-companion-guide"].exists, "Choosing free tools must not submit a lookup")
+    }
+
+    func testHostStartIntroducesLookupWithoutRunningIt() {
+        openVC("Host")
+        let start = app.staticTexts["host-start-title"]
+        let field = app.textFields["URL"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.otherElements["host-tool-Simple IP Lookup"].exists)
+        XCTAssertFalse(app.buttons["host-back-to-start"].exists)
+        attachScreenshot("Host - focused start page")
+
+        XCTAssertEqual(field.value as? String, "example.com")
+        XCTAssertFalse(field.isEnabled, "The initial demo uses only example.com")
+        XCTAssertFalse(app.buttons["host-onboarding-next"].exists, "Lookup is the only way to reach step 2")
+        XCTAssertFalse(app.buttons["host-onboarding-own-domain"].exists)
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
+        XCTAssertTrue(app.staticTexts["host-onboarding-query-instruction"].exists)
+        XCTAssertFalse(app.buttons["host-companion-guide"].exists)
+        XCTAssertTrue(start.exists, "Showing the demo must not submit a lookup")
+        openHostStartOption("host-start-guide")
+        XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Enter a host")).firstMatch.exists)
+        attachScreenshot("Host - first lookup guide")
+        app.buttons["close-host-guide"].tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+
+        openHostStartOption("host-browse-tools")
+        XCTAssertTrue(app.otherElements["host-tool-Simple IP Lookup"].waitForExistence(timeout: 5))
+        XCTAssertFalse(start.exists)
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["host-guide"].tap()
+        XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))
+        app.buttons["close-host-guide"].tap()
+        app.buttons["host-back-to-start"].tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "example.com")
+        openVC("Ping")
+        openVC("Host")
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "example.com")
+    }
+
+    func testHostFreeOnboardingExplainsMissingDataAndRestoresAllTools() {
+        openVC("Host")
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["host-choose-tool-preset"].tap()
+        XCTAssertTrue(app.navigationBars["Choose Host Tools"].waitForExistence(timeout: 5))
+        let free = app.buttons["host-use-free-tools"]
+        for _ in 0 ..< 6 where !free.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "important data")).firstMatch.exists)
+        attachScreenshot("Host - free tools and missing paid data")
+        free.tap()
+        let warning = app.buttons["host-limited-data-warning"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-credit-estimate"].exists)
+        XCTAssertTrue(app.staticTexts["host-start-title"].exists, "Selecting tools must not run a lookup")
+        attachScreenshot("Host - missing data replaces credit indicator")
+
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        openVC("Host")
+        XCTAssertTrue(warning.waitForExistence(timeout: 5), "The free selection must persist")
+        warning.tap()
+        XCTAssertTrue(app.navigationBars["Choose Host Tools"].waitForExistence(timeout: 5))
+        let all = app.buttons["host-use-all-tools"]
+        for _ in 0 ..< 6 where !all.isHittable { app.swipeUp() }
+        all.tap()
+        XCTAssertTrue(warning.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["host-credit-estimate"].label.contains("0 credits (cached)"),
+                      "A cached lookup still includes paid services' data without a warning")
+    }
+
+    func testHostExpandedOnboardingOffersPlansAndEnablesPaidTools() {
+        launchHostWithURLParsing()
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(app.buttons["host-expand-onboarding"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-minimize-onboarding"].exists)
+        app.buttons["host-expand-onboarding"].tap()
+        XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["host-limited-data-warning"].exists)
+        for _ in 0 ..< 4 { advanceHostOnboarding() }
+        let plans = app.buttons["host-onboarding-plans"]
+        scrollHostOnboardingTo(plans)
+        attachScreenshot("Host - paid data benefits and purchase action")
+        plans.tap()
+        XCTAssertTrue(app.navigationBars["NetUtils Credits"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.cells["credits.tier1"].waitForExistence(timeout: 10))
+        let monthly = app.cells["credits.monthly"]
+        for _ in 0 ..< 4 where !monthly.isHittable { app.tables.firstMatch.swipeUp() }
+        XCTAssertTrue(monthly.exists)
+        attachScreenshot("Host - credit packs and subscriptions from onboarding")
+        app.buttons["close-host-onboarding-plans"].tap()
+        XCTAssertTrue(app.buttons["host-limited-data-warning"].exists, "Opening plans must preserve the free choice until a purchase succeeds")
+        let enable = app.buttons["host-enable-paid-tools"]
+        scrollHostOnboardingTo(enable)
+        enable.tap()
+        XCTAssertTrue(app.buttons["host-limited-data-warning"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["host-start-title"].exists, "Enabling tools must not run a lookup")
+        XCTAssertTrue(app.buttons["host-credit-estimate"].label.contains("0 credits (cached)"))
+        app.buttons["host-return-to-results"].tap()
+        XCTAssertTrue(app.buttons["host-companion-guide"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-companion-paid-tools"].exists)
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
+    }
+
+    func testHostSettingsReplayFullOnboardingAfterFinishingIt() {
+        launchHostWithURLParsing()
+        let field = app.textFields["URL"]
+        XCTAssertEqual(field.value as? String, "example.com")
+        XCTAssertFalse(field.isEnabled)
+        app.buttons["host-query-submit"].tap()
+        let result = app.otherElements["host-tool-Parse URL"]
+        let companion = app.buttons["host-companion-guide"]
+        XCTAssertTrue(companion.waitForExistence(timeout: 5))
+        app.buttons["host-finish-onboarding"].tap()
+        XCTAssertFalse(companion.exists)
+
+        openVC("Settings")
+        openPageSettings("host")
+        let replay = app.buttons["host-show-onboarding"]
+        XCTAssertTrue(replay.waitForExistence(timeout: 5))
+        attachScreenshot("Host Settings - Show Onboarding Again")
+        replay.tap()
+
+        let start = app.staticTexts["host-start-title"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertFalse(companion.exists)
+        XCTAssertTrue(result.waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(field.value as? String, "example.com")
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("1 of 6"))
+        attachScreenshot("Host - full onboarding replayed from Settings")
+
+        XCTAssertEqual(field.value as? String, "example.com")
+        XCTAssertFalse(field.isEnabled)
+        XCTAssertFalse(app.buttons["host-onboarding-next"].exists)
+        XCTAssertTrue(start.exists, "Replaying the introduction must wait for Lookup before querying the demo")
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["host-guide"].tap()
+        XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))
+        app.buttons["close-host-guide"].tap()
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
+        XCTAssertFalse(start.exists)
+        XCTAssertTrue(companion.exists)
+        XCTAssertFalse(app.buttons["host-use-example"].exists, "Replaying onboarding must not offer the example already being viewed")
+
+        openVC("Settings")
+        openPageSettings("host")
+        replay.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5), "The full introduction can be replayed repeatedly")
+        app.buttons["host-return-to-results"].tap()
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
+        app.buttons["host-query-history"].tap()
+        XCTAssertTrue(app.staticTexts["https://example.com"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testHostStartKeepsOnboardingBesideResultsAndQueriesTheFreeExample() {
+        launchHostWithURLParsing()
+        XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
+        let field = app.textFields["URL"]
+        XCTAssertEqual(field.value as? String, "example.com")
+        XCTAssertFalse(field.isEnabled)
+        openHostStartOption("host-browse-tools")
+        field.clearAndEnterText("example.net")
+        let submit = app.buttons["host-query-submit"]
+        XCTAssertTrue(submit.isEnabled)
+        submit.tap()
+        let result = app.otherElements["host-tool-Parse URL"]
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["host-start-title"].exists)
+        XCTAssertFalse(app.buttons["host-back-to-start"].exists)
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.net"].exists)
+        let guide = app.buttons["host-companion-guide"]
+        XCTAssertTrue(guide.exists, "Onboarding must stay available beside lookup results")
+        attachScreenshot("Host - onboarding beside results")
+
+        app.buttons["host-use-example"].tap()
+        XCTAssertEqual(field.value as? String, "example.com")
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
+        XCTAssertTrue(guide.exists)
+        XCTAssertTrue(app.buttons["host-use-example"].waitForNonExistence(timeout: 5))
+        field.clearAndEnterText("example.org")
+        XCTAssertFalse(app.buttons["host-use-example"].exists, "Editing the next query must not change the current results' actions")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "host-example-")).firstMatch.exists)
+        // The software keyboard can move the bottom pin after typeText returns.
+        let expand = app.buttons["host-expand-onboarding"]
+        var previousFrame = CGRect.null
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = expand.frame
+            defer { previousFrame = frame }
+            return expand.isHittable && frame == previousFrame && frame.maxY < field.frame.minY
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
+        attachScreenshot("Host - free example beside onboarding")
+
+        expand.tap()
+        XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
+        XCTAssertFalse(guide.exists)
+        app.buttons["host-return-to-results"].tap()
+        openVC("Ping")
+        openVC("Host")
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertTrue(guide.exists)
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
+        XCTAssertFalse(app.buttons["host-minimize-onboarding"].exists)
+        app.buttons["host-finish-onboarding"].tap()
+        XCTAssertFalse(guide.exists)
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["host-guide"].tap()
+        XCTAssertTrue(guide.exists, "The guide can be reopened after finishing onboarding")
+        guide.tap()
+        XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
+        app.buttons["host-return-to-results"].tap()
+        app.buttons["host-query-history"].tap()
+        XCTAssertTrue(app.staticTexts["https://example.com"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testHostOnboardingDragsAndPinsAboveResults() {
+        launchHostWithURLParsing()
+        app.buttons["host-query-submit"].tap()
+        let guide = app.buttons["host-companion-guide"]
+        let continueGuide = app.buttons["host-companion-paid-tools"]
+        let field = app.textFields["URL"]
+        let result = app.otherElements["host-tool-Parse URL"]
+        let navigationBar = app.navigationBars["Host Information"]
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        XCTAssertEqual(guide.value as? String, "Pinned to Bottom")
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
+        XCTAssertLessThan(continueGuide.frame.maxY, field.frame.minY)
+        XCTAssertGreaterThan(continueGuide.frame.maxY, field.frame.minY - 64, "The bottom pin must sit beside the lookup bar")
+        let initialGuideY = guide.frame.minY
+        let initialResultY = result.frame.minY
+
+        let bottomStart = guide.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        bottomStart.press(forDuration: 0.1,
+                          thenDragTo: bottomStart.withOffset(CGVector(dx: 0, dy: navigationBar.frame.maxY + 40 - bottomStart.screenPoint.y)),
+                          withVelocity: .slow, thenHoldForDuration: 0.15)
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        XCTAssertEqual(guide.value as? String, "Pinned to Top")
+        XCTAssertGreaterThanOrEqual(guide.frame.minY, navigationBar.frame.maxY)
+        XCTAssertLessThan(guide.frame.minY, navigationBar.frame.maxY + 32, "The top pin must sit beside the navigation bar")
+        XCTAssertLessThan(guide.frame.minY, initialGuideY - 100)
+        XCTAssertEqual(result.frame.minY, initialResultY, accuracy: 2, "Moving the overlay must not move the results")
+        XCTAssertFalse(app.navigationBars["Host Guide"].exists, "Dragging must not open the guide")
+        attachScreenshot("Host - guide pinned to top")
+
+        XCTAssertEqual(field.value as? String, "example.com")
+        XCTAssertEqual(guide.value as? String, "Pinned to Top")
+        app.buttons["host-expand-onboarding"].tap()
+        XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.switches["host-onboarding-preview-paid"].exists)
+        attachScreenshot("Host - full onboarding from the expand button")
+        app.buttons["host-return-to-results"].tap()
+        openVC("Ping")
+        openVC("Host")
+        XCTAssertEqual(guide.value as? String, "Pinned to Top", "Keep the pin when returning to Host")
+
+        let topStart = guide.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        topStart.press(forDuration: 0.1,
+                       thenDragTo: topStart.withOffset(CGVector(dx: 0, dy: field.frame.minY - 44 - topStart.screenPoint.y)),
+                       withVelocity: .slow, thenHoldForDuration: 0.15)
+        XCTAssertEqual(guide.value as? String, "Pinned to Bottom")
+        XCTAssertFalse(app.buttons["host-minimize-onboarding"].exists)
+        XCTAssertTrue(continueGuide.isHittable)
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
+        XCTAssertLessThan(continueGuide.frame.maxY, field.frame.minY)
+        attachScreenshot("Host - guide pinned to bottom")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.app.frame.width > self.app.frame.height }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
+        XCTAssertTrue(guide.isHittable)
+        XCTAssertTrue(continueGuide.isHittable)
+        XCTAssertGreaterThanOrEqual(guide.frame.minY, navigationBar.frame.maxY)
+        XCTAssertLessThan(continueGuide.frame.maxY, field.frame.minY)
+        XCTAssertGreaterThan(continueGuide.frame.maxY, field.frame.minY - 64)
+        XCTAssertEqual(guide.value as? String, "Pinned to Bottom")
+        let landscapeScreenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        landscapeScreenshot.name = "Host - pinned guide in landscape"
+        landscapeScreenshot.lifetime = .keepAlways
+        add(landscapeScreenshot)
+        XCUIDevice.shared.orientation = .portrait
+        let portrait = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.app.frame.height > self.app.frame.width }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [portrait], timeout: 5), .completed)
+
+        guide.press(forDuration: 1)
+        app.buttons["Pin to Top"].tap()
+        XCTAssertEqual(guide.value as? String, "Pinned to Top")
+    }
+
+    func testHostStartAndGuideSupportLargeText() {
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        openVC("Host")
+        XCTAssertTrue(app.staticTexts["Try a demo lookup"].waitForExistence(timeout: 5))
+        let field = app.textFields["URL"]
+        let content = app.tables["host-results-list"]
+        openHostStartOption("host-start-guide")
+        XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))
+        let lastStep = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Compare the free example")).firstMatch
+        for _ in 0 ..< 8 where !lastStep.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(lastStep.isHittable)
+        attachScreenshot("Host - guide with accessibility text")
+        app.buttons["close-host-guide"].tap()
+        XCTAssertFalse(app.navigationBars["Host Guide"].exists)
+
+        launchHostWithURLParsing()
+        app.buttons["host-query-submit"].tap()
+        let companion = app.buttons["host-companion-guide"]
+        XCTAssertTrue(companion.waitForExistence(timeout: 5))
+        let example = app.buttons["host-use-example"]
+        XCTAssertFalse(example.exists)
+        XCTAssertLessThanOrEqual(app.buttons["host-companion-paid-tools"].frame.maxY, field.frame.minY)
+        let value = app.tables["host-results-list"].staticTexts["example.com"]
+        XCTAssertTrue(value.waitForExistence(timeout: 5))
+        for _ in 0 ..< 8 where value.frame.maxY >= companion.frame.minY {
+            content.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+                .press(forDuration: 0.05, thenDragTo: content.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
+        }
+        XCTAssertLessThan(value.frame.maxY, companion.frame.minY, "The floating guide must leave room to read the results")
+        attachScreenshot("Host - floating guide with accessibility text")
+        XCTAssertFalse(app.buttons["host-minimize-onboarding"].exists)
+        app.buttons["host-expand-onboarding"].tap()
+        XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
+        app.buttons["host-return-to-results"].tap()
+        XCTAssertTrue(companion.isHittable)
+        XCTAssertFalse(example.exists)
+    }
+
     func testScheduledQueryCapturesSettingsCanBePausedAndHasNotificationControl() {
         openVC("Host")
         let schedule = app.buttons["host-schedule-query"]
@@ -134,6 +700,7 @@ class EC3730UITests: XCTestCase {
 
     func testWhoisToolsShowProvidersInHostAndToolSettings() {
         openVC("Host")
+        openHostStartOption("host-browse-tools")
         XCTAssertTrue(app.buttons["WHOIS"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["WHOIS WhoisXML API"].exists)
         XCTAssertTrue(app.buttons["Web Risk Google"].exists)
@@ -325,7 +892,7 @@ class EC3730UITests: XCTestCase {
         let send = app.buttons["host-query-submit"]
         if app.buttons["Clear URL"].exists { app.buttons["Clear URL"].tap() }
         url.tap()
-        url.typeText("https://google.com")
+        url.typeText("https://example.com")
         XCTAssertTrue(credits.label.contains("0 credits (cached)"), credits.label)
         XCTAssertTrue(send.isEnabled)
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Get 500 credits")).firstMatch.exists,
@@ -361,13 +928,17 @@ class EC3730UITests: XCTestCase {
         }
         attachScreenshot("Credit summary from the query indicator")
         app.buttons["Cost by tool"].tap()
-        XCTAssertTrue(app.staticTexts["WHOIS WhoisXML API"].waitForExistence(timeout: 5))
+        let whoisCost = app.staticTexts["WHOIS WhoisXML API"]
+        for _ in 0 ..< 6 where !whoisCost.exists || !whoisCost.isHittable { app.swipeUp() }
+        XCTAssertTrue(whoisCost.waitForExistence(timeout: 5))
         attachScreenshot("Credit summary with tool breakdown")
         app.buttons["close-host-credit-summary"].tap()
         XCTAssertTrue(credits.waitForExistence(timeout: 5))
         credits.tap()
-        XCTAssertTrue(app.buttons["host-credit-plans"].waitForExistence(timeout: 5))
-        app.buttons["host-credit-plans"].tap()
+        let plans = app.buttons["host-credit-plans"]
+        for _ in 0 ..< 6 where !plans.exists || !plans.isHittable { app.swipeUp() }
+        XCTAssertTrue(plans.waitForExistence(timeout: 5))
+        plans.tap()
         XCTAssertTrue(app.navigationBars["NetUtils Credits"].waitForExistence(timeout: 5))
     }
 
@@ -379,6 +950,7 @@ class EC3730UITests: XCTestCase {
         app.launchArguments += ["-hostviewmodel.hidden", #"("Free WHOIS")"#]
         app.launch()
         openVC("Host")
+        openHostStartOption("host-browse-tools")
         let whois = app.buttons["WHOIS WhoisXML API"]
         let dns = app.buttons["DNS WhoisXML API"]
         let reputation = app.buttons["Reputation WhoisXML API"]
@@ -425,12 +997,14 @@ class EC3730UITests: XCTestCase {
         app.launchArguments += ["-hostviewmodel.hidden", #"("Free WHOIS")"#]
         app.launch()
         openVC("Host")
-        // Use an uncached host without submitting a lookup to expose purchase content.
+        // The default example is free through shared caching; use an uncached
+        // host without submitting a lookup to exercise the locked purchase row.
         let field = app.textFields["URL"]
         field.tap()
         field.typeText("example.net")
         app.buttons["host-credit-estimate"].tap()
         app.buttons["close-host-credit-summary"].tap()
+        openHostStartOption("host-browse-tools")
         let whois = app.buttons["WHOIS WhoisXML API"]
         let dns = app.buttons["DNS WhoisXML API"]
         let ipLookup = app.buttons["Simple IP Lookup"]
@@ -468,6 +1042,7 @@ class EC3730UITests: XCTestCase {
         app.launchArguments.removeAll { $0 == "UI-Testing" }
         app.launch()
         openVC("Host")
+        openHostStartOption("host-browse-tools")
         XCTAssertTrue(whois.waitForExistence(timeout: 5))
         XCTAssertGreaterThan(whois.frame.minY, dns.frame.minY)
         XCTAssertTrue(purchaseContent.waitForNonExistence(timeout: 5))
@@ -569,6 +1144,7 @@ class EC3730UITests: XCTestCase {
 
     func testHostToolFilterKeepsHiddenToolsEnabled() {
         openVC("Host")
+        openHostStartOption("host-browse-tools")
         let filter = app.buttons["host-tool-filter"]
         let card = app.otherElements["host-tool-Simple IP Lookup"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
@@ -616,6 +1192,7 @@ class EC3730UITests: XCTestCase {
         app.launchArguments.removeAll { $0 == "UI-Testing" }
         app.launch()
         openVC("Host")
+        openHostStartOption("host-browse-tools")
         XCTAssertFalse(card.exists)
         filter.tap()
         let showAll = app.buttons["Show All Tools"]
@@ -814,6 +1391,7 @@ class EC3730UITests: XCTestCase {
 
     func testCachedQueriesOnlyMakeDefaultToolSettingsFree() {
         openVC("Host")
+        openHostStartOption("host-browse-tools")
         let estimate = app.buttons["host-credit-estimate"]
         let submit = app.buttons["host-query-submit"]
         XCTAssertTrue(estimate.waitForExistence(timeout: 5))
@@ -864,6 +1442,7 @@ class EC3730UITests: XCTestCase {
         app.buttons["close-pages-settings"].tap()
 
         openVC("Host")
+        openHostStartOption("host-browse-tools")
         XCTAssertFalse(app.buttons["host-query-settings"].exists)
         let url = app.textFields["URL"]
         url.tap()
@@ -944,6 +1523,7 @@ class EC3730UITests: XCTestCase {
         backToSettings()
         app.buttons["close-pages-settings"].tap()
         openVC("Host")
+        openHostStartOption("host-browse-tools")
         XCTAssertFalse(app.otherElements["host-tool-Reputation"].exists)
     }
 
@@ -1521,7 +2101,7 @@ class EC3730UITests: XCTestCase {
         app.buttons["close-pages-settings"].tap()
 
         openVC("Host")
-        let draft = app.textFields["google.com"]
+        let draft = app.textFields["URL"]
         draft.tap()
         // An invalid URL exercises local input without starting a network lookup.
         draft.typeText("http://[\n")
@@ -1865,6 +2445,12 @@ extension EC3730UITests {
     }
 
     private func openVC(_ key: String) {
+        defer {
+            if key == "Host", !name.contains("Onboarding"), !name.contains("HostStart") {
+                let skip = app.buttons["host-onboarding-skip"]
+                if skip.exists { skip.tap() }
+            }
+        }
         let updateAlert = app.alerts["Update Available!"]
         if updateAlert.exists { updateAlert.buttons["Okay"].tap() }
         let tab = tabButtons[key]

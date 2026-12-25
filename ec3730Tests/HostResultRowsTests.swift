@@ -5,6 +5,22 @@ import XCTest
 
 final class HostResultRowsTests: XCTestCase {
     @MainActor
+    func testExpandingOnboardingRemovesResultsAndRestoresTheSameTable() throws {
+        var configuration = HostResultsList(sections: [], preamble: nil, header: { _ in AnyView(EmptyView()) },
+                                            lookupURL: nil, toolOverrides: .init(), demoSheet: DemoSheet(),
+                                            bottomOverlayHeight: 0, bottomEdgeInteraction: UIScrollEdgeElementContainerInteraction())
+        let controller = HostResultsController()
+        controller.update(configuration, selectedScreen: .constant(.host))
+        let table = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UITableView }.first)
+        configuration.isCoveredByOnboarding = true
+        controller.update(configuration, selectedScreen: .constant(.host))
+        XCTAssertNil(table.superview)
+        configuration.isCoveredByOnboarding = false
+        controller.update(configuration, selectedScreen: .constant(.host))
+        XCTAssertTrue(table.superview === controller.view)
+    }
+
+    @MainActor
     func testPendingResultSurvivesReordering() async throws {
         try await assertPendingResultSurvivesSectionChange { $0.reverse() }
     }
@@ -69,7 +85,7 @@ final class HostResultRowsTests: XCTestCase {
                                             bottomOverlayHeight: 0, bottomEdgeInteraction: UIScrollEdgeElementContainerInteraction())
         let controller = HostResultsController()
         controller.update(configuration, selectedScreen: .constant(.host))
-        let table = try XCTUnwrap(controller.view as? UITableView)
+        let table = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UITableView }.first)
         await waitForPendingUpdates()
         XCTAssertEqual(table.numberOfRows(inSection: 0), 2, file: file, line: line)
 

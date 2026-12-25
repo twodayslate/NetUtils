@@ -352,6 +352,7 @@
                 { "path": "HostView.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostScrollReproduction.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostResultsList.swift", "target-membership": [ "ec3730/compile-sources" ] },
+                { "path": "HostStartView.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "ScheduledQueriesView.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostHistoryList.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostResult.swift", "target-membership": [ "ec3730/compile-sources" ] },

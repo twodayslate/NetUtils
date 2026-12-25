@@ -2,7 +2,7 @@ import XCTest
 
 /// Exercises the public Cloudflare endpoint through the actual Host tab.
 final class CloudflareFamilyDNSUITests: XCTestCase {
-    func testLiveHostChecksAndSavedResult() throws {
+    func testLiveHostChecksAndSavedResult() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments += ["UI-Testing"]
@@ -22,6 +22,8 @@ final class CloudflareFamilyDNSUITests: XCTestCase {
         }
 
         XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 10))
+        app.buttons["host-onboarding-more"].tap()
+        app.buttons["host-browse-tools"].tap()
         // Keep the free check visible without the subscription previews above it.
         for title in ["WHOIS WhoisXML API", "DNS", "Reputation", "Contacts", "Geolocation", "Website Categorization", "Web Risk Google"] {
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch.tap()
@@ -36,7 +38,7 @@ final class CloudflareFamilyDNSUITests: XCTestCase {
 
         for (host, expectedStatus) in cases {
             XCTContext.runActivity(named: "Live Host lookup: \(host)") { _ in
-                let field = app.textFields["google.com"]
+                let field = app.textFields["URL"]
                 XCTAssertTrue(field.waitForExistence(timeout: 5))
                 let clear = app.buttons["Close"].firstMatch
                 if clear.exists {
@@ -55,7 +57,7 @@ final class CloudflareFamilyDNSUITests: XCTestCase {
                 let result = app.staticTexts[expectedStatus].firstMatch
                 XCTAssertTrue(result.waitForExistence(timeout: 30), "Missing result for \(host): \(app.debugDescription)")
                 if !result.isHittable {
-                    app.scrollViews.firstMatch.swipeUp()
+                    app.tables["host-results-list"].swipeUp()
                 }
                 XCTAssertTrue(result.isHittable, "Result should be visible for \(host)")
                 XCTAssertEqual(field.value as? String, host)

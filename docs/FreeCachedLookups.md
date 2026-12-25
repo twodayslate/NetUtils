@@ -1,37 +1,47 @@
 # Free cached lookups
 
-The following URLs use a shared seven-day server cache and cost no NetUtils credits:
+Only `https://example.com/` uses the shared 90-day server cache and costs no NetUtils credits with standard request options.
 
-- `https://zac.gorak.us/`
-- `https://zac.gorak.us/ios`
-- `https://google.com/`
-- `https://apple.com/`
-- `https://amazon.com/`
-
-The URL field and lookup execution share `CachedLookupPolicy`, so the credit estimate updates while editing. Scheme-less input gains HTTPS; an empty field uses the existing `google.com` default. The query bar displays **0 credits (cached)**, with a zero-use progress ring. Its summary explains the seven-day snapshot age and lists enabled tools at no charge. These queries work without an iCloud balance. Purchases and other hosted credit lookups retain their iCloud requirement.
+The URL field and lookup execution share `CachedLookupPolicy`, so the credit estimate updates while editing. Scheme-less input gains HTTPS; an empty field uses the `example.com` default. The query bar displays **0 credits (cached)**, with a zero-use progress ring. Its summary explains the 90-day snapshot age and lists enabled tools at no charge. These queries work without an iCloud balance. Purchases and other hosted credit lookups retain their iCloud requirement.
 
 Empty tool cards omit purchase prompts while a free cached URL is selected.
 
-Only the listed URLs qualify. Different paths, query strings, fragments, subdomains, HTTP, non-default ports, and embedded credentials follow normal credit rules. The root and `/ios` page remain distinct, including screenshots and Google Web Risk lookups.
+Onboarding starts with a manual demo lookup, continues through four investigations (email policies, certificates, infrastructure, and subdomains), and ends with a choice of tools for the user's own domain. The first page stays visible until the user taps Lookup and receives results. A successful demo from either the introduction or the floating guide advances to the email investigation. Expand or Continue Investigation opens the current page.
 
-The app owns this allowlist and the decision to make these lookups free. All 23 hosted tools send their normal provider request with `x-gateway-cache-ttl: 604800`, including when a personal API key is configured. Personal keys are omitted from free cache requests. Other URLs keep the existing live/personal-key behavior. Local DNS, URL parsing, and free DNS-based tools continue to run normally.
+The expanded guide locks the query bar to `example.com` through all four investigations. Demo requests use a temporary copy of the tool options and check cache eligibility again before dispatch. They preserve saved defaults and the user's next-lookup overrides. The final page restores the user's domain input and offers credits, subscriptions, or basic tools only.
 
-The app requires generic gateway cache protocol version 2 before dispatch, then requires a confirmed, unexpired snapshot with the requested seven-day lifetime. Version 2 supports server-configured response validation before a new snapshot is saved. HTTP-200 JSON error envelopes, malformed JSON, and invalid screenshot encodings are rejected by the configured services and leave the next request free to retry. Validation does not reclassify existing fresh cache hits or change their identity. The app supplies no validation rules in request headers.
+Skip Guide, closing the floating guide, and Use Basic Tools Only keep onboarding dismissed across launches. Enter My Domain on the final page also remembers completion, while keeping the floating guide available for the current session. Back to Start and Settings → Host → Show Onboarding Again clear completion and restart the full demo. Returning to the introduction keeps the user's draft separate from the free example.
 
-It skips provider balance checks, credit reservations, and live device caches on this path. Unavailable or unconfirmed data produces an error without a paid live fallback. Cached mode has a separate request identity from live mode, and each new query consults the server so device caches cannot extend the seven-day TTL.
+If no tools are enabled or every tool is excluded for this lookup, the example.com demo temporarily runs local URL parsing so Lookup can still produce results and advance the guide. This result does not change saved tool inclusion, visibility, order, request options, or the user's next-lookup overrides. The next normal lookup removes the temporary result and respects the user's tool selection.
+
+Each investigation starts with a question and a basic result, followed by an explicit reveal of the paid tool's added fields. Email compares a simple IP lookup with MX and SPF records; certificates compares DNS filtering with certificate hostnames, issuer, and expiration; infrastructure compares an IP lookup with the network name, allocated IP range, and provider from IP Netblocks; subdomains compares basic WHOIS with discovered hostnames. Fields come from the actual query response, without audit metadata, unrelated certificate-chain records, or fabricated findings. Null MX and the exact SPF policy `v=spf1 -all` receive explanations only when present in the returned records. Empty results are explained honestly and unavailable queries offer Retry. Each page provides context for using that check on the user's own domains.
+
+These pages run isolated free and hosted section models with factory request options. Hosted previews use the same confirmed 90-day cache path as normal free queries, without reading a credit balance or changing the user's enabled tools, saved options, domain entry, or lookup history. Each result names its source and shows when it was checked. Moving between pages clears the previous fields and resets the reveal to basic results; Back can reuse a successful comparison for five minutes. Progress and the floating guide use the same six-page sequence, and expanding the guide preserves the current investigation.
+
+The guide animates between the full page and its pinned PiP position. Reduce Motion uses a short fade. The full guide temporarily removes the results table from the accessibility hierarchy and restores the same table when the user returns. The free example button is hidden while example.com results are displayed.
+
+Only the example.com root URL qualifies. Previously free Google, Apple, Amazon, and zac.gorak.us URLs follow normal credit rules. Different paths, query strings, fragments, subdomains, HTTP, non-default ports, and embedded credentials follow normal credit rules.
+
+Existing schedules that would lose a free hosted lookup pause before their next run. Review and re-enable them in Host settings under Scheduled Queries. Schedules using only local tools keep running.
+
+The app owns this allowlist and the decision to make these lookups free. All 23 hosted tools send their normal provider request with `x-gateway-cache-ttl: 7776000`, including when a personal API key is configured. Personal keys are omitted from free cache requests. Other URLs keep the existing live/personal-key behavior. Local DNS, URL parsing, and free DNS-based tools continue to run normally.
+
+The app requires generic gateway cache protocol version 2 before dispatch, then requires a confirmed, unexpired snapshot with the requested 90-day lifetime. Version 2 supports server-configured response validation before a new snapshot is saved. HTTP-200 JSON error envelopes, malformed JSON, and invalid screenshot encodings are rejected by the configured services and leave the next request free to retry. Validation does not reclassify existing fresh cache hits or change their identity. The app supplies no validation rules in request headers.
+
+It skips provider balance checks, credit reservations, and live device caches on this path. Unavailable or unconfirmed data produces an error without a paid live fallback. Cached mode has a separate request identity from live mode, and each new query consults the server so device caches cannot extend the 90-day TTL.
 
 Cached provider requests use canonical URL inputs and fixed application headers across devices. The three IP-based tools obtain their first sorted valid address from the shared cached WhoisXML DNS snapshot instead of device DNS. The gateway does not resolve domains or know which providers or URLs are free.
 
 ## Server dependency
 
+[Gateway #33](https://github.com/twodayslate/gateway/pull/33) raises the maximum TTL from 30 to 90 days. Confirm deployment before releasing the client. A gateway with the old limit rejects the 7,776,000-second request and the app reports unavailable data without a paid fallback.
+
 Server implementation: [gateway #31](https://github.com/twodayslate/gateway/pull/31), with server-owned response validation and protocol version 2 from [gateway #32](https://github.com/twodayslate/gateway/pull/32).
 
-Deploy the generic gateway cache implementation and its D1 migration before releasing the app. The server fingerprints the normal upstream request (including application headers, body, credentials, app/service scope, and requested TTL), stores shared snapshots, and coordinates a short global fill lease. The first cache miss runs the lookup and returns its result after the snapshot is committed. Later callers reuse that result for seven days. Concurrent callers may need to retry while it fills. Failed lookups are not saved as cached responses and release their lease immediately so a later request can try again. Interrupted fills recover after a lease of at most two minutes, independently of the seven-day data lifetime.
+Deploy the generic gateway cache implementation and its D1 migration before releasing the app. The server fingerprints the normal upstream request (including application headers, body, credentials, app/service scope, and requested TTL), stores shared snapshots, and coordinates a short global fill lease. The first cache miss runs the lookup and returns its result after the snapshot is committed. Later callers reuse that result for 90 days. Concurrent callers may need to retry while it fills. Failed lookups are not saved as cached responses and release their lease immediately so a later request can try again. Interrupted fills recover after a lease of at most two minutes, independently of the 90-day data lifetime.
 
 See the gateway's `CACHING.md` for protocol, deployment, and targeted inspection of errors saved by an older cache implementation. This app change alone does not enable the feature on an older gateway: it fails before sending a free lookup when `GET /_gateway/cache` does not return version 2, including a version 1 gateway that supports only HTTP-status validation.
 
 ## Native UI captures
 
-| Query bar | Credit summary |
-| --- | --- |
-| <img src="ui-previews/credits/free-cached-query.png" width="280" alt="Free cached lookup with no purchase prompts"> | <img src="ui-previews/credits/free-cached-summary.png" width="280" alt="Free cached lookup summary"> |
+See the [Host onboarding walkthrough and animated PiP transitions](ui-previews/host-onboarding/README.md).

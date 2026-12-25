@@ -40,6 +40,58 @@ final class StoreKitCreditRegressionTests: XCTestCase {
     }
 
     @MainActor
+    func testOnboardingPurchaseEnablesPaidToolsAfterCreditsAreGranted() async throws {
+        let store = try makeStore()
+        let previous = StoreKitModel.shared
+        StoreKitModel.shared = store
+        defer { StoreKitModel.shared = previous }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let model = HostViewModel(defaults: defaults)
+        model.applyToolPreset(freeOnly: true)
+        XCTAssertFalse(model.hasPaidTools())
+        await store.loadProducts()
+        let product = try XCTUnwrap(store.products["credits.tier1"])
+        let enabled = expectation(description: "Confirmed purchase enables paid tools")
+        let controller = DataFeedSubscriptionTableViewController(onPurchase: {
+            XCTAssertEqual(store.creditBalance, 500)
+            model.applyToolPreset(freeOnly: false)
+            enabled.fulfill()
+        })
+        controller.buy(product)
+        await fulfillment(of: [enabled], timeout: 15)
+        XCTAssertTrue(model.hasPaidTools())
+        XCTAssertTrue(model.disabledTools.isEmpty)
+        XCTAssertFalse(model.hasStartedLookup)
+    }
+
+    @MainActor
+    func testCancelledOnboardingPurchaseKeepsFreeTools() async throws {
+        let attempted = expectation(description: "Local purchase is cancelled")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let store = StoreKitModel(wallet: CreditWallet(storage: MemoryCreditLedgerStorage()), defaults: defaults,
+                                  purchaseProduct: { _, _ in
+                                      attempted.fulfill()
+                                      return .userCancelled
+                                  })
+        let previous = StoreKitModel.shared
+        StoreKitModel.shared = store
+        defer { StoreKitModel.shared = previous }
+        let model = HostViewModel(defaults: defaults)
+        model.applyToolPreset(freeOnly: true)
+        await store.loadProducts()
+        let product = try XCTUnwrap(store.products["credits.tier1"])
+        let controller = DataFeedSubscriptionTableViewController(onPurchase: {
+            XCTFail("A cancelled purchase must not enable paid tools")
+            model.applyToolPreset(freeOnly: false)
+        })
+        controller.buy(product)
+        await fulfillment(of: [attempted], timeout: 15)
+        XCTAssertFalse(store.isProcessing)
+        XCTAssertFalse(model.hasPaidTools())
+        XCTAssertFalse(model.hasStartedLookup)
+    }
+
+    @MainActor
     func testWebRiskUnlockSurvivesCloudKitFailureAndConvertsOnceAfterRecovery() async throws {
         let id = CKRecord.ID(recordName: "wallet")
         let failure = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [id: CKError(.invalidArguments)]])

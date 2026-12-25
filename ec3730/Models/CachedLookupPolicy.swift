@@ -2,13 +2,17 @@ import Foundation
 
 /// App-owned free lookup policy; the gateway only implements generic request caching.
 enum CachedLookupPolicy {
-    static let lifetime: TimeInterval = 7 * 24 * 60 * 60
-    static let targets: Set<String> = [
-        "https://zac.gorak.us/", "https://zac.gorak.us/ios",
-        "https://google.com/", "https://apple.com/", "https://amazon.com/",
-    ]
+    static let lifetime: TimeInterval = 90 * 24 * 60 * 60
+    static let exampleInput = "example.com"
+    static let targets: Set<String> = ["https://example.com/"]
 
-    static func inputURL(_ text: String, defaultText: String = "google.com") -> URL? {
+    /// Derive the examples from the cache allowlist so every offered URL is free.
+    static let exampleInputs: [String] = targets.sorted().compactMap { value in
+        guard let url = URL(string: value), let host = url.host else { return nil }
+        return host + (url.path == "/" ? "" : url.path)
+    }
+
+    static func inputURL(_ text: String, defaultText: String = CachedLookupPolicy.exampleInput) -> URL? {
         var value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if value.isEmpty { value = defaultText }
         guard let components = URLComponents(string: value) else { return nil }
@@ -19,15 +23,26 @@ enum CachedLookupPolicy {
 
     static func target(for url: URL?, configuration: HostToolConfiguration? = nil) -> URL? {
         guard configuration?.usesDefaultRequestSettings != false,
-              let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let canonical = canonicalURL(url), targets.contains(canonical.absoluteString) else { return nil }
+        return canonical
+    }
+
+    /// Migration only. These URLs no longer qualify for a free hosted lookup.
+    static func wasRemovedFromFreeCache(_ url: URL) -> Bool {
+        guard let canonical = canonicalURL(url) else { return false }
+        return ["https://zac.gorak.us/", "https://zac.gorak.us/ios", "https://google.com/",
+                "https://apple.com/", "https://amazon.com/"].contains(canonical.absoluteString)
+    }
+
+    private static func canonicalURL(_ url: URL?) -> URL? {
+        guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
               parts.query == nil, parts.fragment == nil, parts.port == nil || parts.port == 443 else { return nil }
         parts.scheme = "https"
         parts.host = parts.host?.lowercased()
         parts.port = nil
         if parts.percentEncodedPath.isEmpty { parts.percentEncodedPath = "/" }
-        guard let canonical = parts.url, targets.contains(canonical.absoluteString) else { return nil }
-        return canonical
+        return parts.url
     }
 
     /// IP tools use the same cached DNS snapshot on every device. Resolving with

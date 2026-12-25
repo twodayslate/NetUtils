@@ -24,10 +24,12 @@ final class GatewayUITests: XCTestCase {
         let update = app.alerts.buttons["Okay"]
         if update.waitForExistence(timeout: 3) { update.tap() }
         XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 10))
-        let field = app.textFields["google.com"]
+        let skip = app.buttons["host-onboarding-skip"]
+        if skip.exists { skip.tap() }
+        let field = app.textFields["URL"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
-        field.typeText("example.com\n")
+        field.typeText("example.net\n")
         let finished = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: app.buttons["Lookup"])
         await fulfillment(of: [finished], timeout: 120)
         XCTAssertFalse(app.alerts["Error"].exists, app.alerts["Error"].debugDescription)
@@ -52,7 +54,7 @@ final class GatewayUITests: XCTestCase {
             header.tap()
         }
         app.buttons["History"].tap()
-        XCTAssertTrue(app.staticTexts["example.com"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["example.net"].firstMatch.waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -75,7 +77,9 @@ final class GatewayUITests: XCTestCase {
         app.launch()
         let update = app.alerts.buttons["Okay"]
         if update.waitForExistence(timeout: 3) { update.tap() }
-        let field = app.textFields["google.com"]
+        let skip = app.buttons["host-onboarding-skip"]
+        if skip.exists { skip.tap() }
+        let field = app.textFields["URL"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("http://testsafebrowsing.appspot.com/s/malware.html\n")
@@ -107,10 +111,12 @@ final class GatewayUITests: XCTestCase {
         app.launch()
         let update = app.alerts.buttons["Okay"]
         if update.waitForExistence(timeout: 3) { update.tap() }
-        let field = app.textFields["google.com"]
+        let skip = app.buttons["host-onboarding-skip"]
+        if skip.exists { skip.tap() }
+        let field = app.textFields["URL"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
-        field.typeText("example.com\n")
+        field.typeText("example.net\n")
         XCTAssertTrue(app.alerts["Error"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.alerts.staticTexts["App verification is unavailable on this device."].exists)
         let attachment = XCTAttachment(screenshot: app.screenshot())

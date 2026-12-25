@@ -1,0 +1,1093 @@
+import SwiftUI
+
+enum HostOnboardingPreferences {
+    static let showFullKey = "host.onboarding.showFull"
+    static let replayKey = "host.onboarding.replay"
+    static let dismissedKey = "host.onboarding.dismissed"
+    static let completedKey = "host.onboarding.completed"
+}
+
+enum HostOnboardingStep: Int, CaseIterable {
+    case explore, email, certificates, infrastructure, connections, personalize
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .explore: "Explore"
+        case .email: "Email"
+        case .certificates: "Certificates"
+        case .infrastructure: "Infrastructure"
+        case .connections: "Subdomains"
+        case .personalize: "Your domain"
+        }
+    }
+
+    var topic: HostOnboardingTopic? {
+        switch self {
+        case .email: .dns
+        case .certificates: .security
+        case .infrastructure: .infrastructure
+        case .connections: .connections
+        case .explore, .personalize: nil
+        }
+    }
+
+    var next: Self? { Self(rawValue: rawValue + 1) }
+    var previous: Self? { Self(rawValue: rawValue - 1) }
+}
+
+enum HostOnboardingTopic: String, CaseIterable, Identifiable {
+    case dns, security, infrastructure, connections
+    var id: Self { self }
+
+    var question: LocalizedStringResource {
+        switch self {
+        case .dns: "Would you trust an email from this domain?"
+        case .security: "What can HTTPS tell you?"
+        case .infrastructure: "Who provides the infrastructure?"
+        case .connections: "What else exists under this domain?"
+        }
+    }
+
+    var benefit: LocalizedStringResource {
+        switch self {
+        case .dns: "An IP address shows where a domain resolves. Reveal its mail servers and sender policy to investigate how it uses email."
+        case .security: "A DNS filtering result is one security signal. Reveal the certificate to inspect its hostnames, issuer, and expiration."
+        case .infrastructure: "An IP address is a starting point. Reveal its network allocation to learn about the organization providing the infrastructure."
+        case .connections: "Registration describes the main domain. Reveal known subdomains to explore more of its footprint."
+        }
+    }
+
+    var revealTitle: LocalizedStringResource {
+        switch self {
+        case .dns: "Reveal Email Policies"
+        case .security: "Reveal Certificate Details"
+        case .infrastructure: "Reveal Network Details"
+        case .connections: "Reveal Known Subdomains"
+        }
+    }
+
+    var takeaway: LocalizedStringResource {
+        switch self {
+        case .dns: "MX records describe incoming mail. An SPF policy describes authorized senders. Use these checks to investigate an unexpected sender or review your own email setup."
+        case .security: "Check certificate coverage and expiration on your own domains. A valid certificate does not establish that a website is trustworthy."
+        case .infrastructure: "Network allocation can identify a shared provider. It does not establish who owns the website or the physical location of its servers."
+        case .connections: "Known subdomains can help you find services to investigate. Discovery results can be incomplete or historical; they do not establish that a service is currently reachable."
+        }
+    }
+}
+
+struct HostOnboardingFact: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let value: String
+}
+
+struct HostOnboardingQuerySnapshot: Sendable {
+    let facts: [HostOnboardingFact]
+    let source: String
+    let checkedAt: Date
+}
+
+enum HostOnboardingQueryState {
+    case idle, loading, unavailable
+    case loaded(HostOnboardingQuerySnapshot)
+}
+
+/// Uses isolated models and the existing zero-credit example-query path.
+@MainActor @Observable
+final class HostOnboardingFlow {
+    typealias Lookup = @MainActor @Sendable (URL, HostOnboardingTopic, Bool) async throws -> HostOnboardingQuerySnapshot
+
+    private struct Comparison: Hashable {
+        let input: String
+        let topic: HostOnboardingTopic
+    }
+
+    var step: HostOnboardingStep = .explore {
+        didSet {
+            guard step != oldValue else { return }
+            previewsPaidData = false
+            invalidateComparison()
+        }
+    }
+
+    var topic: HostOnboardingTopic { step.topic ?? .dns }
+
+    var exampleInput = CachedLookupPolicy.exampleInput {
+        didSet { if exampleInput != oldValue { invalidateComparison() } }
+    }
+
+    var previewsPaidData = false
+    private(set) var freeResult: HostOnboardingQueryState = .idle
+    private(set) var paidResult: HostOnboardingQueryState = .idle
+    private(set) var availableTools = [HostSectionModel]()
+    private var reloadGeneration = 0
+    @ObservationIgnored private let lookup: Lookup?
+    @ObservationIgnored private var latestRequestID: UUID?
+    @ObservationIgnored private var comparisons = [Comparison: (free: HostOnboardingQuerySnapshot, paid: HostOnboardingQuerySnapshot)]()
+
+    nonisolated init(lookup: Lookup? = nil) { self.lookup = lookup }
+
+    var comparisonTaskID: String { "\(exampleInput)|\(topic.rawValue)|\(reloadGeneration)" }
+
+    /// Only a completed example lookup advances the first page.
+    func completeDemoLookup(url: URL, hasResults: Bool) {
+        guard step == .explore, hasResults, CachedLookupPolicy.target(for: url) != nil else { return }
+        previewsPaidData = false
+        step = .email
+    }
+
+    func advance() {
+        guard step != .explore, let next = step.next else { return }
+        step = next
+    }
+
+    func goBack() {
+        guard let previous = step.previous else { return }
+        step = previous
+    }
+
+    func prepareTools() {
+        guard availableTools.isEmpty else { return }
+        availableTools = HostSectionModel.availableModels()
+    }
+
+    func retryComparison() {
+        comparisons[Comparison(input: exampleInput, topic: topic)] = nil
+        invalidateComparison()
+        reloadGeneration += 1
+    }
+
+    private func invalidateComparison() {
+        latestRequestID = nil
+        freeResult = .idle
+        paidResult = .idle
+    }
+
+    func loadComparison() async {
+        let comparison = Comparison(input: exampleInput, topic: topic)
+        let requestID = UUID()
+        latestRequestID = requestID
+        guard let url = CachedLookupPolicy.inputURL(comparison.input),
+              let target = CachedLookupPolicy.target(for: url) else {
+            freeResult = .unavailable
+            paidResult = .unavailable
+            return
+        }
+        // Reuse a recent comparison when going Back.
+        if let cached = comparisons[comparison],
+           Date.now.timeIntervalSince(min(cached.free.checkedAt, cached.paid.checkedAt)) < 300 {
+            freeResult = .loaded(cached.free)
+            paidResult = .loaded(cached.paid)
+            return
+        }
+        freeResult = .loading
+        paidResult = .loading
+        async let free: Void = loadSide(url: target, topic: comparison.topic, paid: false, requestID: requestID)
+        async let paid: Void = loadSide(url: target, topic: comparison.topic, paid: true, requestID: requestID)
+        _ = await (free, paid)
+        guard !Task.isCancelled, latestRequestID == requestID,
+              case let .loaded(freeSnapshot) = freeResult,
+              case let .loaded(paidSnapshot) = paidResult else { return }
+        comparisons[comparison] = (freeSnapshot, paidSnapshot)
+    }
+
+    private func loadSide(url: URL, topic: HostOnboardingTopic, paid: Bool, requestID: UUID) async {
+        let result: HostOnboardingQueryState
+        do {
+            let snapshot: HostOnboardingQuerySnapshot
+            if let lookup {
+                snapshot = try await lookup(url, topic, paid)
+            } else {
+                snapshot = try await Self.queryExample(url: url, topic: topic, paid: paid)
+            }
+            result = .loaded(snapshot)
+        } catch {
+            result = .unavailable
+        }
+        guard !Task.isCancelled, latestRequestID == requestID else { return }
+        if paid { paidResult = result } else { freeResult = result }
+    }
+
+    static func queryExample(url: URL, topic: HostOnboardingTopic, paid: Bool) async throws -> HostOnboardingQuerySnapshot {
+        // Reject every non-example URL before constructing or dispatching a lookup.
+        guard let target = CachedLookupPolicy.target(for: url) else { throw CachedLookupPolicy.unavailable }
+        let model: HostSectionModel = switch (topic, paid) {
+        case (.dns, false): LocalDnsModel()
+        case (.dns, true): WhoisXmlDnsSectionModel()
+        case (.security, false): CloudflareFamilyDNSSectionModel()
+        case (.security, true): WhoisXMLLookupSectionModel(api: .sslCertificates)
+        case (.infrastructure, false): LocalDnsModel()
+        case (.infrastructure, true): WhoisXMLLookupSectionModel(api: .ipNetblocks)
+        case (.connections, false): FreeWhoisSectionModel()
+        case (.connections, true): WhoisXMLLookupSectionModel(api: .discovery)
+        }
+        guard let tool = model.service.hostTool else { throw CachedLookupPolicy.unavailable }
+        let configuration = HostToolPreferences().configuration(for: tool)
+        guard CachedLookupPolicy.target(for: target, configuration: configuration) != nil,
+              model.creditCost(for: target, configuration: configuration) == 0 else { throw CachedLookupPolicy.unavailable }
+        model.querySettings = configuration
+        let data = try await model.query(url: target)
+        try Task.checkCancellation()
+        let selected = try paid ? paidFacts(in: data, topic: topic) : Array(facts(in: model.content).prefix(3))
+        return HostOnboardingQuerySnapshot(facts: Array(selected.prefix(3)), source: model.title + " · " + model.sourceName, checkedAt: .now)
+    }
+
+    /// Select story-relevant provider fields rather than audit metadata or certificate-chain records.
+    static func paidFacts(in data: Data, topic: HostOnboardingTopic) throws -> [HostOnboardingFact] {
+        if topic == .dns {
+            let records = try JSONDecoder().decode([DNSRecords].self, from: data)
+            let mailServers = records.filter { $0.dnsType.uppercased() == "MX" }.compactMap(\.host)
+            let policies = records.flatMap { $0.strings ?? [] }.filter { $0.hasPrefix("v=spf1") }
+            let mailSummary = mailServers == ["."] ? String(localized: "Accepts no email (null MX: 0 .)") : mailServers.joined(separator: "\n")
+            let policySummary = policies == ["v=spf1 -all"] ? String(localized: "No authorized senders (v=spf1 -all)") : policies.joined(separator: "\n")
+            return [
+                fact("mx", title: "Mail Servers (MX)", value: mailSummary),
+                fact("spf", title: "Sender Policy (SPF)", value: policySummary),
+            ].compactMap { $0 }
+        }
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw DataFeedError.parse }
+        switch topic {
+        case .security:
+            let certificates = object["certificates"] as? [[String: Any]] ?? []
+            guard let certificate = certificates.first(where: { $0["chainHierarchy"] as? String == "end-user" }) ?? certificates.first else { return [] }
+            let subject = certificate["subject"] as? [String: Any]
+            let issuer = certificate["issuer"] as? [String: Any]
+            let extensions = certificate["extensions"] as? [String: Any]
+            let alternatives = extensions?["subjectAlternativeNames"] as? [String: Any]
+            let names = (alternatives?["dnsNames"] as? [String])?.filter { !$0.isEmpty } ?? []
+            return [
+                fact("names", title: "Certificate Names", value: names.isEmpty ? subject?["commonName"] as? String : names.joined(separator: "\n")),
+                fact("issuer", title: "Issued By", value: issuer?["commonName"] as? String ?? issuer?["organization"] as? String),
+                fact("expires", title: "Certificate Expires", value: certificate["validTo"] as? String),
+            ].compactMap { $0 }
+        case .infrastructure:
+            let result = object["result"] as? [String: Any]
+            guard let network = (result?["inetnums"] as? [[String: Any]])?.first else { return [] }
+            let allocation = network["as"] as? [String: Any]
+            return [
+                fact("network", title: "Network Name", value: network["netname"] as? String),
+                fact("range", title: "Allocated IP Range", value: network["inetnum"] as? String),
+                fact("provider", title: "Network Provider", value: allocation?["name"] as? String),
+            ].compactMap { $0 }
+        case .connections:
+            guard let domains = object["domainsList"] as? [String] else { return [] }
+            var seen = Set<String>()
+            let subdomains = domains.filter {
+                let hostname = $0.lowercased()
+                return hostname.hasSuffix("." + CachedLookupPolicy.exampleInput) && seen.insert(hostname).inserted
+            }
+            return Array(subdomains.prefix(3)).enumerated().map {
+                HostOnboardingFact(id: "domain-\($0.offset)", title: String(localized: "Discovered Hostname"), value: $0.element)
+            }
+        case .dns: return []
+        }
+    }
+
+    private static func fact(_ id: String, title: LocalizedStringResource, value: String?) -> HostOnboardingFact? {
+        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return HostOnboardingFact(id: id, title: String(localized: title), value: value)
+    }
+
+    func allToolsEstimate(preferences: HostToolPreferences, overrides: HostToolPreferences) -> Int? {
+        guard !availableTools.isEmpty else { return nil }
+        var defaults = preferences
+        var requests = overrides
+        defaults.includeAllTools()
+        requests.includeAllTools()
+        // Estimate paid usage independently of the free example URL.
+        return availableTools.reduce(0) { total, model in
+            let configuration = model.service.hostTool.map { requests.configuration(for: $0, inheriting: defaults) }
+            return total + model.creditCost(for: nil, configuration: configuration)
+        }
+    }
+
+    private static func facts(in rows: [CopyCellType], path: String = "") -> [HostOnboardingFact] {
+        rows.enumerated().flatMap { index, row -> [HostOnboardingFact] in
+            let id = "\(path)/\(index)"
+            switch row {
+            case let .row(title, value, _):
+                return [HostOnboardingFact(id: id, title: title, value: value)]
+            case let .content(value, _):
+                return [HostOnboardingFact(id: id, title: String(localized: "Domain"), value: value)]
+            case let .multiple(title, children):
+                return facts(in: children, path: id).map {
+                    HostOnboardingFact(id: $0.id, title: title + " · " + $0.title, value: $0.value)
+                }
+            default: return []
+            }
+        }
+    }
+}
+
+/// A manual demo, four investigations, and a choice of tools for the user's domain.
+struct HostStartView: View {
+    @Bindable var flow: HostOnboardingFlow
+    var usesOnlyFreeTools = false
+    var creditBalance: Int?
+    var estimatedPaidCost: Int?
+    var hasSubscription = false
+    var isQuerying = false
+    var enablePaidTools: () -> Void = {}
+    var viewPlans: () -> Void = {}
+    var focusDomain: () -> Void = {}
+    var continueWithFreeTools: () -> Void = {}
+    var skip: () -> Void = {}
+    let showGuide: () -> Void
+    let browseTools: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HostOnboardingProgress(step: flow.step, skip: skip)
+            switch flow.step {
+            case .explore:
+                HostExploreStep(showGuide: showGuide, browseTools: browseTools)
+            case .email, .certificates, .infrastructure, .connections:
+                HostCompareStep(flow: flow)
+                Button {
+                    flow.advance()
+                } label: {
+                    Label {
+                        Text(flow.step == .connections ? LocalizedStringResource("Check My Domain") : LocalizedStringResource("Next Investigation"))
+                    } icon: { Image(systemName: "arrow.right") }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .accessibilityIdentifier("host-onboarding-next")
+            case .personalize:
+                HostPersonalizeStep(usesOnlyFreeTools: usesOnlyFreeTools, creditBalance: creditBalance,
+                                    estimatedPaidCost: estimatedPaidCost, hasSubscription: hasSubscription,
+                                    isQuerying: isQuerying, enablePaidTools: enablePaidTools,
+                                    viewPlans: viewPlans, focusDomain: focusDomain,
+                                    continueWithFreeTools: continueWithFreeTools)
+            }
+            if flow.step != .explore {
+                Button("Back", systemImage: "chevron.left", action: flow.goBack)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("host-onboarding-back")
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: 480, alignment: .leading)
+        .frame(maxWidth: .infinity)
+        .task { flow.prepareTools() }
+    }
+}
+
+private struct HostOnboardingProgress: View {
+    let step: HostOnboardingStep
+    let skip: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Step \(step.rawValue + 1) of \(HostOnboardingStep.allCases.count)")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("host-onboarding-progress")
+                Spacer()
+                Button("Skip Guide", action: skip)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("host-onboarding-skip")
+            }
+            HStack(spacing: 8) {
+                ForEach(HostOnboardingStep.allCases, id: \.self) { item in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Capsule().fill(item.rawValue <= step.rawValue ? Color.accentColor : Color.secondary.opacity(0.15))
+                            .frame(height: 4)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct HostExploreStep: View {
+    let showGuide: () -> Void
+    let browseTools: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Try a demo lookup")
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("host-start-title")
+            Text("Start with example.com to see how Host works. Then compare basic results with the extra intelligence paid tools provide.")
+                .foregroundStyle(.secondary)
+            Label("example.com", systemImage: "globe")
+                .font(.title2.bold())
+            Text("This demo costs no credits. Hosted results use a shared cache up to 90 days old. Paid lookups for your own domain use credits.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Label("Tap Lookup below to run the demo and continue.", systemImage: "arrow.down.circle.fill")
+                .font(.headline)
+                .foregroundStyle(.tint)
+                .accessibilityIdentifier("host-onboarding-query-instruction")
+            HostOnboardingHelpActions(showGuide: showGuide, browseTools: browseTools)
+        }
+    }
+}
+
+private struct HostOnboardingHelpActions: View {
+    let showGuide: () -> Void
+    let browseTools: () -> Void
+
+    var body: some View {
+        HStack {
+            Spacer()
+            Menu {
+                Button("How Host Works", systemImage: "questionmark.circle", action: showGuide)
+                    .accessibilityIdentifier("host-start-guide")
+                Button("Browse Tools", systemImage: "wrench.and.screwdriver", action: browseTools)
+                    .accessibilityIdentifier("host-browse-tools")
+            } label: {
+                Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("More Options")
+            .accessibilityIdentifier("host-onboarding-more")
+        }
+    }
+}
+
+private struct HostCompareStep: View {
+    @Bindable var flow: HostOnboardingFlow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(flow.topic.question)
+                .font(.title.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("host-start-title")
+            Text("Demo: \(CachedLookupPolicy.exampleInput)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("host-onboarding-example")
+            Text(flow.topic.benefit).font(.subheadline)
+            Text(flow.previewsPaidData
+                ? "These extra fields come from paid tools. They’re included at no cost for this example.com demo."
+                : "Start with the basic result, then reveal what the paid tool adds to this investigation.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Toggle(isOn: $flow.previewsPaidData) { Text(flow.topic.revealTitle) }
+                .accessibilityIdentifier("host-onboarding-preview-paid")
+            if flow.previewsPaidData {
+                HostQueryComparisonCard(title: "Added by paid tools", input: flow.exampleInput,
+                                        result: flow.paidResult, isPaid: true, retry: flow.retryComparison)
+            } else {
+                HostQueryComparisonCard(title: "Free tools", input: flow.exampleInput,
+                                        result: flow.freeResult, isPaid: false, retry: flow.retryComparison)
+            }
+            if flow.previewsPaidData, case .loaded = flow.paidResult {
+                Text(flow.topic.takeaway)
+                    .font(.subheadline)
+                    .accessibilityIdentifier("host-onboarding-takeaway")
+            }
+            Text("Real results for example.com. Hosted data uses a shared cache up to 90 days old. This example costs no credits and keeps your tool selection unchanged.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .task(id: flow.comparisonTaskID) { await flow.loadComparison() }
+    }
+}
+
+private struct HostQueryComparisonCard: View {
+    let title: LocalizedStringResource
+    let input: String
+    let result: HostOnboardingQueryState
+    let isPaid: Bool
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label { Text(title) } icon: { Image(systemName: isPaid ? "sparkles" : "leaf") }
+                .font(.headline)
+                .foregroundStyle(.tint)
+            Text(input).font(.subheadline.bold())
+                .accessibilityIdentifier("host-onboarding-query-domain")
+            switch result {
+            case .idle, .loading:
+                ProgressView("Loading query…")
+                    .accessibilityIdentifier("host-onboarding-query-loading")
+            case .unavailable:
+                Text("This query is unavailable. Try again.")
+                    .font(.subheadline)
+                    .accessibilityIdentifier("host-onboarding-query-unavailable")
+                Button("Retry", systemImage: "arrow.clockwise", action: retry)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("host-onboarding-query-retry")
+            case let .loaded(snapshot):
+                Text(snapshot.source).font(.caption).foregroundStyle(.secondary)
+                if snapshot.facts.isEmpty {
+                    Text("No matching records were returned for this investigation. Results vary by domain and provider.")
+                        .font(.subheadline)
+                        .accessibilityIdentifier("host-onboarding-query-empty")
+                }
+                ForEach(snapshot.facts) { fact in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(fact.title).font(.caption).foregroundStyle(.secondary)
+                        Text(fact.value).font(.subheadline).lineLimit(3).textSelection(.enabled)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                Text("Checked \(snapshot.checkedAt, format: .dateTime.hour().minute())")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("host-onboarding-query-checked")
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(isPaid ? Color.accentColor.opacity(0.06) : Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+    }
+}
+
+private struct HostPersonalizeStep: View {
+    let usesOnlyFreeTools: Bool
+    let creditBalance: Int?
+    let estimatedPaidCost: Int?
+    let hasSubscription: Bool
+    let isQuerying: Bool
+    let enablePaidTools: () -> Void
+    let viewPlans: () -> Void
+    let focusDomain: () -> Void
+    let continueWithFreeTools: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Get answers for your domain")
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("host-start-title")
+            Text("Use the extra checks on a host you care about. Choose your tools, then review the estimate beside Lookup.")
+                .foregroundStyle(.secondary)
+            HostPaidToolsOffer(usesOnlyFreeTools: usesOnlyFreeTools, creditBalance: creditBalance,
+                               isQuerying: isQuerying, enablePaidTools: enablePaidTools, viewPlans: viewPlans,
+                               estimatedCost: estimatedPaidCost, hasSubscription: hasSubscription, showsBenefits: false)
+            Button("Enter My Domain", systemImage: "text.cursor", action: focusDomain)
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .accessibilityIdentifier("host-onboarding-enter-domain")
+            Button("Use Basic Tools Only", systemImage: "leaf", action: continueWithFreeTools)
+                .frame(minHeight: 44)
+                .disabled(isQuerying)
+                .accessibilityIdentifier("host-onboarding-continue-free")
+            Text("Basic tools cover addresses, registration, URL details, and DNS filtering. Use credits to investigate email policies, certificates, network infrastructure, and known subdomains on your own domain.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct HostFreeExampleButton: View {
+    var isQuerying = false
+    let selectExample: (String) -> Void
+
+    var body: some View {
+        Button {
+            selectExample(CachedLookupPolicy.exampleInput)
+        } label: {
+            Label("Try example.com for Free", systemImage: "globe")
+        }
+        .frame(minHeight: 44)
+        .disabled(isQuerying)
+        .accessibilityLabel("Try example.com for Free")
+        .accessibilityIdentifier("host-use-example")
+        .accessibilityHint("Run example.com with standard tool options at no credit cost")
+    }
+}
+
+enum HostOnboardingPin: Equatable {
+    case top, bottom
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .top: "Pinned to Top"
+        case .bottom: "Pinned to Bottom"
+        }
+    }
+}
+
+/// Drags independently of the results and snaps inside the navigation and query bars.
+struct HostOnboardingOverlay: View {
+    @Binding var pinnedEdge: HostOnboardingPin
+    let transitionNamespace: Namespace.ID
+    let step: HostOnboardingStep
+    let usesOnlyFreeTools: Bool
+    let hasExampleResults: Bool
+    let isQuerying: Bool
+    let selectExample: (String) -> Void
+    let expand: () -> Void
+    let continueGuide: () -> Void
+    let finish: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var dragTranslation: CGFloat = 0
+    @State private var cardHeight: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geometry in
+            // Host's layout already ends inside its navigation and lookup bars.
+            let availableHeight = max(0, geometry.size.height - 16)
+            let travel = max(0, availableHeight - cardHeight)
+            let restingOffset = pinnedEdge == .top ? 0 : travel
+            let offset = min(max(restingOffset + dragTranslation, 0), travel)
+
+            HostOnboardingCompanion(pinnedEdge: $pinnedEdge, step: step, usesOnlyFreeTools: usesOnlyFreeTools,
+                                    hasExampleResults: hasExampleResults,
+                                    compactControls: availableHeight < 280,
+                                    isQuerying: isQuerying, selectExample: selectExample,
+                                    expand: expand, continueGuide: continueGuide, finish: finish)
+                .frame(maxWidth: 380, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
+                .matchedGeometryEffect(id: "host-onboarding", in: transitionNamespace,
+                                       properties: reduceMotion ? [] : .frame)
+                .contentShape(.rect)
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                        .updating($dragTranslation) { value, translation, transaction in
+                            transaction.animation = nil
+                            translation = value.translation.height
+                        }
+                        .onEnded { value in
+                            let projectedOffset = restingOffset + value.predictedEndTranslation.height
+                            withAnimation(snapAnimation) {
+                                pinnedEdge = projectedOffset < travel / 2 ? .top : .bottom
+                            }
+                        }
+                )
+                .offset(y: offset - restingOffset)
+                // Alignment places the card correctly on its first frame, before it is measured.
+                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                       alignment: pinnedEdge == .top ? .topTrailing : .bottomTrailing)
+                .animation(snapAnimation, value: pinnedEdge)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+        }
+    }
+
+    private var snapAnimation: Animation? {
+        reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.86)
+    }
+}
+
+/// Keeps the next onboarding step available while exploring and comparing results.
+struct HostOnboardingCompanion: View {
+    @Binding var pinnedEdge: HostOnboardingPin
+    let step: HostOnboardingStep
+    let usesOnlyFreeTools: Bool
+    let hasExampleResults: Bool
+    var compactControls = false
+    let isQuerying: Bool
+    let selectExample: (String) -> Void
+    let expand: () -> Void
+    let continueGuide: () -> Void
+    let finish: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var usesCompactControls: Bool { compactControls || dynamicTypeSize.isAccessibilitySize }
+
+    private var actionLayout: AnyLayout {
+        usesCompactControls ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button(action: expand) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "pip")
+                            .font(.system(size: 20, weight: .semibold))
+                        if !usesCompactControls { Text("Host Guide") }
+                    }
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Host Guide")
+                .accessibilityValue(Text(pinnedEdge.title))
+                .accessibilityHint("Expand the full onboarding, or drag to pin it to the top or bottom")
+                .accessibilityIdentifier("host-companion-guide")
+                .accessibilityAction(named: Text("Pin to Top")) { pinnedEdge = .top }
+                .accessibilityAction(named: Text("Pin to Bottom")) { pinnedEdge = .bottom }
+                .contextMenu {
+                    Button("Pin to Top", systemImage: "arrow.up.to.line") { pinnedEdge = .top }
+                    Button("Pin to Bottom", systemImage: "arrow.down.to.line") { pinnedEdge = .bottom }
+                }
+
+                Button(action: expand) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("Expand Onboarding")
+                .accessibilityIdentifier("host-expand-onboarding")
+
+                Button(action: finish) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("Finish onboarding")
+                .accessibilityIdentifier("host-finish-onboarding")
+            }
+
+            if !usesCompactControls {
+                Text("Step \(step.rawValue + 1) of \(HostOnboardingStep.allCases.count) · Host Guide")
+                    .font(.subheadline.bold())
+                Text(step.topic?.question ?? LocalizedStringResource("Try these checks on your domain. Review tools and credits before Lookup."))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            actionLayout {
+                if step != .personalize || usesOnlyFreeTools {
+                    Button(action: continueGuide) {
+                        Label {
+                            Text(step.topic != nil ? LocalizedStringResource("Continue Investigation") : LocalizedStringResource("Check My Domain"))
+                        } icon: { Image(systemName: "sparkles") }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("host-companion-paid-tools")
+                }
+                if !hasExampleResults {
+                    HostFreeExampleButton(isQuerying: isQuerying, selectExample: selectExample)
+                        .buttonStyle(.bordered)
+                        .accessibilityHint("Runs example.com for free with standard tool options and keeps your enabled tools")
+                }
+            }
+            .labelStyle(HostCompanionLabelStyle(iconOnly: usesCompactControls))
+        }
+        .padding(12)
+        .background(.regularMaterial, in: .rect(cornerRadius: 24))
+        .overlay {
+            RoundedRectangle(cornerRadius: 24)
+                .strokeBorder(.quaternary, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+    }
+}
+
+private struct HostCompanionLabelStyle: LabelStyle {
+    let iconOnly: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if iconOnly {
+            configuration.icon.font(.system(size: 20, weight: .semibold))
+        } else {
+            Label(configuration).labelStyle(.titleAndIcon)
+        }
+    }
+}
+
+/// Connects the data benefits to the existing, live-priced purchase screen.
+struct HostPaidToolsOffer: View {
+    let usesOnlyFreeTools: Bool
+    let creditBalance: Int?
+    let isQuerying: Bool
+    let enablePaidTools: () -> Void
+    let viewPlans: () -> Void
+    var estimatedCost: Int?
+    var hasSubscription = false
+    var showsBenefits = true
+
+    private var canUseExistingCredits: Bool {
+        if estimatedCost == 0 { return true }
+        guard let creditBalance else { return false }
+        return creditBalance >= max(1, estimatedCost ?? 1)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(usesOnlyFreeTools ? "See what the basics miss" : "Get the full picture")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("host-paid-tools-offer")
+            Text("Go deeper with paid host intelligence.")
+                .foregroundStyle(.secondary)
+
+            if let creditBalance, creditBalance > 0 {
+                Text("You have \(creditBalance.formatted()) credits ready to use.")
+                    .font(.subheadline.bold())
+            }
+            if !usesOnlyFreeTools {
+                Label("Paid tools are enabled", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .accessibilityIdentifier("host-paid-tools-enabled")
+            }
+
+            if let estimatedCost {
+                Text("All tools on a non-example host: up to \(estimatedCost.formatted()) credits with your current options. Choose fewer tools to reduce the estimate.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("host-onboarding-paid-estimate")
+            }
+
+            HostPaidToolsOfferActions(usesOnlyFreeTools: usesOnlyFreeTools, canUseExistingCredits: canUseExistingCredits,
+                                      hasSubscription: hasSubscription, enablePaidTools: enablePaidTools, viewPlans: viewPlans)
+                .disabled(isQuerying)
+
+            if usesOnlyFreeTools {
+                Text("Already have credits or your own API keys? Enable paid tools now. You can also compare their free example snapshots without spending credits.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            if showsBenefits {
+                HostPaidToolBenefit(title: "Understand DNS and email", systemImage: "server.rack",
+                                    detail: "Inspect full DNS records and mail-server configuration.")
+                HostPaidToolBenefit(title: "Add security context", systemImage: "exclamationmark.shield",
+                                    detail: "Review reputation and threat signals beyond basic DNS filtering.")
+                HostPaidToolBenefit(title: "Connect related hosts", systemImage: "point.3.connected.trianglepath.dotted",
+                                    detail: "Explore related domains, certificates, and network infrastructure.")
+            }
+
+            Text("One balance for all paid tools. Buy credits as needed or subscribe for regular credit grants. Credits do not expire. Results vary by host and provider.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .padding(20)
+        .background(Color.accentColor.opacity(0.06), in: .rect(cornerRadius: 24))
+    }
+}
+
+private struct HostPaidToolsOfferActions: View {
+    let usesOnlyFreeTools: Bool
+    let canUseExistingCredits: Bool
+    let hasSubscription: Bool
+    let enablePaidTools: () -> Void
+    let viewPlans: () -> Void
+
+    private var plansTitle: LocalizedStringResource {
+        hasSubscription ? "Buy More Credits" : "Buy Credits or Subscribe"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if usesOnlyFreeTools, canUseExistingCredits {
+                Button("Enable Paid Tools", systemImage: "sparkles", action: enablePaidTools)
+                    .frame(minHeight: 44)
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("host-enable-paid-tools")
+                Button(action: viewPlans) {
+                    Label { Text(plansTitle) } icon: { Image(systemName: "creditcard") }
+                }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("host-onboarding-plans")
+            } else {
+                Button(action: viewPlans) {
+                    Label { Text(plansTitle) } icon: { Image(systemName: "creditcard") }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("host-onboarding-plans")
+                if usesOnlyFreeTools {
+                    Button("Enable Paid Tools", systemImage: "sparkles", action: enablePaidTools)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("host-enable-paid-tools")
+                }
+            }
+        }
+    }
+}
+
+private struct HostPaidToolBenefit: View {
+    let title: LocalizedStringResource
+    let systemImage: String
+    let detail: LocalizedStringResource
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline.bold())
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: systemImage).foregroundStyle(.tint)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct HostOnboardingPlansView: View {
+    let usesOnlyFreeTools: Bool
+    let purchased: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            UIViewControllerView(DataFeedSubscriptionTableViewController(onPurchase: purchased))
+                .safeAreaInset(edge: .bottom) {
+                    if usesOnlyFreeTools {
+                        Text("A successful purchase also enables paid tools. Review the credit estimate before your next lookup.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding()
+                            .frame(maxWidth: .infinity)
+                            .background(.regularMaterial)
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { dismiss() }
+                            .accessibilityIdentifier("close-host-onboarding-plans")
+                    }
+                }
+        }
+    }
+}
+
+struct HostGuideView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
+                    Text("Your first lookup")
+                        .font(.largeTitle.bold())
+                        .accessibilityAddTraits(.isHeader)
+
+                    HostGuideStep(title: "Enter a host", systemImage: "text.cursor",
+                                  detail: "Start with the example.com demo and tap Lookup. Compare basic and paid data, then review credits before checking your own domain.")
+                    HostGuideStep(title: "Review tools and credits", systemImage: "slider.horizontal.3",
+                                  detail: "Tap Tools beside Lookup to choose what runs next. Some tools use credits; tap the estimate to review the cost.")
+                    HostGuideStep(title: "Explore and revisit", systemImage: "clock.arrow.circlepath",
+                                  detail: "Tap a tool’s heading to expand its results. Touch and hold the heading for copy, share, and focus. Open History to revisit saved lookups.")
+
+                    HostGuideStep(title: "Compare the free example", systemImage: "pip",
+                                  detail: "Drag the floating Host Guide to pin it to the top or bottom. Try example.com with standard tool options at no credit cost. Hosted results may be up to 90 days old. Tap Expand Onboarding to revisit the introduction and paid tools, or close the guide when you’re ready.")
+
+                    Text("Filter Tools changes which cards you see. Hidden tools still run. Use Manage Tools to disable tools you don’t need.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: 520, alignment: .leading)
+                .padding(24)
+                .frame(maxWidth: .infinity)
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationTitle("Host Guide")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("close-host-guide")
+                }
+            }
+        }
+    }
+}
+
+private struct HostGuideStep: View {
+    let title: LocalizedStringResource
+    let systemImage: String
+    let detail: LocalizedStringResource
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            Image(systemName: systemImage)
+                .font(.title2)
+                .foregroundStyle(.tint)
+                .frame(width: 32, height: 32)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Text(detail)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+#Preview("Host start") {
+    HostStartView(flow: HostOnboardingFlow(), showGuide: {}, browseTools: {})
+        .padding()
+        .background(Color(uiColor: .systemGroupedBackground))
+}
+
+#Preview("Host guide") {
+    HostGuideView()
+}
+
+/// Explains the tradeoff before applying either saved tool selection.
+struct HostToolOnboardingView: View {
+    let isQuerying: Bool
+    let usesOnlyFreeTools: Bool
+    let creditBalance: Int?
+    var estimatedPaidCost: Int?
+    var hasSubscription = false
+    let selectTools: (_ freeOnly: Bool) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var showsPlans = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HostPaidToolsOffer(usesOnlyFreeTools: usesOnlyFreeTools, creditBalance: creditBalance,
+                                       isQuerying: isQuerying, enablePaidTools: { apply(freeOnly: false) },
+                                       viewPlans: { showsPlans = true }, estimatedCost: estimatedPaidCost,
+                                       hasSubscription: hasSubscription)
+                        .listRowInsets(EdgeInsets())
+                }
+                Section {
+                    Text("Free tools cover the basics. Paid services add context that can matter when investigating a host or checking its security.")
+                }
+
+                Section("Included with Free Tools") {
+                    Label("IP address lookup", systemImage: "network")
+                    Label("Basic WHOIS registration data", systemImage: "person.text.rectangle")
+                    Label("Adult content and malware DNS filtering check", systemImage: "shield.lefthalf.filled")
+                    Label("URL components", systemImage: "link")
+                }
+
+                Section {
+                    Label("Full DNS records, including mail servers", systemImage: "server.rack")
+                    Label("IP geolocation and network intelligence", systemImage: "mappin.and.ellipse")
+                    Label("Hosted reputation and threat intelligence", systemImage: "exclamationmark.shield")
+                    Label("Related domains, certificates, and website technologies", systemImage: "point.3.connected.trianglepath.dotted")
+                } header: {
+                    Text("What Free Tools Leave Out")
+                } footer: {
+                    Text("Free tools alone leave out important data. A basic DNS filtering check does not include the additional reputation and threat checks from paid services. Results vary by host and provider.")
+                }
+
+                Section {
+                    Button("Enable All Tools") { apply(freeOnly: false) }
+                        .accessibilityIdentifier("host-use-all-tools")
+                    Button("Use Free Tools Only") { apply(freeOnly: true) }
+                        .accessibilityIdentifier("host-use-free-tools")
+                        .disabled(isQuerying)
+                } footer: {
+                    Text("Your choice is saved for future lookups. Enabling tools does not run them. Review the credit estimate before tapping Lookup; hosted tools may use credits. You can change individual tools in Manage Tools.")
+                }
+                .disabled(isQuerying)
+            }
+            .navigationTitle("Choose Host Tools")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("close-host-tool-onboarding")
+                }
+            }
+        }
+        .sheet(isPresented: $showsPlans) {
+            HostOnboardingPlansView(usesOnlyFreeTools: usesOnlyFreeTools) {
+                if usesOnlyFreeTools { selectTools(false) }
+                showsPlans = false
+            }
+        }
+    }
+
+    private func apply(freeOnly: Bool) {
+        selectTools(freeOnly)
+        dismiss()
+    }
+}

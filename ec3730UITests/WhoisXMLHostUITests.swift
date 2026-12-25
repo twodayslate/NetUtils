@@ -25,10 +25,10 @@ final class WhoisXMLHostUITests: XCTestCase {
         }
         XCTAssertEqual(app.state, .runningForeground)
         app.buttons["History"].tap()
-        XCTAssertTrue(app.staticTexts["google.com"].firstMatch.waitForExistence(timeout: 5))
-        app.staticTexts["google.com"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["example.com"].firstMatch.waitForExistence(timeout: 5))
+        app.staticTexts["example.com"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Parse URL"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["google.com"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["example.com"].firstMatch.exists)
     }
 
     func testAdditionalHostServicesAreEnabledByDefault() {
@@ -58,6 +58,8 @@ final class WhoisXMLHostUITests: XCTestCase {
         services.lifetime = .keepAlways
         add(services)
         app.buttons["close-host-tool-settings"].tap()
+        app.buttons["host-onboarding-more"].tap()
+        app.buttons["host-browse-tools"].tap()
         let section = app.otherElements["host-tool-Domain Availability"]
         for _ in 0 ..< 16 where !section.isHittable { app.swipeUp() }
         XCTAssertTrue(section.isHittable)

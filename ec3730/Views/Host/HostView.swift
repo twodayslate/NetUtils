@@ -11,7 +11,9 @@ class DemoSheet: ObservableObject {
 
 struct HostView: View {
     @EnvironmentObject var model: HostViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var store = StoreKitModel.shared
+    @Namespace private var onboardingTransition
 
     @State var dragging: HostViewSection?
 
@@ -22,170 +24,348 @@ struct HostView: View {
     }
 
     @State var dismissKeyboard = UUID()
-    var defaultUrl = "google.com"
 
     @State var showErrors = false
     @State var errors: [Error]?
     @State private var showHistory = false
     @State private var showToolSettings = false
     @State private var showQueryTools = false
+    @State private var showGuide = false
+    @State private var showToolOnboarding = false
+    @State private var showCreditPlans = false
     @State private var scheduledQuery: ScheduledQuery?
     @State private var queryBarHeight: CGFloat = 0
     @State private var queryEdgeInteraction = UIScrollEdgeElementContainerInteraction()
     @AppStorage(HostToolPreferences.defaultsKey) private var toolDefaults = HostToolPreferences()
+    @AppStorage(HostOnboardingPreferences.showFullKey) private var showFullOnboarding = false
+    @AppStorage(HostOnboardingPreferences.replayKey) private var onboardingReplay = 0
+    @State private var focusDomainRequest: UUID?
 
     @StateObject var demoSheetModel = DemoSheet()
 
-    private var lookupURL: URL? { CachedLookupPolicy.inputURL(draft.text, defaultText: defaultUrl) }
+    private var isOnboardingDemo: Bool {
+        draft.onboarding.step != .personalize && (showsStart || (hasLookupContent && draft.mode == .guided))
+    }
+
+    private var hasLookupContent: Bool {
+        model.hasStartedLookup || model.resultSections.contains { $0.sectionModel.latestData != nil }
+    }
+
+    private var hasExampleResults: Bool {
+        model.resultSections.contains {
+            $0.sectionModel.latestData != nil
+                && $0.sectionModel.latestQueriedUrl?.host?.lowercased() == CachedLookupPolicy.exampleInput
+        }
+    }
+
+    private var usesOnlyFreeTools: Bool { !model.hasPaidTools(toolOverrides: draft.toolOverrides) }
+
+    private var showsStart: Bool {
+        showFullOnboarding || (!hasLookupContent && draft.mode == .guided && !model.sections.isEmpty)
+    }
 
     private var listPreamble: AnyView? {
-        if model.sections.isEmpty {
-            return AnyView(ContentUnavailableView {
-                Label("No Enabled Tools", systemImage: "wrench.and.screwdriver")
-            } description: {
-                Text("Enable a tool to include it in lookups.")
-            } actions: {
-                Button("Manage Tools") { showToolSettings = true }
-            })
-        }
-        if model.visibleSections.isEmpty {
-            return AnyView(ContentUnavailableView {
-                Label("All Tools Hidden", systemImage: "line.3.horizontal.decrease.circle")
-            } description: {
-                Text("Enabled tools still run during lookups.")
-            } actions: {
-                Button("Show All Tools") { model.hiddenTools = [] }
-            })
+        if showsStart || model.resultSections.isEmpty || model.visibleResultSections.isEmpty || !hasLookupContent {
+            return AnyView(preambleContent)
         }
         return nil
     }
 
-    var body: some View {
-        HostResultsList(sections: model.visibleSections, preamble: listPreamble, header: { section in
-            AnyView(section.listHeader
-                .environment(\.hostUsesFreeCache, section.sectionModel.usesFreeCache(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: draft.toolOverrides)))
-                .environment(\.hostToolCreditCost, section.sectionModel.creditCost(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: draft.toolOverrides)))
-                .onDrag {
-                    dragging = section
-                    return NSItemProvider(item: String(section.id) as NSString, typeIdentifier: "com.twodayslate.netutils.hostview.header")
+    private var preambleContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if showsStart {
+                HostStartView(flow: draft.onboarding, usesOnlyFreeTools: usesOnlyFreeTools, creditBalance: store.creditBalance,
+                              estimatedPaidCost: draft.onboarding.allToolsEstimate(preferences: toolDefaults, overrides: draft.toolOverrides),
+                              hasSubscription: store.owns(.credits), isQuerying: model.isQuerying,
+                              enablePaidTools: enablePaidTools, viewPlans: { showCreditPlans = true },
+                              focusDomain: enterOwnDomain, continueWithFreeTools: continueWithFreeTools,
+                              skip: skipOnboarding) {
+                    showGuide = true
+                } browseTools: {
+                    resumeFromOnboarding()
+                    draft.mode = .browsing
                 }
-                .onDrop(of: ["com.twodayslate.netutils.hostview.header"], delegate: HostDragRelocateDelegate(item: section, listData: $model.sections, current: $dragging)))
-        }, lookupURL: lookupURL, toolOverrides: draft.toolOverrides, demoSheet: demoSheetModel,
-        bottomOverlayHeight: queryBarHeight, bottomEdgeInteraction: queryEdgeInteraction)
-            // Let UIKit draw behind the bars and inset cell content. The scroll
-            // indicator stays at the outer edge, including beside a tab sidebar.
-            .ignoresSafeArea(.container)
-            .safeAreaBar(edge: .bottom, spacing: 0) {
-                HostScrollEdgeBar(interaction: queryEdgeInteraction) {
-                    HostLookupBarView(text: $draft.text, defaultText: defaultUrl, isQuerying: model.isQuerying,
-                                      creditBalance: store.creditBalance,
-                                      isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: draft.toolOverrides),
-                                      creditTools: model.sections.map {
-                                          HostCreditToolCost(name: $0.sectionModel.title, sourceName: $0.sectionModel.sourceLabel, credits: $0.sectionModel.creditCost(for: lookupURL, configuration: $0.sectionModel.service.hostTool.map { draft.toolOverrides.configuration(for: $0, inheriting: toolDefaults) }))
-                                      }, configureTools: { showQueryTools = true }, scheduleQuery: {
-                                          guard let url = lookupURL else {
-                                              errors = [URLError(.badURL)]
-                                              showErrors = true
-                                              return
-                                          }
-                                          scheduledQuery = ScheduledQuery(url: url, nextRun: Date(timeIntervalSinceNow: 3600),
-                                                                          model: model, overrides: draft.toolOverrides)
-                                      }) {
-                        Task { await lookup() }
-                    }
+            } else if model.sections.isEmpty {
+                ContentUnavailableView {
+                    Label("No Enabled Tools", systemImage: "wrench.and.screwdriver")
+                } description: {
+                    Text("Enable a tool to include it in lookups.")
+                } actions: {
+                    Button("Manage Tools") { showToolSettings = true }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { queryBarHeight = $0 }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("host-query-bar")
-            }
-            .background(Color(UIColor.systemGroupedBackground))
-            .navigationBarTitle("Host Information", displayMode: .inline)
-            .toolbar {
-                ToolbarItem(id: "host-tool-filter", placement: .topBarTrailing) {
-                    HostToolFilterMenu(showSettings: $showToolSettings)
-                }
-                ToolbarItem(placement: .navigationBarTrailing, content: {
-                    Button {
-                        showHistory = true
-                    } label: {
-                        Image(systemName: "clock")
-                    }
-                    .accessibilityLabel("History")
-                    .accessibilityIdentifier("host-query-history")
-                })
-            }
-            .sheet(item: $demoSheetModel.model) { model in
-                HostViewSectionFocusView(model: model.demoModel, url: model.demoUrl, date: model.demoDate)
-            }
-            .sheet(item: $scheduledQuery) { query in
-                NavigationStack { ScheduledQueryEditorView(query: query) }
-            }
-            .sheet(isPresented: $showToolSettings) {
-                NavigationStack {
-                    HostSectionOrganizerView()
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { showToolSettings = false }
-                                    .accessibilityIdentifier("close-host-tool-settings")
-                            }
-                        }
+            } else if model.visibleSections.isEmpty {
+                ContentUnavailableView {
+                    Label("All Tools Hidden", systemImage: "line.3.horizontal.decrease.circle")
+                } description: {
+                    Text("Enabled tools still run during lookups.")
+                } actions: {
+                    Button("Show All Tools") { model.hiddenTools = [] }
                 }
             }
-            .sheet(isPresented: $showQueryTools) {
-                NavigationStack {
-                    HostSectionOrganizerView(queryOverrides: $draft.toolOverrides)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { showQueryTools = false }
-                                    .accessibilityIdentifier("close-host-query-tools")
-                            }
-                        }
+            if !showFullOnboarding, !hasLookupContent, draft.mode != .guided {
+                HStack {
+                    Text("Tools").font(.title2.bold())
+                    Spacer()
+                    Button("Back to Start") { draft.restartOnboarding() }
+                        .accessibilityIdentifier("host-back-to-start")
                 }
-            }
-            .fullScreenCover(isPresented: $showHistory) {
-                NavigationStack {
-                    HostHistoryList()
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") { showHistory = false }
-                            }
-                        }
-                }
-            }
-            .alert("Error", isPresented: $showErrors, presenting: errors, actions: { _ in
-                // Button("Okay", role: .cancel) {}
-            }, message: { errors in
-                let description = Array(Set(errors.map(\.localizedDescription))).joined(separator: "\n")
-
-                Text(description)
-            })
-    }
-
-    /// query and set errors (if applicable)  upon completion
-    func lookup() async {
-        await query { errors in
-            guard errors.isEmpty else {
-                self.errors = errors
-                showErrors = true
-                return
             }
         }
     }
 
-    func cancel() {
-        model.cancel()
+    var body: some View {
+        let request = draft.lookupRequest(demo: isOnboardingDemo, preferences: toolDefaults)
+        let lookupURL = request.url
+        let requestOptions = request.options
+        let queryBar = HostLookupBarView(text: isOnboardingDemo ? .constant(CachedLookupPolicy.exampleInput) : $draft.text,
+                                         defaultText: CachedLookupPolicy.exampleInput, isQuerying: model.isQuerying,
+                                         creditBalance: store.creditBalance,
+                                         isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: requestOptions),
+                                         usesOnlyFreeTools: usesOnlyFreeTools, isOnboardingDemo: isOnboardingDemo,
+                                         focusRequest: $focusDomainRequest,
+                                         creditTools: model.sections.map {
+                                             HostCreditToolCost(name: $0.sectionModel.title, sourceName: $0.sectionModel.sourceLabel, credits: $0.sectionModel.creditCost(for: lookupURL, configuration: $0.sectionModel.service.hostTool.map { requestOptions.configuration(for: $0, inheriting: toolDefaults) }))
+                                         }, configureTools: { showQueryTools = true }, explainMissingData: { showToolOnboarding = true }, scheduleQuery: {
+                                             guard let url = lookupURL else {
+                                                 errors = [URLError(.badURL)]
+                                                 showErrors = true
+                                                 return
+                                             }
+                                             scheduledQuery = ScheduledQuery(url: url, nextRun: Date(timeIntervalSinceNow: 3600),
+                                                                             model: model, overrides: requestOptions)
+                                         }) {
+            Task { await lookup(request) }
+        }
+        ZStack {
+            // Retain the results controller when the guide expands.
+            if !showsStart || hasLookupContent {
+                HostResultsList(sections: model.visibleResultSections,
+                                preamble: showsStart ? nil : listPreamble, header: { section in
+                                    AnyView(section.listHeader
+                                        .environment(\.hostUsesFreeCache, section.sectionModel.usesFreeCache(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: requestOptions)))
+                                        .environment(\.hostToolCreditCost, section.sectionModel.creditCost(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: requestOptions)))
+                                        .onDrag {
+                                            dragging = section
+                                            return NSItemProvider(item: String(section.id) as NSString, typeIdentifier: "com.twodayslate.netutils.hostview.header")
+                                        }
+                                        .onDrop(of: ["com.twodayslate.netutils.hostview.header"], delegate: HostDragRelocateDelegate(item: section, listData: $model.sections, current: $dragging)))
+                                }, lookupURL: lookupURL, toolOverrides: requestOptions, demoSheet: demoSheetModel,
+                                bottomOverlayHeight: queryBarHeight, bottomEdgeInteraction: queryEdgeInteraction,
+                                isCoveredByOnboarding: showsStart)
+                    // Keep the indicator at the outer edge, including beside a tab sidebar.
+                    .ignoresSafeArea(.container)
+                    .allowsHitTesting(!showsStart)
+                    .accessibilityHidden(showsStart)
+                    .transition(.identity)
+            }
+            if showsStart {
+                ScrollView {
+                    preambleContent
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 16)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+                .accessibilityIdentifier("host-onboarding-scroll")
+                .id(draft.onboarding.step)
+                .background(Color(uiColor: .systemGroupedBackground))
+                .matchedGeometryEffect(id: "host-onboarding", in: onboardingTransition,
+                                       properties: reduceMotion ? [] : .frame)
+                .transition(.opacity)
+                .zIndex(1)
+            }
+            if hasLookupContent, draft.mode != .dismissed, !showsStart {
+                HostOnboardingOverlay(pinnedEdge: $draft.onboardingPin,
+                                      transitionNamespace: onboardingTransition,
+                                      step: draft.onboarding.step,
+                                      usesOnlyFreeTools: usesOnlyFreeTools,
+                                      hasExampleResults: hasExampleResults,
+                                      isQuerying: model.isQuerying,
+                                      selectExample: selectExample,
+                                      expand: { showFullOnboarding = true },
+                                      continueGuide: {
+                                          showFullOnboarding = true
+                                      },
+                                      finish: skipOnboarding)
+                    .transition(.opacity)
+                    .zIndex(1)
+            }
+        }
+        .animation(reduceMotion ? .easeInOut(duration: 0.18) : .spring(response: 0.46, dampingFraction: 0.88),
+                   value: showsStart)
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            Group {
+                if showsStart {
+                    queryBar
+                } else {
+                    HostScrollEdgeBar(interaction: queryEdgeInteraction) { queryBar }
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { queryBarHeight = $0 }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("host-query-bar")
+        }
+        .background(Color(UIColor.systemGroupedBackground))
+        .task { draft.onboarding.prepareTools() }
+        .onChange(of: onboardingReplay, initial: true) { _, replay in
+            guard draft.onboardingReplay != replay else { return }
+            draft.onboardingReplay = replay
+            draft.restartOnboarding()
+        }
+        .navigationBarTitle("Host Information", displayMode: .inline)
+        .toolbar {
+            if showFullOnboarding, hasLookupContent {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Results", systemImage: "pip.enter", action: resumeFromOnboarding)
+                        .accessibilityLabel("Back to Results")
+                        .accessibilityIdentifier("host-return-to-results")
+                }
+            }
+            ToolbarItem(id: "host-tool-filter", placement: .topBarTrailing) {
+                HostToolFilterMenu(showSettings: $showToolSettings, showToolOnboarding: $showToolOnboarding) {
+                    if hasLookupContent, !showFullOnboarding {
+                        if draft.mode == .dismissed { draft.mode = .browsing }
+                    } else {
+                        showGuide = true
+                    }
+                }
+            }
+            ToolbarItem(placement: .navigationBarTrailing, content: {
+                Button {
+                    showHistory = true
+                } label: {
+                    Image(systemName: "clock")
+                }
+                .accessibilityLabel("History")
+                .accessibilityIdentifier("host-query-history")
+            })
+        }
+        .sheet(item: $demoSheetModel.model) { model in
+            HostViewSectionFocusView(model: model.demoModel, url: model.demoUrl, date: model.demoDate)
+        }
+        .sheet(isPresented: $showGuide) {
+            HostGuideView()
+        }
+        .sheet(isPresented: $showToolOnboarding) {
+            HostToolOnboardingView(isQuerying: model.isQuerying, usesOnlyFreeTools: usesOnlyFreeTools,
+                                   creditBalance: store.creditBalance,
+                                   estimatedPaidCost: draft.onboarding.allToolsEstimate(preferences: toolDefaults, overrides: draft.toolOverrides),
+                                   hasSubscription: store.owns(.credits)) { freeOnly in
+                model.applyToolPreset(freeOnly: freeOnly)
+                draft.toolOverrides.includeAllTools()
+            }
+        }
+        .sheet(isPresented: $showCreditPlans) {
+            HostOnboardingPlansView(usesOnlyFreeTools: usesOnlyFreeTools) {
+                if usesOnlyFreeTools { enablePaidTools() }
+                showCreditPlans = false
+            }
+        }
+        .sheet(item: $scheduledQuery) { query in
+            NavigationStack { ScheduledQueryEditorView(query: query) }
+        }
+        .sheet(isPresented: $showToolSettings) {
+            NavigationStack {
+                HostSectionOrganizerView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showToolSettings = false }
+                                .accessibilityIdentifier("close-host-tool-settings")
+                        }
+                    }
+            }
+        }
+        .sheet(isPresented: $showQueryTools) {
+            NavigationStack {
+                HostSectionOrganizerView(queryOverrides: $draft.toolOverrides)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showQueryTools = false }
+                                .accessibilityIdentifier("close-host-query-tools")
+                        }
+                    }
+            }
+        }
+        .fullScreenCover(isPresented: $showHistory) {
+            NavigationStack {
+                HostHistoryList()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showHistory = false }
+                        }
+                    }
+            }
+        }
+        .alert("Error", isPresented: $showErrors, presenting: errors, actions: { _ in
+            // Button("Okay", role: .cancel) {}
+        }, message: { errors in
+            let description = Array(Set(errors.map(\.localizedDescription))).joined(separator: "\n")
+
+            Text(description)
+        })
     }
 
-    /// iOS 15 todo: https://www.hackingwithswift.com/quick-start/swiftui/how-to-take-action-when-the-user-submits-a-textfield
+    private func resumeFromOnboarding() {
+        showFullOnboarding = false
+    }
+
+    private func enablePaidTools() {
+        model.applyToolPreset(freeOnly: false)
+        draft.toolOverrides.includeAllTools()
+    }
+
+    private func enterOwnDomain() {
+        resumeFromOnboarding()
+        draft.completeOnboarding()
+        focusDomainRequest = UUID()
+    }
+
+    private func continueWithFreeTools() {
+        guard !model.isQuerying else { return }
+        model.applyToolPreset(freeOnly: true)
+        draft.toolOverrides.includeAllTools()
+        enterOwnDomain()
+        draft.mode = .dismissed
+    }
+
+    private func skipOnboarding() {
+        resumeFromOnboarding()
+        draft.mode = .dismissed
+    }
+
     @MainActor
-    func query(completion block: (([Error]) -> Void)? = nil) async {
-        guard let url = lookupURL else {
+    private func selectExample(_ input: String) {
+        guard !model.isQuerying, hasLookupContent, !showFullOnboarding,
+              input == CachedLookupPolicy.exampleInput else { return }
+        draft.text = input
+        let request = draft.lookupRequest(demo: true, preferences: toolDefaults)
+        Task { await lookup(request) }
+    }
+
+    @MainActor
+    private func lookup(_ request: HostPageState.LookupRequest) async {
+        guard let url = request.url else {
             errors = [URLError(.badURL)]
             showErrors = true
             return
         }
 
-        await model.query(url: url, toolOverrides: draft.toolOverrides, completion: { outcome in
+        // Check again at dispatch in case saved tool options changed since the bar rendered.
+        if request.isDemo, !request.qualifiesForFreeDemo(in: model) {
+            errors = [CachedLookupPolicy.unavailable]
+            showErrors = true
+            return
+        }
+
+        let wasShowingFullOnboarding = showFullOnboarding
+        let startedInGuide = request.isDemo && showsStart
+        if startedInGuide {
+            // Keep the introduction visible until this lookup produces results.
+            showFullOnboarding = true
+        } else if !request.isDemo {
+            resumeFromOnboarding()
+        }
+        await model.query(url: url, toolOverrides: request.options, useDemoFallback: request.isDemo) { outcome in
             let actualErrors = outcome.errors.filter {
                 if let se = $0 as? MoreStoreKitError {
                     return se != .NotPurchased
@@ -194,25 +374,37 @@ struct HostView: View {
             }
 
             if case .completed = outcome {
-                draft.toolOverrides = .init()
+                if request.isDemo {
+                    draft.onboarding.completeDemoLookup(url: url, hasResults: hasExampleResults)
+                    if startedInGuide, draft.onboarding.step != .explore { resumeFromOnboarding() }
+                } else {
+                    draft.toolOverrides = .init()
+                }
                 var datas = Set<HostData>()
-                for section in model.sections {
+                for section in model.resultSections {
                     if let str = section.sectionModel.dataToCopy, let data = str.data(using: .utf8) {
                         datas.insert(HostData(context: PersistenceController.shared.container.viewContext, service: section.sectionModel.service, data: data))
                     }
                 }
                 let group = HostDataGroup(context: PersistenceController.shared.container.viewContext, url: url, data: datas)
                 try? group.managedObjectContext?.save()
+            } else if wasShowingFullOnboarding {
+                showFullOnboarding = true
             }
 
-            block?(actualErrors)
-        })
+            if !actualErrors.isEmpty {
+                errors = actualErrors
+                showErrors = true
+            }
+        }
     }
 }
 
 private struct HostToolFilterMenu: View {
     @EnvironmentObject private var model: HostViewModel
     @Binding var showSettings: Bool
+    @Binding var showToolOnboarding: Bool
+    let showGuide: () -> Void
 
     private var isFiltered: Bool {
         model.visibleSections.count != model.sections.count
@@ -220,6 +412,15 @@ private struct HostToolFilterMenu: View {
 
     var body: some View {
         Menu {
+            Button("Host Guide", systemImage: "questionmark.circle") {
+                showGuide()
+            }
+            .accessibilityIdentifier("host-guide")
+            Button("Choose Free or Paid Tools", systemImage: "slider.horizontal.3") {
+                showToolOnboarding = true
+            }
+            .disabled(model.isQuerying)
+            .accessibilityIdentifier("host-choose-tool-preset")
             Button {
                 showSettings = true
             } label: {
@@ -315,6 +516,65 @@ struct ContentView_Previews: PreviewProvider {
 
 @Observable
 final class HostPageState {
+    enum Mode {
+        case guided, browsing, dismissed
+    }
+
+    struct LookupRequest {
+        let url: URL?
+        let options: HostToolPreferences
+        let isDemo: Bool
+
+        @MainActor
+        func qualifiesForFreeDemo(in model: HostViewModel) -> Bool {
+            guard CachedLookupPolicy.target(for: url) != nil else { return false }
+            return !model.hasPaidTools(toolOverrides: options) || model.usesFreeCache(for: url, toolOverrides: options)
+        }
+    }
+
     var text = ""
     var toolOverrides = HostToolPreferences()
+    var mode: Mode {
+        didSet {
+            if mode != oldValue {
+                defaults.set(mode == .dismissed, forKey: HostOnboardingPreferences.dismissedKey)
+            }
+        }
+    }
+
+    var onboardingPin: HostOnboardingPin = .bottom
+    var onboarding = HostOnboardingFlow()
+    var onboardingReplay: Int
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        onboardingReplay = defaults.integer(forKey: HostOnboardingPreferences.replayKey)
+        let dismissed = defaults.bool(forKey: HostOnboardingPreferences.dismissedKey)
+        let completed = defaults.bool(forKey: HostOnboardingPreferences.completedKey)
+        mode = (dismissed || completed) && !defaults.bool(forKey: HostOnboardingPreferences.showFullKey) ? .dismissed : .guided
+    }
+
+    @MainActor
+    func completeOnboarding() {
+        defaults.set(true, forKey: HostOnboardingPreferences.completedKey)
+        // Keep the guide available beside results without restarting it next launch.
+        mode = .browsing
+    }
+
+    @MainActor
+    func restartOnboarding() {
+        defaults.set(false, forKey: HostOnboardingPreferences.completedKey)
+        defaults.set(false, forKey: HostOnboardingPreferences.dismissedKey)
+        mode = .guided
+        onboarding.step = .explore
+    }
+
+    /// Capture the target and options together. A demo must never consume the user's next lookup.
+    func lookupRequest(demo: Bool, preferences: HostToolPreferences) -> LookupRequest {
+        var options = toolOverrides
+        if demo { options.useDefaultRequestSettings(inheriting: preferences) }
+        let url = CachedLookupPolicy.inputURL(demo ? CachedLookupPolicy.exampleInput : text)
+        return LookupRequest(url: url, options: options, isDemo: demo)
+    }
 }

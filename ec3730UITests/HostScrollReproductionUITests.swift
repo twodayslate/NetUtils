@@ -7,6 +7,8 @@ final class HostScrollReproductionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro"]
         app.launch()
+        let finishOnboarding = app.buttons["host-finish-onboarding"]
+        if finishOnboarding.waitForExistence(timeout: 5) { finishOnboarding.tap() }
         let table = app.tables["host-results-list"]
         XCTAssertTrue(table.waitForExistence(timeout: 15))
         let field = app.textFields["URL"]
@@ -51,6 +53,8 @@ final class HostScrollReproductionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro"]
         app.launch()
+        let finishOnboarding = app.buttons["host-finish-onboarding"]
+        if finishOnboarding.waitForExistence(timeout: 5) { finishOnboarding.tap() }
         let header = app.buttons["Parse URL"]
         XCTAssertTrue(header.waitForExistence(timeout: 15))
         header.tap()
@@ -70,6 +74,8 @@ final class HostScrollReproductionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro", "Host-Scroll-All-Cards"]
         app.launch()
+        let finishOnboarding = app.buttons["host-finish-onboarding"]
+        if finishOnboarding.waitForExistence(timeout: 5) { finishOnboarding.tap() }
         let start = app.staticTexts["host-scroll-start"]
         XCTAssertTrue(start.waitForExistence(timeout: 15))
         let field = app.textFields["URL"]
@@ -88,6 +94,8 @@ final class HostScrollReproductionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro"]
         app.launch()
+        let finishOnboarding = app.buttons["host-finish-onboarding"]
+        if finishOnboarding.waitForExistence(timeout: 5) { finishOnboarding.tap() }
         let header = app.buttons["Parse URL"]
         XCTAssertTrue(header.waitForExistence(timeout: 15))
 
@@ -108,6 +116,8 @@ final class HostScrollReproductionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro"]
         app.launch()
+        let finishOnboarding = app.buttons["host-finish-onboarding"]
+        if finishOnboarding.waitForExistence(timeout: 5) { finishOnboarding.tap() }
         XCTAssertTrue(app.buttons["Parse URL"].waitForExistence(timeout: 15))
         app.buttons["Parse URL"].tap()
         let group = app.buttons["Domains List"]
@@ -134,6 +144,8 @@ final class HostScrollReproductionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro", "Host-Scroll-All-Cards"]
         app.launch()
+        let finishOnboarding = app.buttons["host-finish-onboarding"]
+        if finishOnboarding.waitForExistence(timeout: 5) { finishOnboarding.tap() }
         let start = app.staticTexts["host-scroll-start"]
         let end = app.staticTexts["host-scroll-end"]
         XCTAssertTrue(start.waitForExistence(timeout: 15))
@@ -168,6 +180,8 @@ final class HostScrollReproductionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro"]
         app.launch()
+        let finishOnboarding = app.buttons["host-finish-onboarding"]
+        if finishOnboarding.waitForExistence(timeout: 5) { finishOnboarding.tap() }
         XCTAssertTrue(app.buttons["Parse URL"].waitForExistence(timeout: 15))
         app.buttons["Parse URL"].tap()
         XCTAssertTrue(app.buttons["Domains List"].waitForExistence(timeout: 15))
