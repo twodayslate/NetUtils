@@ -131,6 +131,7 @@ class EC3730UITests: XCTestCase {
     func testHostOnboardingBackToStartUsesOnlyTheFreeDemo() {
         launchHostWithURLParsing()
         app.buttons["host-onboarding-skip"].tap()
+        app.sheets["Skip the guide?"].buttons["Skip Guide"].firstMatch.tap()
         let field = app.textFields["URL"]
         field.clearAndEnterText("example.net")
         let back = app.buttons["host-back-to-start"]
@@ -152,6 +153,21 @@ class EC3730UITests: XCTestCase {
     func testHostOnboardingSkipSurvivesRelaunch() {
         launchHostWithURLParsing()
         app.buttons["host-onboarding-skip"].tap()
+        let message = app.staticTexts["You can reopen the full guide anytime in Settings → Host → Show Onboarding Again."]
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        attachScreenshot("Host - Skip Guide confirmation")
+        if app.buttons["Continue Guide"].exists {
+            app.buttons["Continue Guide"].tap()
+        } else {
+            // Popover confirmations cancel when tapped outside.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("1 of 6"))
+        XCTAssertFalse(app.textFields["URL"].isEnabled)
+        app.buttons["host-onboarding-skip"].tap()
+        app.sheets["Skip the guide?"].buttons["Skip Guide"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["host-start-title"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.textFields["URL"].isEnabled)
         app.terminate()
         app.launchArguments.removeAll { $0 == "UI-Testing" }
@@ -161,6 +177,13 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["host-start-title"].exists)
         XCTAssertTrue(app.textFields["URL"].isEnabled)
         XCTAssertTrue(app.buttons["host-back-to-start"].exists)
+
+        openVC("Settings")
+        openPageSettings("host")
+        app.buttons["host-show-onboarding"].tap()
+        XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("1 of 6"))
+        XCTAssertFalse(app.textFields["URL"].isEnabled)
     }
 
     func testHostOnboardingRestoresPersonalDefaultsAfterDemo() {
@@ -2448,7 +2471,10 @@ extension EC3730UITests {
         defer {
             if key == "Host", !name.contains("Onboarding"), !name.contains("HostStart") {
                 let skip = app.buttons["host-onboarding-skip"]
-                if skip.exists { skip.tap() }
+                if skip.exists {
+                    skip.tap()
+                    app.sheets["Skip the guide?"].buttons["Skip Guide"].firstMatch.tap()
+                }
             }
         }
         let updateAlert = app.alerts["Update Available!"]

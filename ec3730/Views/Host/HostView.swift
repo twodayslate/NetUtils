@@ -31,6 +31,7 @@ struct HostView: View {
     @State private var showToolSettings = false
     @State private var showQueryTools = false
     @State private var showGuide = false
+    @State private var showSkipConfirmation = false
     @State private var showToolOnboarding = false
     @State private var showCreditPlans = false
     @State private var scheduledQuery: ScheduledQuery?
@@ -79,7 +80,7 @@ struct HostView: View {
                               hasSubscription: store.owns(.credits), isQuerying: model.isQuerying,
                               enablePaidTools: enablePaidTools, viewPlans: { showCreditPlans = true },
                               focusDomain: enterOwnDomain, continueWithFreeTools: continueWithFreeTools,
-                              skip: skipOnboarding) {
+                              skip: { showSkipConfirmation = true }) {
                     showGuide = true
                 } browseTools: {
                     resumeFromOnboarding()
@@ -295,6 +296,12 @@ struct HostView: View {
                         }
                     }
             }
+        }
+        .confirmationDialog("Skip the guide?", isPresented: $showSkipConfirmation, titleVisibility: .visible) {
+            Button("Skip Guide", action: skipOnboarding)
+            Button("Continue Guide", role: .cancel) {}
+        } message: {
+            Text("You can reopen the full guide anytime in Settings → Host → Show Onboarding Again.")
         }
         .alert("Error", isPresented: $showErrors, presenting: errors, actions: { _ in
             // Button("Okay", role: .cancel) {}
