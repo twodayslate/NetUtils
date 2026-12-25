@@ -1259,6 +1259,20 @@ class EC3730UITests: XCTestCase {
             return connectivity.frame.minX - host.frame.maxX < 20
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [unfoldedLayout], timeout: 5), .completed)
+        if accessibilityText {
+            let collection = app.collectionViews.containing(.button, identifier: "launch-page-host").firstMatch
+            let viewport = collection.frame
+            let window = app.windows.firstMatch.frame
+            XCTAssertEqual(viewport.minY, window.minY, accuracy: 1)
+            XCTAssertEqual(viewport.maxY, window.maxY, accuracy: 1)
+            attachScreenshot("Pages resting with accessibility text")
+            let initialY = host.frame.minY
+            collection.swipeUp(velocity: .slow)
+            XCTAssertTrue(!host.exists || host.frame.minY < initialY - 50)
+            attachScreenshot("Pages scrolled behind system bars")
+            collection.swipeDown(velocity: .slow)
+            XCTAssertTrue(host.waitForExistence(timeout: 5))
+        }
         app.buttons["launch-page-host"].tap()
         XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
     }
