@@ -217,9 +217,9 @@ private struct HostDemoCreditOffer: View {
                     .foregroundStyle(highlight)
                     .accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 6) {
                 if normalCost > 0 {
-                    Text("Normally \(normalCost.formatted()) credits")
+                    Text("\(normalCost.formatted()) credits")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .strikethrough()
@@ -228,13 +228,15 @@ private struct HostDemoCreditOffer: View {
                     .font(.caption.bold())
                     .foregroundStyle(highlight)
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
         }
         .monospacedDigit()
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(highlight.opacity(0.1), in: .rect(cornerRadius: 10))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(normalCost > 0 ? Text("Normally \(normalCost.formatted()) credits. Free now.") : Text("Free now."))
+        .accessibilityLabel(normalCost > 0 ? Text("\(normalCost.formatted()) credits. Free now.") : Text("Free now."))
         .accessibilityValue("No credits used for the example.com demo. Hosted results may be up to 90 days old.")
     }
 }

@@ -205,7 +205,7 @@ class EC3730UITests: XCTestCase {
         app.buttons["host-tool-filter"].tap()
         app.buttons["host-guide"].tap()
         let estimate = app.buttons["host-credit-estimate"]
-        XCTAssertEqual(estimate.label, "Normally 780 credits. Free now.",
+        XCTAssertEqual(estimate.label, "780 credits. Free now.",
                        "The demo compares standard options, while preserving the saved Full option")
         XCTAssertTrue(app.buttons["host-query-submit"].isEnabled, "The reference price must not require a credit balance")
         attachScreenshot("Host - normal demo estimate and free offer")
@@ -334,7 +334,8 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(app.buttons["host-tool-filter"].isEnabled)
         XCTAssertFalse(app.otherElements["host-tool-Simple IP Lookup"].exists)
         XCTAssertFalse(app.buttons["host-back-to-start"].exists)
-        XCTAssertTrue(app.buttons["host-credit-estimate"].label.contains("Normally"))
+        XCTAssertTrue(app.buttons["host-credit-estimate"].label.contains("credits"))
+        XCTAssertFalse(app.buttons["host-credit-estimate"].label.contains("Normally"))
         XCTAssertTrue(app.buttons["host-credit-estimate"].label.contains("Free now"))
         XCTAssertFalse(app.staticTexts["Free demo"].exists, "Free pricing belongs in the query bar")
         attachScreenshot("Host - focused start page")
