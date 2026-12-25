@@ -19,8 +19,8 @@ struct HostView: View {
 
     @Bindable var draft: HostPageState
 
-    init(draft: HostPageState = HostPageState()) {
-        self.draft = draft
+    init(draft: HostPageState? = nil) {
+        self.draft = draft ?? HostPageState()
     }
 
     @State var dismissKeyboard = UUID()
@@ -178,6 +178,8 @@ struct HostView: View {
                 HostOnboardingOverlay(pinnedEdge: $draft.onboardingPin,
                                       transitionNamespace: onboardingTransition,
                                       step: draft.onboarding.step,
+                                      stepNumber: draft.onboarding.stepNumber,
+                                      stepCount: draft.onboarding.steps.count,
                                       usesOnlyFreeTools: usesOnlyFreeTools,
                                       hasExampleResults: hasExampleResults,
                                       isQuerying: model.isQuerying,
@@ -195,7 +197,9 @@ struct HostView: View {
                    value: showsStart)
         .safeAreaBar(edge: .bottom, spacing: 0) {
             Group {
-                if showsStart {
+                if showsStart, draft.onboarding.step == .welcome {
+                    HostWelcomeActions(flow: draft.onboarding)
+                } else if showsStart {
                     queryBar
                 } else {
                     HostScrollEdgeBar(interaction: queryEdgeInteraction) { queryBar }
@@ -203,7 +207,7 @@ struct HostView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { queryBarHeight = $0 }
             .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("host-query-bar")
+            .accessibilityIdentifier(showsStart && draft.onboarding.step == .welcome ? "host-onboarding-goal-actions" : "host-query-bar")
         }
         .overlayPreferenceValue(HostDemoLookupBounds.self) { anchors in
             GeometryReader { geometry in
@@ -538,7 +542,7 @@ struct ContentView_Previews: PreviewProvider {
     }
 }
 
-@Observable
+@MainActor @Observable
 final class HostPageState {
     enum Mode {
         case guided, browsing, dismissed
@@ -567,12 +571,13 @@ final class HostPageState {
     }
 
     var onboardingPin: HostOnboardingPin = .bottom
-    var onboarding = HostOnboardingFlow()
+    var onboarding: HostOnboardingFlow
     var onboardingReplay: Int
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        onboarding = HostOnboardingFlow(defaults: defaults)
         onboardingReplay = defaults.integer(forKey: HostOnboardingPreferences.replayKey)
         let dismissed = defaults.bool(forKey: HostOnboardingPreferences.dismissedKey)
         let completed = defaults.bool(forKey: HostOnboardingPreferences.completedKey)
@@ -591,7 +596,7 @@ final class HostPageState {
         defaults.set(false, forKey: HostOnboardingPreferences.completedKey)
         defaults.set(false, forKey: HostOnboardingPreferences.dismissedKey)
         mode = .guided
-        onboarding.step = .explore
+        onboarding.step = .welcome
     }
 
     /// Capture the target and options together. A demo must never consume the user's next lookup.

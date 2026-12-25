@@ -3,6 +3,72 @@ import XCTest
 
 @MainActor
 final class HostToolSettingsTests: XCTestCase {
+    func testOnboardingGoalPersistsLocallyAndReplayKeepsTheAnswer() throws {
+        let suite = "HostOnboardingGoal.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let saved = preferences(.reputation, ["mode": "full"])
+        defaults.set(saved.rawValue, forKey: HostToolPreferences.defaultsKey)
+        let draft = HostPageState(defaults: defaults)
+        XCTAssertEqual(draft.onboarding.step, .welcome)
+        XCTAssertNil(draft.onboarding.goal)
+        draft.onboarding.goal = .research
+        draft.onboarding.advance()
+        XCTAssertEqual(draft.onboarding.step, .explore)
+        XCTAssertEqual(HostPageState(defaults: defaults).onboarding.goal, .research)
+        XCTAssertEqual(defaults.string(forKey: HostToolPreferences.defaultsKey), saved.rawValue)
+        XCTAssertEqual(draft.text, "")
+
+        draft.restartOnboarding()
+        XCTAssertEqual(draft.onboarding.step, .welcome)
+        XCTAssertEqual(draft.onboarding.goal, .research)
+        draft.onboarding.goal = nil
+        XCTAssertNil(HostPageState(defaults: defaults).onboarding.goal)
+        defaults.set("unknown-future-goal", forKey: HostOnboardingPreferences.goalKey)
+        XCTAssertNil(HostPageState(defaults: defaults).onboarding.goal)
+    }
+
+    func testEachOnboardingGoalKeepsEveryInvestigationAndConsistentProgress() throws {
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        let routes: [(HostOnboardingGoal?, [HostOnboardingStep])] = [
+            (.troubleshoot, [.certificates, .infrastructure, .email, .connections]),
+            (.investigate, [.email, .certificates, .infrastructure, .connections]),
+            (.research, [.infrastructure, .connections, .certificates, .email]),
+            (.learn, [.email, .certificates, .infrastructure, .connections]),
+            (nil, [.email, .certificates, .infrastructure, .connections]),
+        ]
+        for (goal, route) in routes {
+            let flow = HostOnboardingFlow()
+            flow.goal = goal
+            XCTAssertEqual(flow.stepNumber, 1)
+            flow.advance()
+            XCTAssertEqual(flow.stepNumber, 2)
+            flow.advance()
+            XCTAssertEqual(flow.step, .explore, "Continue must not run or bypass the manual demo")
+            flow.completeDemoLookup(url: example, hasResults: true)
+            for (index, investigation) in route.enumerated() {
+                XCTAssertEqual(flow.step, investigation)
+                XCTAssertEqual(flow.stepNumber, index + 3)
+                XCTAssertEqual(flow.nextStep == .personalize, index == 3)
+                flow.previewsPaidData = true
+                flow.advance()
+                XCTAssertFalse(flow.previewsPaidData)
+            }
+            XCTAssertEqual(flow.step, .personalize)
+            XCTAssertEqual(flow.stepNumber, 7)
+            XCTAssertNil(flow.nextStep)
+            for investigation in route.reversed() {
+                flow.goBack()
+                XCTAssertEqual(flow.step, investigation)
+            }
+            flow.goBack()
+            XCTAssertEqual(flow.step, .explore)
+            flow.goBack()
+            XCTAssertEqual(flow.step, .welcome)
+            XCTAssertEqual(flow.goal, goal)
+        }
+    }
+
     func testCompletedGuideStaysClosedAcrossLaunchesAndCanBeReplayed() throws {
         let suite = "HostGuideCompletion.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -20,7 +86,7 @@ final class HostToolSettingsTests: XCTestCase {
         let replay = HostPageState(defaults: defaults)
         replay.restartOnboarding()
         defaults.set(false, forKey: HostOnboardingPreferences.showFullKey)
-        XCTAssertEqual(replay.onboarding.step, .explore)
+        XCTAssertEqual(replay.onboarding.step, .welcome)
         XCTAssertEqual(replay.mode, .guided)
         XCTAssertEqual(HostPageState(defaults: defaults).mode, .guided, "Explicit replay clears completion and dismissal")
     }
@@ -138,7 +204,7 @@ final class HostToolSettingsTests: XCTestCase {
         XCTAssertEqual(reopened.onboardingReplay, 3)
         reopened.restartOnboarding()
         XCTAssertEqual(reopened.mode, .guided)
-        XCTAssertEqual(reopened.onboarding.step, .explore)
+        XCTAssertEqual(reopened.onboarding.step, .welcome)
         XCTAssertEqual(HostPageState(defaults: defaults).mode, .guided)
     }
 
@@ -162,9 +228,13 @@ final class HostToolSettingsTests: XCTestCase {
     func testOnboardingAdvancesOnlyAfterACompletedExampleLookup() throws {
         let flow = HostOnboardingFlow()
         let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        XCTAssertEqual(flow.step, .welcome)
+        flow.completeDemoLookup(url: example, hasResults: true)
+        XCTAssertEqual(flow.step, .welcome, "A lookup must not bypass the goal question")
+        flow.advance()
         XCTAssertEqual(flow.step, .explore)
         flow.completeDemoLookup(url: example, hasResults: false)
-        XCTAssertEqual(flow.step, .explore, "Failed lookups must stay on the first page")
+        XCTAssertEqual(flow.step, .explore, "Failed lookups must stay on the demo page")
         try flow.completeDemoLookup(url: XCTUnwrap(URL(string: "https://customer.example")), hasResults: true)
         XCTAssertEqual(flow.step, .explore, "Only the example.com demo advances onboarding")
         flow.completeDemoLookup(url: example, hasResults: true)
@@ -282,7 +352,9 @@ final class HostToolSettingsTests: XCTestCase {
             return HostOnboardingQuerySnapshot(facts: [], source: "Test response", checkedAt: .now)
         }
         flow.advance()
-        XCTAssertEqual(flow.step, .explore, "The first step requires a completed manual lookup")
+        XCTAssertEqual(flow.step, .explore)
+        flow.advance()
+        XCTAssertEqual(flow.step, .explore, "The demo step requires a completed manual lookup")
         try flow.completeDemoLookup(url: XCTUnwrap(CachedLookupPolicy.inputURL("example.com")), hasResults: true)
         let stories: [(HostOnboardingStep, HostOnboardingTopic)] = [
             (.email, .dns), (.certificates, .security), (.infrastructure, .infrastructure), (.connections, .connections),
