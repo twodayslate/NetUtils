@@ -1263,6 +1263,8 @@ class EC3730UITests: XCTestCase {
             let collection = app.collectionViews.firstMatch
             let viewport = collection.frame
             let window = app.windows.firstMatch.frame
+            XCTAssertEqual(viewport.minX, window.minX, accuracy: 1)
+            XCTAssertEqual(viewport.maxX, window.maxX, accuracy: 1)
             XCTAssertEqual(viewport.minY, window.minY, accuracy: 1)
             XCTAssertEqual(viewport.maxY, window.maxY, accuracy: 1)
             attachScreenshot("Pages resting with accessibility text")
