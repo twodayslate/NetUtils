@@ -454,8 +454,10 @@ struct HostDemoLookupPrompt: View {
         let start = CGPoint(x: tip.x - direction * 104,
                             y: max(48, barFrame.minY - (inlineCaption ? captionClearance : (isCompact ? 12 : 20))))
         let captionWidth = min(dynamicTypeSize.isAccessibilitySize ? 420 : 220, max(0, containerSize.width - 32))
-        let captionX = min(max(start.x - direction * (inlineCaption ? captionWidth / 2 + 12 : 40),
+        let captionX = min(max(start.x - direction * (inlineCaption ? captionWidth / 2 + 8 : 40),
                                captionWidth / 2 + 16), containerSize.width - captionWidth / 2 - 16)
+        let tailAlignment: Alignment = direction > 0 ? .trailing : .leading
+        let tailAnchor: UnitPoint = direction > 0 ? .trailing : .leading
         // Align the text beside the tail; larger accessibility text keeps room above it.
         let captionY = inlineCaption ? start.y
             : (isCompact ? max(32, barFrame.minY - 52) : max(72, barFrame.minY - captionClearance))
@@ -477,11 +479,10 @@ struct HostDemoLookupPrompt: View {
                     .shadow(color: stickerEdge, radius: 0, y: 2)
                     .shadow(color: stickerEdge, radius: 0, y: -2)
                     .compositingGroup()
-                    .shadow(color: .black.opacity(0.14), radius: 3, y: 2)
-                    .padding(.horizontal, 12)
+                    .shadow(color: .black.opacity(0.1), radius: 2, y: 1)
                     .padding(.vertical, 8)
-                    .frame(width: captionWidth)
-                    .rotationEffect(.degrees(-4 * direction))
+                    .frame(width: captionWidth, alignment: inlineCaption ? tailAlignment : .center)
+                    .rotationEffect(.degrees(-4 * direction), anchor: inlineCaption ? tailAnchor : .center)
                     .position(x: captionX, y: captionY)
                     .accessibilityElement(children: .ignore)
                     .accessibilityAddTraits(.isStaticText)
