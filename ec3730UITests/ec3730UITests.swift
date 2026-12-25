@@ -547,6 +547,13 @@ class EC3730UITests: XCTestCase {
 
         let bottomStart = guide.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         bottomStart.press(forDuration: 0.1,
+                          thenDragTo: bottomStart.withOffset(CGVector(dx: 0, dy: -64)),
+                          withVelocity: .slow, thenHoldForDuration: 0.15)
+        XCTAssertEqual(guide.value as? String, "Pinned to Bottom")
+        XCTAssertEqual(guide.frame.minY, initialGuideY, accuracy: 2, "A short drag must settle back at the same edge")
+        XCTAssertFalse(app.staticTexts["host-start-title"].exists, "A short drag must not expand the guide")
+
+        bottomStart.press(forDuration: 0.1,
                           thenDragTo: bottomStart.withOffset(CGVector(dx: 0, dy: navigationBar.frame.maxY + 40 - bottomStart.screenPoint.y)),
                           withVelocity: .slow, thenHoldForDuration: 0.15)
         XCTAssertTrue(guide.waitForExistence(timeout: 5))
@@ -570,6 +577,13 @@ class EC3730UITests: XCTestCase {
         XCTAssertEqual(guide.value as? String, "Pinned to Top", "Keep the pin when returning to Host")
 
         let topStart = guide.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let topGuideY = guide.frame.minY
+        topStart.press(forDuration: 0.1,
+                       thenDragTo: topStart.withOffset(CGVector(dx: 0, dy: 64)),
+                       withVelocity: .slow, thenHoldForDuration: 0.15)
+        XCTAssertEqual(guide.value as? String, "Pinned to Top")
+        XCTAssertEqual(guide.frame.minY, topGuideY, accuracy: 2, "A short drag must settle back at the same edge")
+
         topStart.press(forDuration: 0.1,
                        thenDragTo: topStart.withOffset(CGVector(dx: 0, dy: field.frame.minY - 44 - topStart.screenPoint.y)),
                        withVelocity: .slow, thenHoldForDuration: 0.15)

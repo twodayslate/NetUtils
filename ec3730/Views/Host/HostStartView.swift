@@ -622,16 +622,12 @@ struct HostOnboardingOverlay: View {
     let continueGuide: () -> Void
     let finish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var dragTranslation: CGFloat = 0
     @State private var cardHeight: CGFloat = 0
 
     var body: some View {
         GeometryReader { geometry in
             // Host's layout already ends inside its navigation and lookup bars.
             let availableHeight = max(0, geometry.size.height - 16)
-            let travel = max(0, availableHeight - cardHeight)
-            let restingOffset = pinnedEdge == .top ? 0 : travel
-            let offset = min(max(restingOffset + dragTranslation, 0), travel)
 
             HostOnboardingCompanion(pinnedEdge: $pinnedEdge, step: step, usesOnlyFreeTools: usesOnlyFreeTools,
                                     hasExampleResults: hasExampleResults,
@@ -642,28 +638,56 @@ struct HostOnboardingOverlay: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
                 .matchedGeometryEffect(id: "host-onboarding", in: transitionNamespace,
                                        properties: reduceMotion ? [] : .frame)
-                .contentShape(.rect)
-                .highPriorityGesture(
-                    DragGesture(minimumDistance: 10, coordinateSpace: .global)
-                        .updating($dragTranslation) { value, translation, transaction in
-                            transaction.animation = nil
-                            translation = value.translation.height
-                        }
-                        .onEnded { value in
-                            let projectedOffset = restingOffset + value.predictedEndTranslation.height
-                            withAnimation(snapAnimation) {
-                                pinnedEdge = projectedOffset < travel / 2 ? .top : .bottom
-                            }
-                        }
-                )
-                .offset(y: offset - restingOffset)
-                // Alignment places the card correctly on its first frame, before it is measured.
-                .frame(maxWidth: .infinity, maxHeight: .infinity,
-                       alignment: pinnedEdge == .top ? .topTrailing : .bottomTrailing)
-                .animation(snapAnimation, value: pinnedEdge)
+                .modifier(HostOnboardingDragPosition(pinnedEdge: $pinnedEdge,
+                                                     travel: max(0, availableHeight - cardHeight)))
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
         }
+    }
+}
+
+/// Keep per-frame drag updates local to positioning, without rebuilding the guide's controls.
+private struct HostOnboardingDragPosition: ViewModifier {
+    @Binding var pinnedEdge: HostOnboardingPin
+    let travel: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var isDragging = false
+    @State private var dragTranslation: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let restingOffset = pinnedEdge == .top ? 0 : travel
+        let offset = min(max(restingOffset + dragTranslation, 0), travel)
+
+        content
+            .contentShape(.rect)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                    .updating($isDragging) { _, isDragging, _ in isDragging = true }
+                    .onChanged { value in
+                        var transaction = Transaction(animation: nil)
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) { dragTranslation = value.translation.height }
+                    }
+                    .onEnded { value in
+                        let projectedOffset = restingOffset + value.predictedEndTranslation.height
+                        // Reset the live offset in the same transaction as the pin, including same-edge drops.
+                        withAnimation(snapAnimation) {
+                            pinnedEdge = projectedOffset < travel / 2 ? .top : .bottom
+                            dragTranslation = 0
+                        }
+                    }
+            )
+            .offset(y: offset - restingOffset)
+            // Alignment places the card correctly on its first frame, before it is measured.
+            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                   alignment: pinnedEdge == .top ? .topTrailing : .bottomTrailing)
+            .animation(snapAnimation, value: pinnedEdge)
+            .onChange(of: isDragging) { _, isDragging in
+                // Cancelled gestures do not call onEnded.
+                if !isDragging, dragTranslation != 0 {
+                    withAnimation(snapAnimation) { dragTranslation = 0 }
+                }
+            }
     }
 
     private var snapAnimation: Animation? {
