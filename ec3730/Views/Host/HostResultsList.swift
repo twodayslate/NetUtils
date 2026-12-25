@@ -10,6 +10,8 @@ struct HostResultsList: UIViewControllerRepresentable {
     var lookupURL: URL?
     var toolOverrides: HostToolPreferences
     var demoSheet: DemoSheet
+    var bottomOverlayHeight: CGFloat
+    var bottomEdgeInteraction: UIScrollEdgeElementContainerInteraction
     @Environment(\.selectedScreen) private var selectedScreen
 
     func makeUIViewController(context _: Context) -> HostResultsController {
@@ -91,6 +93,9 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         table.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
         table.selfSizingInvalidation = .enabledIncludingConstraints
         table.keyboardDismissMode = .onDrag
+        table.topEdgeEffect.style = .soft
+        table.bottomEdgeEffect.style = .soft
+        setContentScrollView(table, for: .all)
         table.delegate = self
         table.register(UITableViewCell.self, forCellReuseIdentifier: "result")
         dataSource = UITableViewDiffableDataSource(tableView: table) { [weak self] table, indexPath, item in
@@ -109,6 +114,13 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     func update(_ configuration: HostResultsList, selectedScreen: Binding<ScreenId>) {
         loadViewIfNeeded()
         self.configuration = configuration
+        // SwiftUI's safeAreaBar positions the query controls, while UIKit owns
+        // the scroll insets of this full-height representable.
+        if additionalSafeAreaInsets.bottom != configuration.bottomOverlayHeight {
+            additionalSafeAreaInsets.bottom = configuration.bottomOverlayHeight
+        }
+        configuration.bottomEdgeInteraction.scrollView = table
+        configuration.bottomEdgeInteraction.edge = .bottom
         self.selectedScreen = selectedScreen
         let models = configuration.sections.map { ObjectIdentifier($0.sectionModel) }
         if models != subscribedModels {
@@ -371,6 +383,33 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { HostScrollDiagnostics.record(scrollView, save: true) }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         if !decelerate { HostScrollDiagnostics.record(scrollView, save: true) }
+    }
+}
+
+/// Make the custom SwiftUI query controls visible to UIKit's native edge effect.
+struct HostScrollEdgeBar<Content: View>: UIViewRepresentable {
+    var interaction: UIScrollEdgeElementContainerInteraction
+    @ViewBuilder var content: Content
+
+    private var configuration: UIHostingConfiguration<Content, EmptyView> {
+        UIHostingConfiguration { content }.margins(.all, 0).minSize(width: 0, height: 0)
+    }
+
+    func makeUIView(context _: Context) -> UIView {
+        let view = configuration.makeContentView()
+        view.addInteraction(interaction)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context _: Context) {
+        (view as? UIContentView)?.configuration = configuration
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context _: Context) -> CGSize? {
+        guard let width = proposal.width else { return nil }
+        return uiView.systemLayoutSizeFitting(CGSize(width: width, height: 0),
+                                              withHorizontalFittingPriority: .required,
+                                              verticalFittingPriority: .fittingSizeLevel)
     }
 }
 

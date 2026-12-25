@@ -2,6 +2,7 @@ import Combine
 import CoreData
 import Foundation
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 class DemoSheet: ObservableObject {
@@ -29,6 +30,8 @@ struct HostView: View {
     @State private var showToolSettings = false
     @State private var showQueryTools = false
     @State private var scheduledQuery: ScheduledQuery?
+    @State private var queryBarHeight: CGFloat = 0
+    @State private var queryEdgeInteraction = UIScrollEdgeElementContainerInteraction()
     @AppStorage(HostToolPreferences.defaultsKey) private var toolDefaults = HostToolPreferences()
 
     @StateObject var demoSheetModel = DemoSheet()
@@ -67,26 +70,32 @@ struct HostView: View {
                     return NSItemProvider(item: String(section.id) as NSString, typeIdentifier: "com.twodayslate.netutils.hostview.header")
                 }
                 .onDrop(of: ["com.twodayslate.netutils.hostview.header"], delegate: HostDragRelocateDelegate(item: section, listData: $model.sections, current: $dragging)))
-        }, lookupURL: lookupURL, toolOverrides: draft.toolOverrides, demoSheet: demoSheetModel)
-            // Fix for content going above the navigation; see !92.
-            .padding(.top, 0.15)
+        }, lookupURL: lookupURL, toolOverrides: draft.toolOverrides, demoSheet: demoSheetModel,
+        bottomOverlayHeight: queryBarHeight, bottomEdgeInteraction: queryEdgeInteraction)
+            // Let UIKit draw behind the bars and inset the scrollable content.
+            .ignoresSafeArea(.container, edges: .vertical)
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                HostLookupBarView(text: $draft.text, defaultText: defaultUrl, isQuerying: model.isQuerying,
-                                  creditBalance: store.creditBalance,
-                                  isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: draft.toolOverrides),
-                                  creditTools: model.sections.map {
-                                      HostCreditToolCost(name: $0.sectionModel.title, sourceName: $0.sectionModel.sourceLabel, credits: $0.sectionModel.creditCost(for: lookupURL, configuration: $0.sectionModel.service.hostTool.map { draft.toolOverrides.configuration(for: $0, inheriting: toolDefaults) }))
-                                  }, configureTools: { showQueryTools = true }, scheduleQuery: {
-                                      guard let url = lookupURL else {
-                                          errors = [URLError(.badURL)]
-                                          showErrors = true
-                                          return
-                                      }
-                                      scheduledQuery = ScheduledQuery(url: url, nextRun: Date(timeIntervalSinceNow: 3600),
-                                                                      model: model, overrides: draft.toolOverrides)
-                                  }) {
-                    Task { await lookup() }
+                HostScrollEdgeBar(interaction: queryEdgeInteraction) {
+                    HostLookupBarView(text: $draft.text, defaultText: defaultUrl, isQuerying: model.isQuerying,
+                                      creditBalance: store.creditBalance,
+                                      isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: draft.toolOverrides),
+                                      creditTools: model.sections.map {
+                                          HostCreditToolCost(name: $0.sectionModel.title, sourceName: $0.sectionModel.sourceLabel, credits: $0.sectionModel.creditCost(for: lookupURL, configuration: $0.sectionModel.service.hostTool.map { draft.toolOverrides.configuration(for: $0, inheriting: toolDefaults) }))
+                                      }, configureTools: { showQueryTools = true }, scheduleQuery: {
+                                          guard let url = lookupURL else {
+                                              errors = [URLError(.badURL)]
+                                              showErrors = true
+                                              return
+                                          }
+                                          scheduledQuery = ScheduledQuery(url: url, nextRun: Date(timeIntervalSinceNow: 3600),
+                                                                          model: model, overrides: draft.toolOverrides)
+                                      }) {
+                        Task { await lookup() }
+                    }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { queryBarHeight = $0 }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("host-query-bar")
             }
             .background(Color(UIColor.systemGroupedBackground))
             .navigationBarTitle("Host Information", displayMode: .inline)

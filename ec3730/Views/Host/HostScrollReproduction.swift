@@ -82,7 +82,16 @@ struct HostScrollDiagnostics: ViewModifier {
             Trace.shared.phase = phase
             Trace.shared.append(Sample(offset: scroll.contentOffset.y, height: scroll.contentSize.height,
                                        viewport: scroll.bounds.height - scroll.adjustedContentInset.top - scroll.adjustedContentInset.bottom))
-            if save { Trace.shared.save() }
+            if save {
+                Trace.shared.save()
+                let layout = ["frameTop": scroll.convert(scroll.bounds, to: nil).minY,
+                              "frameBottom": scroll.convert(scroll.bounds, to: nil).maxY,
+                              "insetTop": scroll.adjustedContentInset.top,
+                              "insetBottom": scroll.adjustedContentInset.bottom]
+                if let data = try? JSONSerialization.data(withJSONObject: layout, options: [.sortedKeys]) {
+                    try? data.write(to: URL.documentsDirectory.appending(path: "host-scroll-layout.json"), options: .atomic)
+                }
+            }
         #endif
     }
 

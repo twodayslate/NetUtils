@@ -2,6 +2,24 @@ import XCTest
 
 /// Deterministic host scrolling and card interaction regressions.
 final class HostScrollReproductionUITests: XCTestCase {
+    func testResultsScrollBehindBottomBars() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["UI-Testing", "Host-Scroll-Repro"]
+        app.launch()
+        let table = app.tables["host-results-list"]
+        XCTAssertTrue(table.waitForExistence(timeout: 15))
+        let field = app.textFields["URL"]
+        let tabBar = app.tabBars.firstMatch
+        XCTAssertTrue(tabBar.exists)
+        XCTAssertLessThan(table.frame.minY, app.navigationBars.firstMatch.frame.minY)
+        XCTAssertGreaterThan(table.frame.maxY, field.frame.maxY)
+        XCTAssertGreaterThanOrEqual(table.frame.maxY, tabBar.frame.maxY)
+        app.buttons["Parse URL"].tap()
+        table.swipeUp(velocity: .slow)
+        capture(app, name: "Results behind query and tab bars")
+    }
+
     func testPlainResultRowCopy() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -95,24 +113,28 @@ final class HostScrollReproductionUITests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 15))
         let scroll = app.tables["host-results-list"]
         XCTAssertTrue(scroll.exists)
+        let queryBar = app.otherElements["host-query-bar"]
+        XCTAssertTrue(queryBar.exists)
 
         for index in 1 ... 120 {
-            if end.exists, end.isHittable { break }
+            if end.exists, end.isHittable, end.frame.maxY <= queryBar.frame.minY { break }
             scroll.swipeUp(velocity: .fast)
             XCTAssertEqual(app.state, .runningForeground, "App exited scrolling downward at flick \(index)")
             if index.isMultiple(of: 10) { capture(app, name: "All expanded - downward \(index)") }
         }
         capture(app, name: "All expanded - bottom")
         XCTAssertTrue(end.isHittable, "Did not reach the actual end of all expanded results")
+        XCTAssertLessThanOrEqual(end.frame.maxY, queryBar.frame.minY, "Last result remains covered by the query bar")
 
         for index in 1 ... 120 {
-            if start.exists, start.isHittable { break }
+            if start.exists, start.isHittable, start.frame.minY >= app.navigationBars.firstMatch.frame.maxY { break }
             scroll.swipeDown(velocity: .fast)
             XCTAssertEqual(app.state, .runningForeground, "App exited scrolling upward at flick \(index)")
             if index.isMultiple(of: 10) { capture(app, name: "All expanded - upward \(index)") }
         }
         capture(app, name: "All expanded - returned to top")
         XCTAssertTrue(start.isHittable, "Could not return to the start of the expanded results")
+        XCTAssertGreaterThanOrEqual(start.frame.minY, app.navigationBars.firstMatch.frame.maxY)
     }
 
     func testDiscoveryFastScrolling() {
