@@ -9,6 +9,7 @@ struct HostLookupBarView: View {
     var usesOnlyFreeTools = false
     var isOnboardingDemo = false
     var welcomeFlow: HostOnboardingFlow?
+    @Binding var queryButtonIsReady: Bool
     @Binding var focusRequest: UUID?
     var creditTools: [HostCreditToolCost] = []
     var configureTools: () -> Void = {}
@@ -17,6 +18,7 @@ struct HostLookupBarView: View {
     var lookup: () -> Void
     @FocusState private var isFocused: Bool
     @State private var showCreditSummary = false
+    @State private var welcomeTransitionID: UUID?
     @Namespace private var creditTransition
     @Namespace private var actionTransition
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -44,17 +46,26 @@ struct HostLookupBarView: View {
         maximumCreditCost == 0 || creditBalance.map { $0 >= maximumCreditCost } == true
     }
 
+    private var welcomeAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.18) : .spring(response: 0.48, dampingFraction: 0.88)
+    }
+
     var body: some View {
         GlassCapsuleBar(isInteractive: true, shape: AnyShape(RoundedRectangle(cornerRadius: 28))) {
             // Keep the surface and glass container alive across both onboarding pages.
             if let welcomeFlow {
-                HostWelcomeActions(flow: welcomeFlow, transitionNamespace: actionTransition)
+                HostWelcomeActions(flow: welcomeFlow, transitionNamespace: actionTransition, continueGuide: advanceWelcome)
             } else {
                 queryControls
             }
         }
-        .animation(reduceMotion ? .easeInOut(duration: 0.18) : .spring(response: 0.48, dampingFraction: 0.88),
-                   value: welcomeFlow != nil)
+        .animation(welcomeAnimation, value: welcomeFlow != nil)
+        .onChange(of: welcomeFlow != nil, initial: true) { _, showsWelcome in
+            if showsWelcome {
+                welcomeTransitionID = nil
+                queryButtonIsReady = false
+            }
+        }
         .transformAnchorPreference(key: HostDemoLookupBounds.self, value: .bounds) { anchors, bounds in
             anchors[.bar] = bounds
         }
@@ -197,6 +208,26 @@ struct HostLookupBarView: View {
                 .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, alignment: .trailing)
             }
             .padding(.leading, 14)
+        }
+        .task {
+            // Reopened demo pages already have a visible button; the welcome morph reports its own completion.
+            await Task.yield()
+            guard !Task.isCancelled, welcomeTransitionID == nil else { return }
+            queryButtonIsReady = true
+        }
+    }
+
+    private func advanceWelcome() {
+        guard let welcomeFlow else { return }
+        let transitionID = UUID()
+        welcomeTransitionID = transitionID
+        queryButtonIsReady = false
+        withAnimation(welcomeAnimation, completionCriteria: .removed) {
+            welcomeFlow.advance()
+        } completion: {
+            guard welcomeTransitionID == transitionID else { return }
+            welcomeTransitionID = nil
+            if welcomeFlow.step == .explore { queryButtonIsReady = true }
         }
     }
 
@@ -452,6 +483,7 @@ private struct HostCreditSummaryView: View {
                 defaultText: CachedLookupPolicy.exampleInput,
                 isQuerying: false,
                 creditBalance: 10000,
+                queryButtonIsReady: .constant(false),
                 focusRequest: .constant(nil),
                 creditTools: [HostCreditToolCost(name: "WHOIS", credits: 60), HostCreditToolCost(name: "DNS", credits: 14)],
                 lookup: {}

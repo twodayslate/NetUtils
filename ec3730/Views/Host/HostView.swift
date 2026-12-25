@@ -40,6 +40,7 @@ struct HostView: View {
     @AppStorage(HostOnboardingPreferences.showFullKey) private var showFullOnboarding = false
     @AppStorage(HostOnboardingPreferences.replayKey) private var onboardingReplay = 0
     @State private var focusDomainRequest: UUID?
+    @State private var queryButtonIsReady = false
 
     @StateObject var demoSheetModel = DemoSheet()
 
@@ -118,6 +119,7 @@ struct HostView: View {
                                          isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: requestOptions),
                                          usesOnlyFreeTools: usesOnlyFreeTools, isOnboardingDemo: isOnboardingDemo,
                                          welcomeFlow: showsStart && draft.onboarding.step == .welcome ? draft.onboarding : nil,
+                                         queryButtonIsReady: $queryButtonIsReady,
                                          focusRequest: $focusDomainRequest,
                                          creditTools: model.sections.map { section in
                                              let configuration = section.sectionModel.service.hostTool.map {
@@ -210,7 +212,7 @@ struct HostView: View {
         }
         .overlayPreferenceValue(HostDemoLookupBounds.self) { anchors in
             GeometryReader { geometry in
-                if showsStart, draft.onboarding.step == .explore, !model.isQuerying,
+                if showsStart, draft.onboarding.step == .explore, !model.isQuerying, queryButtonIsReady,
                    let button = anchors[.button], let bar = anchors[.bar] {
                     HostDemoLookupPrompt(buttonFrame: geometry[button], barFrame: geometry[bar],
                                          containerSize: geometry.size)

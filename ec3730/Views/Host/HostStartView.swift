@@ -532,11 +532,12 @@ private struct HostWelcomeStep: View {
 struct HostWelcomeActions: View {
     @Bindable var flow: HostOnboardingFlow
     let transitionNamespace: Namespace.ID
+    let continueGuide: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 4) {
-            Button(action: flow.advance) {
+            Button(action: continueGuide) {
                 Label("Continue", systemImage: "arrow.right")
                     .frame(maxWidth: .infinity)
             }
@@ -551,7 +552,7 @@ struct HostWelcomeActions: View {
             .accessibilityIdentifier("host-onboarding-goal-continue")
             Button("Just show me around") {
                 flow.goal = nil
-                flow.advance()
+                continueGuide()
             }
             .frame(maxWidth: .infinity, minHeight: 44)
             .accessibilityIdentifier("host-onboarding-goal-skip")
@@ -648,6 +649,9 @@ struct HostDemoLookupPrompt: View {
     let barFrame: CGRect
     let containerSize: CGSize
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isPresented = false
+    @State private var arrowProgress: CGFloat = 0
     @ScaledMetric(relativeTo: .headline) private var captionClearance = 32
     private let stickerEdge = Color(uiColor: .systemBackground)
 
@@ -669,9 +673,11 @@ struct HostDemoLookupPrompt: View {
         let arrow = HostDemoLookupArrow(start: start, tip: tip, direction: direction)
 
         ZStack(alignment: .topLeading) {
-            arrow.stroke(.background, style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+            arrow.trim(from: 0, to: arrowProgress)
+                .stroke(.background, style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
                 .accessibilityHidden(true)
-            arrow.stroke(.tint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+            arrow.trim(from: 0, to: arrowProgress)
+                .stroke(.tint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
                 .accessibilityHidden(true)
             if inlineCaption || !isCompact {
                 (isCompact ? Text("Query insights") : Text("Query for insights"))
@@ -687,12 +693,22 @@ struct HostDemoLookupPrompt: View {
                     .shadow(color: .black.opacity(0.1), radius: 2, y: 1)
                     .padding(.vertical, 8)
                     .frame(width: captionWidth, alignment: inlineCaption ? tailAlignment : .center)
+                    .scaleEffect(reduceMotion || isPresented ? 1 : 0.9, anchor: tailAnchor)
                     .rotationEffect(.degrees(-4 * direction), anchor: inlineCaption ? tailAnchor : .center)
                     .position(x: captionX, y: captionY)
                     .accessibilityElement(children: .ignore)
                     .accessibilityAddTraits(.isStaticText)
                     .accessibilityLabel("Tap Lookup to run the free example.com demo and continue.")
                     .accessibilityIdentifier("host-onboarding-query-instruction")
+            }
+        }
+        .opacity(isPresented ? 1 : 0)
+        .task {
+            withAnimation(reduceMotion ? .easeInOut(duration: 0.18) : .spring(response: 0.36, dampingFraction: 0.72)) {
+                isPresented = true
+            }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.4).delay(0.08)) {
+                arrowProgress = 1
             }
         }
     }

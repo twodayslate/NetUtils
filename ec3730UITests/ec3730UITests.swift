@@ -71,11 +71,14 @@ class EC3730UITests: XCTestCase {
         scrollHostOnboardingTo(next)
         next.tap()
         XCTAssertTrue(app.staticTexts["host-onboarding-demo-introduction"].label.contains("website issue"))
+        XCTAssertTrue(app.staticTexts["host-onboarding-query-instruction"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["host-query-submit"].isHittable, "The sticker must leave Lookup tappable")
         XCTAssertFalse(app.buttons["host-companion-guide"].exists, "Answering must not run the demo")
         let back = app.buttons["host-onboarding-back"]
         scrollHostOnboardingTo(back)
         back.tap()
         XCTAssertTrue(app.buttons["host-onboarding-goal-troubleshoot"].isSelected)
+        XCTAssertFalse(app.staticTexts["host-onboarding-query-instruction"].exists)
         let research = app.buttons["host-onboarding-goal-research"]
         scrollHostOnboardingTo(research)
         research.tap()
@@ -131,6 +134,7 @@ class EC3730UITests: XCTestCase {
         attachScreenshot("Host - goal question with accessibility text")
         skip.tap()
         XCTAssertTrue(app.staticTexts["host-onboarding-demo-introduction"].label.contains("see how Host works"))
+        XCTAssertTrue(app.staticTexts["host-onboarding-query-instruction"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["host-query-submit"].isHittable)
         XCTAssertFalse(app.buttons["host-companion-guide"].exists)
     }
