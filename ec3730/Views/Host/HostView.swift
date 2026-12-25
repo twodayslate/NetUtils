@@ -118,8 +118,13 @@ struct HostView: View {
                                          isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: requestOptions),
                                          usesOnlyFreeTools: usesOnlyFreeTools, isOnboardingDemo: isOnboardingDemo,
                                          focusRequest: $focusDomainRequest,
-                                         creditTools: model.sections.map {
-                                             HostCreditToolCost(name: $0.sectionModel.title, sourceName: $0.sectionModel.sourceLabel, credits: $0.sectionModel.creditCost(for: lookupURL, configuration: $0.sectionModel.service.hostTool.map { requestOptions.configuration(for: $0, inheriting: toolDefaults) }))
+                                         creditTools: model.sections.map { section in
+                                             let configuration = section.sectionModel.service.hostTool.map {
+                                                 requestOptions.configuration(for: $0, inheriting: toolDefaults)
+                                             }
+                                             return HostCreditToolCost(name: section.sectionModel.title, sourceName: section.sectionModel.sourceLabel,
+                                                                       credits: section.sectionModel.creditCost(for: lookupURL, configuration: configuration),
+                                                                       normalCredits: section.sectionModel.creditCost(for: nil, configuration: configuration))
                                          }, configureTools: { showQueryTools = true }, explainMissingData: { showToolOnboarding = true }, scheduleQuery: {
                                              guard let url = lookupURL else {
                                                  errors = [URLError(.badURL)]

@@ -442,9 +442,8 @@ struct HostDemoLookupPrompt: View {
     let buttonFrame: CGRect
     let barFrame: CGRect
     let containerSize: CGSize
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .headline) private var captionClearance = 44
+    @ScaledMetric(relativeTo: .headline) private var captionClearance = 32
 
     var body: some View {
         let direction: CGFloat = buttonFrame.midX >= containerSize.width / 2 ? 1 : -1
@@ -466,27 +465,22 @@ struct HostDemoLookupPrompt: View {
                 .accessibilityHidden(true)
             arrow.stroke(.tint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
                 .accessibilityHidden(true)
-            VStack(spacing: 2) {
-                if inlineCaption || !isCompact {
-                    (isCompact ? Text("Query insights") : Text("Query for insights"))
-                        .font(.headline)
-                        .foregroundStyle(.tint)
-                }
-                Text("Free demo")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(colorScheme == .dark ? Color.green : Color(red: 0.1, green: 0.45, blue: 0.2))
+            if inlineCaption || !isCompact {
+                (isCompact ? Text("Query insights") : Text("Query for insights"))
+                    .font(.headline)
+                    .foregroundStyle(.tint)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .frame(width: captionWidth)
+                    .background(.regularMaterial, in: .capsule)
+                    .rotationEffect(.degrees(-4 * direction))
+                    .position(x: captionX, y: captionY)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isStaticText)
+                    .accessibilityLabel("Tap Lookup to run the free example.com demo and continue.")
+                    .accessibilityIdentifier("host-onboarding-query-instruction")
             }
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(width: captionWidth)
-            .background(.regularMaterial, in: .capsule)
-            .rotationEffect(.degrees(-4 * direction))
-            .position(x: captionX, y: captionY)
-            .accessibilityElement(children: .ignore)
-            .accessibilityAddTraits(.isStaticText)
-            .accessibilityLabel("Tap Lookup to run the free example.com demo and continue.")
-            .accessibilityIdentifier("host-onboarding-query-instruction")
         }
     }
 }

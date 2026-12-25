@@ -205,7 +205,13 @@ class EC3730UITests: XCTestCase {
         app.buttons["host-tool-filter"].tap()
         app.buttons["host-guide"].tap()
         let estimate = app.buttons["host-credit-estimate"]
-        XCTAssertEqual(estimate.label, "0 credits (cached)")
+        XCTAssertEqual(estimate.label, "Normally 780 credits. Free now.",
+                       "The demo compares standard options, while preserving the saved Full option")
+        XCTAssertTrue(app.buttons["host-query-submit"].isEnabled, "The reference price must not require a credit balance")
+        attachScreenshot("Host - normal demo estimate and free offer")
+        estimate.tap()
+        XCTAssertTrue(app.staticTexts["Normal lookup estimate"].waitForExistence(timeout: 5))
+        app.buttons["close-host-credit-summary"].tap()
         app.buttons["host-query-submit"].tap()
         if app.alerts["Error"].waitForExistence(timeout: 3) { app.alerts["Error"].buttons.firstMatch.tap() }
         let finish = app.buttons["host-finish-onboarding"]
@@ -231,7 +237,7 @@ class EC3730UITests: XCTestCase {
         openVC("Host")
     }
 
-    private func scrollHostOnboardingTo(_ element: XCUIElement) {
+    private func scrollHostOnboardingTo(_ element: XCUIElement, requiresFullVisibility: Bool = true) {
         let field = app.textFields["URL"]
         let top = app.navigationBars["Host Guide"].frame.maxY + 32
         // The lookup bar extends above its text field. Start inside the list,
@@ -239,8 +245,8 @@ class EC3730UITests: XCTestCase {
         let bottom = field.frame.minY - 80
         let distance = min(240, (bottom - top) * 0.6)
         let origin = app.coordinate(withNormalizedOffset: .zero)
-        for _ in 0 ..< 20 {
-            if element.isHittable, element.frame.minY >= top - 32, element.frame.maxY < field.frame.minY { return }
+        for _ in 0 ..< 30 {
+            if element.isHittable, !requiresFullVisibility || (element.frame.minY >= top - 32 && element.frame.maxY < field.frame.minY) { return }
             let scrollDown = element.exists && !element.frame.isEmpty && element.frame.minY < top - 32
             origin.withOffset(CGVector(dx: app.frame.midX, dy: scrollDown ? top : bottom))
                 .press(forDuration: 0.05,
@@ -328,6 +334,9 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(app.buttons["host-tool-filter"].isEnabled)
         XCTAssertFalse(app.otherElements["host-tool-Simple IP Lookup"].exists)
         XCTAssertFalse(app.buttons["host-back-to-start"].exists)
+        XCTAssertTrue(app.buttons["host-credit-estimate"].label.contains("Normally"))
+        XCTAssertTrue(app.buttons["host-credit-estimate"].label.contains("Free now"))
+        XCTAssertFalse(app.staticTexts["Free demo"].exists, "Free pricing belongs in the query bar")
         attachScreenshot("Host - focused start page")
 
         XCTAssertEqual(field.value as? String, "example.com")
@@ -383,6 +392,7 @@ class EC3730UITests: XCTestCase {
         app.buttons["host-guide"].tap()
         let warning = app.buttons["host-limited-data-warning"]
         XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        XCTAssertTrue((warning.value as? String)?.contains("Free now") == true)
         XCTAssertFalse(app.buttons["host-credit-estimate"].exists)
         XCTAssertTrue(app.staticTexts["host-start-title"].exists, "Selecting tools must not run a lookup")
         attachScreenshot("Host - missing data replaces credit indicator")
@@ -398,7 +408,7 @@ class EC3730UITests: XCTestCase {
         for _ in 0 ..< 6 where !all.isHittable { app.swipeUp() }
         all.tap()
         XCTAssertTrue(warning.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["host-credit-estimate"].label.contains("0 credits (cached)"),
+        XCTAssertTrue(app.buttons["host-credit-estimate"].label.contains("Free now"),
                       "A cached lookup still includes paid services' data without a warning")
     }
 
@@ -662,7 +672,7 @@ class EC3730UITests: XCTestCase {
         let content = app.tables["host-results-list"]
         XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))
         let lastStep = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Compare the free example")).firstMatch
-        for _ in 0 ..< 8 where !lastStep.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        scrollHostOnboardingTo(lastStep, requiresFullVisibility: false)
         XCTAssertTrue(lastStep.isHittable)
         XCTAssertTrue(app.staticTexts["host-onboarding-query-instruction"].exists)
         XCTAssertTrue(app.navigationBars["Host Guide"].buttons["host-browse-tools"].isHittable)
@@ -673,7 +683,9 @@ class EC3730UITests: XCTestCase {
             self.app.frame.width > self.app.frame.height
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
-        XCTAssertTrue(app.staticTexts["host-onboarding-query-instruction"].exists)
+        XCTAssertFalse(app.staticTexts["host-onboarding-query-instruction"].exists,
+                       "The large callout must not cover the domain field in compact landscape")
+        XCTAssertTrue(app.buttons["host-credit-estimate"].label.contains("Free now"))
         XCTAssertTrue(app.buttons["host-query-submit"].isHittable, "The arrow must not intercept Lookup")
         var previousFrame = CGRect.null
         let landscapeSettled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in

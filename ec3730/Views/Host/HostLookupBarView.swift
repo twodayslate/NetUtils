@@ -29,6 +29,14 @@ struct HostLookupBarView: View {
         creditTools.reduce(0) { $0 + $1.credits }
     }
 
+    private var showsDemoCreditOffer: Bool {
+        isOnboardingDemo && maximumCreditCost == 0 && (isServerCached || usesOnlyFreeTools)
+    }
+
+    private var normalCreditCost: Int {
+        creditTools.reduce(0) { $0 + $1.normalCredits }
+    }
+
     private var canAffordLookup: Bool {
         maximumCreditCost == 0 || creditBalance.map { $0 >= maximumCreditCost } == true
     }
@@ -79,14 +87,20 @@ struct HostLookupBarView: View {
                             isFocused = false
                             explainMissingData()
                         } label: {
-                            Label("Missing data", systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .contentShape(.rect)
+                            VStack(alignment: .leading, spacing: 2) {
+                                if showsDemoCreditOffer {
+                                    HostDemoCreditOffer(normalCost: normalCreditCost)
+                                }
+                                Label("Missing data", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Free tools only. Missing important data.")
+                        .accessibilityValue(showsDemoCreditOffer ? Text("Free now. No credits used for the example.com demo.") : Text(""))
                         .accessibilityHint("See which data is missing and choose additional tools")
                         .accessibilityIdentifier("host-limited-data-warning")
                     } else {
@@ -94,9 +108,15 @@ struct HostLookupBarView: View {
                             isFocused = false
                             showCreditSummary = true
                         } label: {
-                            HostCreditIndicator(balance: creditBalance, maximumCost: maximumCreditCost, isServerCached: isServerCached)
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .contentShape(Rectangle())
+                            HStack {
+                                if showsDemoCreditOffer {
+                                    HostDemoCreditOffer(normalCost: normalCreditCost)
+                                } else {
+                                    HostCreditIndicator(balance: creditBalance, maximumCost: maximumCreditCost, isServerCached: isServerCached)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .matchedTransitionSource(id: "host-credit-summary", in: creditTransition)
@@ -155,7 +175,7 @@ struct HostLookupBarView: View {
             anchors[.bar] = bounds
         }
         .sheet(isPresented: $showCreditSummary) {
-            HostCreditSummaryView(tools: creditTools, isServerCached: isServerCached)
+            HostCreditSummaryView(tools: creditTools, isServerCached: isServerCached, isOnboardingDemo: showsDemoCreditOffer)
                 .navigationTransition(.zoom(sourceID: "host-credit-summary", in: creditTransition))
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
@@ -177,8 +197,45 @@ struct HostCreditToolCost: Identifiable {
     let name: String
     var sourceName: String?
     let credits: Int
+    var normalCredits: Int = 0
     var id: String {
         name + (sourceName.map { " " + $0 } ?? "")
+    }
+}
+
+private struct HostDemoCreditOffer: View {
+    let normalCost: Int
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let highlight = colorScheme == .dark ? Color.green : Color(red: 0.1, green: 0.45, blue: 0.2)
+        HStack(spacing: 6) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: "sparkles")
+                    .font(.caption)
+                    .foregroundStyle(highlight)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                if normalCost > 0 {
+                    Text("Normally \(normalCost.formatted()) credits")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .strikethrough()
+                }
+                Text("Free now")
+                    .font(.caption.bold())
+                    .foregroundStyle(highlight)
+            }
+        }
+        .monospacedDigit()
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(highlight.opacity(0.1), in: .rect(cornerRadius: 10))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(normalCost > 0 ? Text("Normally \(normalCost.formatted()) credits. Free now.") : Text("Free now."))
+        .accessibilityValue("No credits used for the example.com demo. Hosted results may be up to 90 days old.")
     }
 }
 
@@ -280,11 +337,16 @@ private struct HostCreditUsageRing: View {
 private struct HostCreditSummaryView: View {
     let tools: [HostCreditToolCost]
     let isServerCached: Bool
+    var isOnboardingDemo = false
     @ObservedObject private var store = StoreKitModel.shared
     @Environment(\.dismiss) private var dismiss
 
     private var maximumCost: Int {
         tools.reduce(0) { $0 + $1.credits }
+    }
+
+    private var normalCost: Int {
+        tools.reduce(0) { $0 + $1.normalCredits }
     }
 
     var body: some View {
@@ -293,6 +355,9 @@ private struct HostCreditSummaryView: View {
                 Section {
                     LabeledContent("Available credits", value: store.creditBalance.map { max(0, $0).formatted() } ?? String(localized: "Unavailable"))
                     LabeledContent("Maximum lookup cost", value: maximumCost.formatted())
+                    if isOnboardingDemo, normalCost > 0 {
+                        LabeledContent("Normal lookup estimate", value: String(localized: "\(normalCost.formatted()) credits"))
+                    }
                     if let balance = store.creditBalance {
                         if maximumCost > 0, balance < maximumCost {
                             LabeledContent("Additional credits needed", value: (maximumCost - balance).formatted())
@@ -304,6 +369,9 @@ private struct HostCreditSummaryView: View {
                 } footer: {
                     if isServerCached {
                         Text("These default tool settings qualify for the free shared 90-day server cache. Custom options use normal pricing. Results may be up to 90 days old. If the server cannot provide a cached result, the lookup stops without using credits.")
+                        if isOnboardingDemo, normalCost > 0 {
+                            Text("The normal estimate is for these tools and options on a non-demo host. Personal API keys do not use NetUtils credits. Actual charges may be lower.")
+                        }
                     } else if maximumCost == 0 {
                         Text("These tools use no NetUtils credits.")
                     } else if store.creditBalance == nil {

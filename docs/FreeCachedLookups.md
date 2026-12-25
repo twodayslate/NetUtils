@@ -4,6 +4,8 @@ Only `https://example.com/` uses the shared 90-day server cache and costs no Net
 
 The URL field and lookup execution share `CachedLookupPolicy`, so the credit estimate updates while editing. Scheme-less input gains HTTPS; an empty field uses the `example.com` default. The query bar displays **0 credits (cached)**, with a zero-use progress ring. Its summary explains the 90-day snapshot age and lists enabled tools at no charge. These queries work without an iCloud balance. Purchases and other hosted credit lookups retain their iCloud requirement.
 
+During the onboarding demo, the credit area instead highlights **Free now**, with a crossed-out **Normally X credits** estimate when the selected tools would otherwise use credits. The reference price uses the demo's effective tools and options, respects personal API keys, and never affects credit checks or charges. If the normal estimate is zero, no comparison price is shown. Basic-tools-only demos keep the missing-data warning beside the free offer. The credit summary explains the normal estimate separately from the zero demo cost. The arrow callout says **Query for insights**; the free message appears in the query bar.
+
 Empty tool cards omit purchase prompts while a free cached URL is selected.
 
 Onboarding starts with a manual demo lookup, continues through four investigations (email policies, certificates, infrastructure, and subdomains), and ends with a choice of tools for the user's own domain. The first page stays visible until the user taps Lookup and receives results. A successful demo from either the introduction or the floating guide advances to the email investigation. Expand or Continue Investigation opens the current page.
