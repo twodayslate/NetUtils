@@ -539,9 +539,6 @@ private struct HostWelcomeStep: View {
                     HostOnboardingGoalButton(goal: goal, isSelected: flow.goal == goal) { flow.goal = goal }
                 }
             }
-            Text("Saved on this device. Change your answer with Back.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
     }
 }
