@@ -3,39 +3,50 @@ import SwiftUI
 
 struct HostQueryChangesView: View {
     @ObservedObject var group: HostDataGroup
-    @FetchRequest private var earlierQueries: FetchedResults<HostDataGroup>
-    @State private var selectedID: NSManagedObjectID?
+    @FetchRequest private var queries: FetchedResults<HostDataGroup>
+    @State private var earlierID: NSManagedObjectID?
+    @State private var laterID: NSManagedObjectID?
     @AppStorage("hostQueryDiffLayout") private var layout: HostQueryDiffLayout = .inline
     private let dateFormat = Date.FormatStyle(date: .numeric, time: .standard)
 
     init(group: HostDataGroup, earlierID: NSManagedObjectID? = nil) {
         self.group = group
-        _selectedID = State(initialValue: earlierID)
-        _earlierQueries = FetchRequest(fetchRequest: HostDataGroup.earlierQueriesRequest(for: group))
-    }
-
-    private var earlierQuery: HostDataGroup? {
-        earlierQueries.first { $0.objectID == selectedID } ?? earlierQueries.first
+        _earlierID = State(initialValue: earlierID)
+        _laterID = State(initialValue: group.objectID)
+        _queries = FetchRequest(fetchRequest: HostDataGroup.queriesRequest(for: group))
     }
 
     var body: some View {
+        let snapshots = HostQueryThread.ordered(Array(queries))
+        let pair = HostQueryThread.comparisonPair(in: snapshots, laterID: laterID, earlierID: earlierID)
+
         Group {
             if !group.isAvailable {
                 ContentUnavailableView("Lookup Deleted", systemImage: "clock")
-            } else if let earlierQuery {
+            } else if let pair, let laterIndex = snapshots.firstIndex(of: pair.later) {
                 List {
                     Section {
                         Text(group.url.absoluteString)
                             .font(.subheadline)
                             .textSelection(.enabled)
-                        LabeledContent("Later lookup") {
-                            Text(group.date, format: dateFormat)
-                        }
-                        Picker("Earlier lookup", selection: Binding(
-                            get: { earlierQuery.objectID },
-                            set: { selectedID = $0 }
+                        Picker("Later lookup", selection: Binding(
+                            get: { pair.later.objectID },
+                            set: {
+                                earlierID = pair.earlier.objectID
+                                laterID = $0
+                            }
                         )) {
-                            ForEach(earlierQueries) { entry in
+                            ForEach(snapshots.dropLast()) { entry in
+                                Text(entry.date, format: dateFormat).tag(entry.objectID)
+                            }
+                        }
+                        .pickerStyle(.navigationLink)
+                        .accessibilityIdentifier("laterLookupPicker")
+                        Picker("Earlier lookup", selection: Binding(
+                            get: { pair.earlier.objectID },
+                            set: { earlierID = $0 }
+                        )) {
+                            ForEach(snapshots.dropFirst(laterIndex + 1)) { entry in
                                 Text(entry.date, format: dateFormat).tag(entry.objectID)
                             }
                         }
@@ -43,23 +54,24 @@ struct HostQueryChangesView: View {
                         .accessibilityIdentifier("earlierLookupPicker")
                     } footer: {
                         Text("""
-                        Comparing saved results for this exact URL. \
+                        Choose two saved lookups for this exact URL. \
+                        The earlier lookup must precede the later lookup. \
                         A missing service result may have been skipped or failed.
                         """)
                     }
 
-                    HostQueryChangesContent(earlier: earlierQuery, later: group, layout: layout)
+                    HostQueryChangesContent(earlier: pair.earlier, later: pair.later, layout: layout)
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
                     HostQueryDiffLayoutPicker(selection: $layout)
                 }
             } else {
                 ContentUnavailableView {
-                    Label("No Earlier Lookup", systemImage: "clock")
+                    Label("No Other Lookup", systemImage: "clock")
                 } description: {
                     Text("""
-                    This lookup has no earlier saved result for the exact same URL. \
-                    Open a newer lookup from History or run another lookup to compare changes.
+                    This URL needs at least two saved lookups to compare changes. \
+                    Run another lookup to save a second result.
                     """)
                 }
             }

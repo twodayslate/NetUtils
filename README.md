@@ -30,7 +30,11 @@ Open **Host → History** to see one thread per exact URL, sorted by the latest 
 
 Tap **Time Machine** to browse a stack of saved results, with older snapshots receding behind the selected result. Drag the timeline to travel through lookups, swipe up/down on the date header, or use **Older** and **Newer**. Tap the date to choose a lookup from the timeline list. **Latest** returns to the newest snapshot within Time Machine. Tap **Back** to leave Time Machine and return to the regular latest result. Reduce Motion removes the travel animation, and accessibility text sizes use a flat result window.
 
-Tap **Compare** to compare a historical snapshot with the latest result. From the latest result, Compare defaults to the previous lookup. Choose **Earlier lookup** to change the baseline. Changed fields show their earlier and later values, grouped by service; unchanged services can also be shown. Comparison is unavailable when there is only one saved date.
+Tap the **Full Screen** expansion button on a Time Machine card to open that snapshot in a full-screen result view. Its saved date and results scroll together. Tap **Back** to return to the same place in Time Machine.
+
+Tap **Compare** from a result or Time Machine to compare two saved snapshots. It starts with the selected lookup and its previous lookup; the oldest lookup compares with its next newer neighbor. Choose **Later lookup** and **Earlier lookup** to compare any two historical events, without including the latest result. Changing the later date keeps the earlier selection when possible, otherwise it selects the preceding lookup. Changed fields show their earlier and later values, grouped by service; unchanged services can also be shown. Comparison is unavailable when there is only one saved lookup.
+
+See the [before/after screenshots and interaction guide](docs/ui-previews/time-machine/README.md).
 
 Delete a thread from History to remove all its lookups, or delete individual snapshots from the timeline. Both actions confirm how many lookups will be deleted.
 

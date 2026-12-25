@@ -1845,6 +1845,53 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Scan complete"].exists)
     }
 
+    func testTimeMachineFullScreenAndHistoricalComparison() throws {
+        openTimeMachineWithLocalLookups()
+        XCTAssertTrue(app.buttons["expandLookup"].waitForExistence(timeout: 5))
+        app.buttons["queryChanges"].tap()
+        let laterPicker = app.buttons["laterLookupPicker"]
+        XCTAssertTrue(laterPicker.waitForExistence(timeout: 5))
+        let latestDate = try XCTUnwrap(laterPicker.value as? String)
+        app.navigationBars["Query Changes"].buttons.firstMatch.tap()
+
+        app.buttons["olderLookup"].tap()
+        app.buttons["olderLookup"].tap()
+        let selectedDate = app.buttons["lookupTimeline"].value as? String
+        let cardFrame = app.scrollViews["savedLookupResults"].frame
+        app.buttons["expandLookup"].tap()
+        XCTAssertTrue(app.navigationBars["Saved Lookup"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["expandedLookupDate"].exists)
+        let expandedFrame = app.scrollViews["savedLookupResults"].frame
+        XCTAssertGreaterThan(expandedFrame.height, cardFrame.height + 100)
+        XCTAssertGreaterThan(expandedFrame.width, cardFrame.width)
+        attachScreenshot("Time Machine saved lookup full screen")
+
+        app.buttons["queryChanges"].tap()
+        XCTAssertTrue(laterPicker.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(laterPicker.value as? String, latestDate)
+        let historicalDate = try XCTUnwrap(laterPicker.value as? String)
+        let earlierPicker = app.buttons["earlierLookupPicker"]
+        let earlierDate = try XCTUnwrap(earlierPicker.value as? String)
+        XCTAssertNotEqual(earlierPicker.value as? String, latestDate)
+        XCTAssertNotEqual(earlierPicker.value as? String, historicalDate)
+        attachScreenshot("Comparing two historical lookups")
+
+        // The later side is editable, and changing it retains a valid earlier date.
+        laterPicker.tap()
+        app.buttons[latestDate].tap()
+        XCTAssertTrue(laterPicker.waitForExistence(timeout: 5))
+        XCTAssertEqual(laterPicker.value as? String, latestDate)
+        XCTAssertEqual(earlierPicker.value as? String, earlierDate)
+        laterPicker.tap()
+        app.buttons[historicalDate].tap()
+        XCTAssertTrue(laterPicker.waitForExistence(timeout: 5))
+        XCTAssertEqual(laterPicker.value as? String, historicalDate)
+        app.navigationBars["Query Changes"].buttons.firstMatch.tap()
+        app.navigationBars["Saved Lookup"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["expandLookup"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["lookupTimeline"].value as? String, selectedDate)
+    }
+
     func testSnapshots() {
         openVC("Host")
         app.buttons["Lookup"].tap()
@@ -2510,6 +2557,41 @@ class EC3730UITests: XCTestCase {
 }
 
 extension EC3730UITests {
+    private func openTimeMachineWithLocalLookups() {
+        // URL parsing saves real snapshots without submitting network requests.
+        let disabled = [
+            "Simple IP Lookup", "Free WHOIS", "WHOIS", "DNS", "Reputation", "Contacts", "Geolocation",
+            "Website Categorization", "Google Web Risk Lookup API", "NSFW Check", "Domain Availability",
+            "Reverse IP", "Reverse MX", "Reverse NS", "Reverse DNS", "Reverse WHOIS", "Subdomains",
+            "Domains & Subdomains Discovery", "IP Netblocks", "SSL Certificates", "Threat Intelligence",
+            "Website Screenshot", "Domain Info", "VPN & Proxy Detection", "Website Technologies", "Typosquatting",
+        ]
+        app.terminate()
+        let disabledArgument = "(" + disabled.map { "\"\($0)\"" }.joined(separator: ",") + ")"
+        app.launchArguments += ["-hostviewmodel.hidden", disabledArgument]
+        app.launch()
+        openVC("Host")
+        let address = "https://time-machine-\(UUID().uuidString.lowercased()).invalid/path?value=1"
+        let input = app.textFields["URL"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        input.typeText(address)
+        let submit = app.buttons["host-query-submit"]
+        XCTAssertTrue(submit.isEnabled, app.debugDescription)
+        for _ in 0 ..< 4 {
+            submit.tap()
+            let finished = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "isEnabled == true"), object: submit
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 10), .completed, app.debugDescription)
+        }
+        app.buttons["host-query-history"].tap()
+        let thread = app.buttons["queryThread-\(address)"]
+        XCTAssertTrue(thread.waitForExistence(timeout: 5))
+        thread.tap()
+        app.buttons["queryTimeMachine"].tap()
+    }
+
     private func openSettingsPagesLauncher() {
         let launcher = app.buttons.matching(identifier: "settings-pages-launcher")
             .allElementsBoundByIndex.first { $0.isHittable }

@@ -6,6 +6,7 @@ struct HostQueryTimeMachine: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var expandedLookup: HostDataGroup?
     let snapshots: [HostDataGroup]
     let selectedIndex: Int
     let select: (Int) -> Void
@@ -24,6 +25,7 @@ struct HostQueryTimeMachine: View {
                     HostHistoryWindow(
                         lookup: lookup, isSelected: depth == 0, isLatest: selectedIndex == 0,
                         timeline: timeline,
+                        expand: { expandedLookup = lookup },
                         travel: { direction in
                             let next = selectedIndex + direction
                             if snapshots.indices.contains(next) { select(next) }
@@ -60,6 +62,9 @@ struct HostQueryTimeMachine: View {
             HostHistoryBackdrop().ignoresSafeArea()
         }
         .sensoryFeedback(.selection, trigger: selected.objectID)
+        .navigationDestination(item: $expandedLookup) { lookup in
+            HostQuerySnapshotView(group: lookup)
+        }
     }
 }
 
@@ -80,6 +85,7 @@ private struct HostHistoryWindow: View {
     let isSelected: Bool
     let isLatest: Bool
     let timeline: () -> Void
+    let expand: () -> Void
     let travel: (Int) -> Void
 
     var body: some View {
@@ -87,7 +93,7 @@ private struct HostHistoryWindow: View {
             VStack(spacing: 0) {
                 if isSelected {
                     HostHistorySelectedWindow(
-                        lookup: lookup, isLatest: isLatest, timeline: timeline, travel: travel
+                        lookup: lookup, isLatest: isLatest, timeline: timeline, expand: expand, travel: travel
                     )
                 } else {
                     HStack {
@@ -121,12 +127,13 @@ private struct HostHistorySelectedWindow: View {
     @ObservedObject var lookup: HostDataGroup
     let isLatest: Bool
     let timeline: () -> Void
+    let expand: () -> Void
     let travel: (Int) -> Void
 
     var body: some View {
         if lookup.isAvailable {
             let header = HostHistoryWindowHeader(
-                date: lookup.date, address: lookup.url, isLatest: isLatest, timeline: timeline
+                date: lookup.date, address: lookup.url, isLatest: isLatest, timeline: timeline, expand: expand
             )
             .contentShape(.rect)
             .simultaneousGesture(
@@ -166,6 +173,7 @@ private struct HostHistoryWindowHeader: View {
     let address: URL
     let isLatest: Bool
     let timeline: () -> Void
+    let expand: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -177,6 +185,16 @@ private struct HostHistoryWindowHeader: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer()
+                Button(action: expand) {
+                    Label("Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(.tint)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open lookup full screen")
+                .accessibilityIdentifier("expandLookup")
                 Menu {
                     Button("Copy URL", systemImage: "doc.on.doc") {
                         UIPasteboard.general.string = address.absoluteString

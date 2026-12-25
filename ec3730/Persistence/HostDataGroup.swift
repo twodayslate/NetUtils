@@ -28,6 +28,15 @@ extension HostDataGroup {
         return request
     }
 
+    static func queriesRequest(for group: HostDataGroup) -> NSFetchRequest<HostDataGroup> {
+        guard group.isAvailable else {
+            let request = fetchAllRequest()
+            request.predicate = NSPredicate(value: false)
+            return request
+        }
+        return queriesRequest(for: group.url)
+    }
+
     /// Remove the owned payloads too: the legacy relationship uses a nullify deletion rule.
     static func deleteSavedLookups(_ groups: [HostDataGroup], in context: NSManagedObjectContext) throws {
         do {
