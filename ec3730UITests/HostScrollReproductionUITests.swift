@@ -19,14 +19,30 @@ final class HostScrollReproductionUITests: XCTestCase {
         if tabBar.exists {
             XCTAssertGreaterThanOrEqual(table.frame.maxY, tabBar.frame.maxY)
         } else {
-            let sidebarButton = app.buttons["Host"]
-            XCTAssertTrue(sidebarButton.exists)
+            // Floating top tabs can expose nested buttons instead of an XCUI TabBar.
+            let hostTab = app.buttons["Host"].firstMatch
+            let nextTab = app.buttons["Connectivity"].firstMatch
+            XCTAssertTrue(hostTab.exists)
+            XCTAssertTrue(nextTab.exists)
+            let hostFrame = hostTab.frame
+            let nextFrame = nextTab.frame
             let indicator = app.otherElements.matching(NSPredicate(format: "label BEGINSWITH %@", "Vertical scroll bar")).firstMatch
             XCTAssertTrue(indicator.exists)
             XCTAssertEqual(indicator.frame.maxX, table.frame.maxX, accuracy: 6)
-            XCTAssertGreaterThan(indicator.frame.midX, sidebarButton.frame.maxX,
-                                 "The scroll indicator should be to the right of the tab sidebar")
-            XCTAssertLessThanOrEqual(field.frame.maxX, sidebarButton.frame.minX)
+            let isSidebar = abs(hostFrame.midY - nextFrame.midY) > abs(hostFrame.midX - nextFrame.midX)
+            if isSidebar {
+                if hostFrame.midX > table.frame.midX {
+                    XCTAssertGreaterThan(indicator.frame.midX, hostFrame.maxX,
+                                         "The scroll indicator should be to the right of the tab sidebar")
+                    XCTAssertLessThanOrEqual(field.frame.maxX, hostFrame.minX)
+                } else {
+                    XCTAssertGreaterThanOrEqual(field.frame.minX, hostFrame.maxX)
+                }
+            } else {
+                XCTAssertLessThanOrEqual(table.frame.minY, hostFrame.minY)
+                XCTAssertLessThanOrEqual(hostFrame.maxY, app.navigationBars.firstMatch.frame.maxY)
+                XCTAssertGreaterThanOrEqual(field.frame.minY, hostFrame.maxY)
+            }
         }
     }
 
