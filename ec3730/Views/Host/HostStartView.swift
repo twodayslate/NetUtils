@@ -472,6 +472,7 @@ struct HostOnboardingProgress: View {
     let steps: [HostOnboardingStep]
     let goBack: () -> Void
     let skip: () -> Void
+    @State private var showSkipConfirmation = false
 
     var body: some View {
         let stepNumber = (steps.firstIndex(of: step) ?? 0) + 1
@@ -503,11 +504,17 @@ struct HostOnboardingProgress: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if step != .welcome {
-                Button("Skip Guide", systemImage: "xmark", action: skip)
+                Button("Skip Guide", systemImage: "xmark") { showSkipConfirmation = true }
                     .labelStyle(.iconOnly)
                     .foregroundStyle(.secondary)
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityIdentifier("host-onboarding-skip")
+                    .confirmationDialog("Skip the guide?", isPresented: $showSkipConfirmation, titleVisibility: .visible) {
+                        Button("Skip Guide", action: skip)
+                        Button("Continue Guide", role: .cancel) {}
+                    } message: {
+                        Text("You can reopen the full guide anytime in Settings → Host → Show Onboarding Again.")
+                    }
             } else {
                 Color.clear.frame(width: 44, height: 44)
                     .accessibilityHidden(true)

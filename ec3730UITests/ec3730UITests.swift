@@ -253,10 +253,22 @@ class EC3730UITests: XCTestCase {
 
     func testHostOnboardingSkipSurvivesRelaunch() {
         launchHostWithURLParsing()
-        app.buttons["host-onboarding-skip"].tap()
+        let skip = app.buttons["host-onboarding-skip"]
+        let skipFrame = skip.frame
+        skip.tap()
         let message = app.staticTexts["You can reopen the full guide anytime in Settings → Host → Show Onboarding Again."]
         XCTAssertTrue(message.waitForExistence(timeout: 5))
+        let confirmation = app.sheets["Skip the guide?"]
         attachScreenshot("Host - Skip Guide confirmation")
+        if !app.buttons["Continue Guide"].exists {
+            // Accessibility frames omit the popover arrow and the button's padded touch target.
+            let frame = confirmation.frame
+            XCTAssertTrue(frame.insetBy(dx: -44, dy: -44).intersects(skipFrame),
+                          "The popover \(frame) must sit beside the close button \(skipFrame)")
+        } else {
+            XCTAssertGreaterThan(confirmation.frame.minY, app.frame.midY,
+                                 "Compact layouts should use the native bottom confirmation sheet")
+        }
         if app.buttons["Continue Guide"].exists {
             app.buttons["Continue Guide"].tap()
         } else {
