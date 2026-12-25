@@ -3,6 +3,101 @@ import XCTest
 
 @MainActor
 final class HostToolSettingsTests: XCTestCase {
+    func testCompletedGuideStaysClosedAcrossLaunchesAndCanBeReplayed() throws {
+        let suite = "HostGuideCompletion.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let draft = HostPageState(defaults: defaults)
+        draft.onboarding.step = .personalize
+        draft.completeOnboarding()
+        XCTAssertEqual(draft.mode, .browsing, "Completion keeps the PiP available in this session")
+        XCTAssertEqual(HostPageState(defaults: defaults).mode, .dismissed)
+        draft.mode = .dismissed
+        draft.mode = .browsing
+        XCTAssertEqual(HostPageState(defaults: defaults).mode, .dismissed, "Opening the PiP must not forget completion")
+
+        defaults.set(true, forKey: HostOnboardingPreferences.showFullKey)
+        let replay = HostPageState(defaults: defaults)
+        replay.restartOnboarding()
+        defaults.set(false, forKey: HostOnboardingPreferences.showFullKey)
+        XCTAssertEqual(replay.onboarding.step, .explore)
+        XCTAssertEqual(replay.mode, .guided)
+        XCTAssertEqual(HostPageState(defaults: defaults).mode, .guided, "Explicit replay clears completion and dismissal")
+    }
+
+    func testEmptyDemoUsesLocalResultsWithoutChangingDisabledTools() async throws {
+        let suite = "HostEmptyDemo.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let names = HostSectionModel.availableModels().map(\.service.name)
+        defaults.set(names, forKey: HostViewModel.disabledToolsKey)
+        defaults.set(names, forKey: HostViewModel.hiddenToolsKey)
+        let saved = preferences(.reputation, ["mode": "full"])
+        defaults.set(saved.rawValue, forKey: HostToolPreferences.defaultsKey)
+        let model = HostViewModel(defaults: defaults)
+        let order = model.order
+        XCTAssertTrue(model.sections.isEmpty)
+
+        await model.query(url: URL(string: "https://example.com/"), useDemoFallback: true) { outcome in
+            guard case let .completed(errors) = outcome else { return XCTFail("The local demo needs no balance") }
+            XCTAssertTrue(errors.isEmpty)
+        }
+        let result = try XCTUnwrap(model.resultSections.first?.sectionModel)
+        XCTAssertTrue(result is UrlParsedModel)
+        XCTAssertEqual(result.latestQueriedUrl?.host, "example.com")
+        XCTAssertNotNil(result.latestData)
+        XCTAssertEqual(model.visibleResultSections.count, 1, "The demo remains visible even if URL parsing was hidden")
+        XCTAssertTrue(model.sections.isEmpty)
+        XCTAssertEqual(model.disabledTools, names)
+        XCTAssertEqual(model.hiddenTools, names)
+        XCTAssertEqual(model.order, order)
+        XCTAssertEqual(model.savedToolPreferences, saved)
+
+        model.setToolVisibility(result.service.name, isVisible: false)
+        XCTAssertNil(model.demoFallback, "Hide must also dismiss a temporary result")
+        await model.query(url: URL(string: "https://example.com/"), useDemoFallback: true)
+        model.setToolEnabled(result.service.name, isEnabled: false)
+        XCTAssertNil(model.demoFallback, "Disable must also dismiss a temporary result")
+        await model.query(url: URL(string: "https://example.com/"), useDemoFallback: true)
+
+        await model.query(url: URL(string: "https://example.net/"))
+        XCTAssertNil(model.demoFallback, "Personal requests must clear the temporary demo result")
+        XCTAssertTrue(model.resultSections.isEmpty)
+        await model.query(url: URL(string: "https://example.net/"), useDemoFallback: true)
+        XCTAssertNil(model.demoFallback, "Fallback is restricted to the allowlisted example")
+    }
+
+    func testDemoWithEveryToolExcludedPreservesInclusionAndAvoidsDuplicateRows() async throws {
+        let suite = "HostExcludedDemo.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HostViewModel(defaults: defaults)
+        var options = HostToolPreferences()
+        for tool in HostTool.allCases {
+            try options.set("0", for: tool, option: XCTUnwrap(tool.options.first { $0.id == "enabled" }))
+        }
+        let saved = model.savedToolPreferences
+        let selection = model.sections.map(\.id)
+        await model.query(url: URL(string: "https://example.com/"), toolOverrides: options, useDemoFallback: true) { outcome in
+            guard case let .completed(errors) = outcome else { return XCTFail("Excluded hosted tools must not require credits") }
+            XCTAssertTrue(errors.isEmpty)
+        }
+        XCTAssertEqual(model.resultSections.count, 1)
+        XCTAssertEqual(model.visibleResultSections.count, 1)
+        XCTAssertNotNil(model.demoFallback?.sectionModel.latestData)
+        XCTAssertTrue(model.sections.allSatisfy { $0.sectionModel.latestData == nil })
+        XCTAssertEqual(model.sections.map(\.id), selection)
+        XCTAssertEqual(model.savedToolPreferences, saved)
+        XCTAssertTrue(HostTool.allCases.allSatisfy { !options.configuration(for: $0).isEnabled })
+
+        let local = UrlParsedModel()
+        model.sections = [HostViewSection(model: model, sectionModel: local)]
+        await model.query(url: URL(string: "https://example.com/"), useDemoFallback: true)
+        XCTAssertNil(model.demoFallback, "An enabled selection uses its own results")
+        XCTAssertTrue(model.resultSections.first?.sectionModel === local)
+        XCTAssertNotNil(local.latestData)
+    }
+
     func testDemoRequestKeepsPersonalTargetAndNextLookupOptionsSeparate() throws {
         let suite = "HostDemoRequest.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -53,6 +53,17 @@ class HostViewModel: ObservableObject {
         sections.filter { !hiddenTools.contains($0.sectionModel.service.name) }
     }
 
+    /// An empty demo selection may show a local result without enabling a saved tool.
+    @Published private(set) var demoFallback: HostViewSection?
+
+    var resultSections: [HostViewSection] {
+        demoFallback.map { [$0] } ?? sections
+    }
+
+    var visibleResultSections: [HostViewSection] {
+        demoFallback.map { [$0] } ?? visibleSections
+    }
+
     private let defaults: UserDefaults
 
     var savedToolPreferences: HostToolPreferences { HostToolPreferences.load(from: defaults) }
@@ -86,6 +97,7 @@ class HostViewModel: ObservableObject {
         } else if !hiddenTools.contains(name) {
             hiddenTools.append(name)
         }
+        if !isVisible, demoFallback?.sectionModel.service.name == name { demoFallback = nil }
     }
 
     func setToolEnabled(_ name: String, isEnabled: Bool) {
@@ -94,6 +106,7 @@ class HostViewModel: ObservableObject {
         } else if !disabledTools.contains(name) {
             disabledTools.append(name)
         }
+        if !isEnabled, demoFallback?.sectionModel.service.name == name { demoFallback = nil }
     }
 
     func applyToolPreset(freeOnly: Bool) {
@@ -175,7 +188,8 @@ class HostViewModel: ObservableObject {
         }
     }
 
-    func query(url: URL? = nil, toolOverrides: HostToolPreferences = .init(), completion block: ((QueryOutcome) -> Void)? = nil) async {
+    func query(url: URL? = nil, toolOverrides: HostToolPreferences = .init(), useDemoFallback: Bool = false,
+               completion block: ((QueryOutcome) -> Void)? = nil) async {
         cancel()
         let requestID = UUID()
         latestRequestID = requestID
@@ -186,14 +200,24 @@ class HostViewModel: ObservableObject {
                 section.sectionModel.querySettings = toolOverrides.configuration(for: tool, inheriting: savedDefaults)
             }
         }
+        var querySections = sections
+        demoFallback = nil
+        if useDemoFallback, CachedLookupPolicy.target(for: url) != nil,
+           !sections.contains(where: { $0.sectionModel.querySettings?.isEnabled != false }) {
+            let local = UrlParsedModel()
+            local.querySettings = HostToolPreferences().configuration(for: .urlParse)
+            let fallback = HostViewSection(model: self, sectionModel: local)
+            demoFallback = fallback
+            querySections.append(fallback)
+        }
         let store = StoreKitModel.shared
-        if sections.reduce(0, { $0 + $1.sectionModel.creditCost(for: url) }) > 0 {
+        if querySections.reduce(0, { $0 + $1.sectionModel.creditCost(for: url) }) > 0 {
             if !store.hasCheckedEntitlements { await store.refreshEntitlements() }
             await store.wallet.refresh()
         }
         guard latestRequestID == requestID else { return }
 
-        let cost = sections.reduce(0) { $0 + $1.sectionModel.creditCost(for: url) }
+        let cost = querySections.reduce(0) { $0 + $1.sectionModel.creditCost(for: url) }
         if cost > 0, (store.creditBalance ?? 0) < cost {
             isQuerying = false
             latestRequestID = nil
@@ -204,7 +228,7 @@ class HostViewModel: ObservableObject {
         }
 
         hasStartedLookup = true
-        let tasks: [Task<Error?, Never>] = sections.map { section in
+        let tasks: [Task<Error?, Never>] = querySections.map { section in
             Task {
                 guard !Task.isCancelled, self.latestRequestID == requestID else { return nil }
                 guard section.sectionModel.querySettings?.isEnabled != false else {

@@ -56,6 +56,8 @@ struct PageSettings: View {
                 Section {
                     Button {
                         let defaults = UserDefaults.standard
+                        defaults.set(false, forKey: HostOnboardingPreferences.completedKey)
+                        defaults.set(false, forKey: HostOnboardingPreferences.dismissedKey)
                         defaults.set(defaults.integer(forKey: HostOnboardingPreferences.replayKey) + 1,
                                      forKey: HostOnboardingPreferences.replayKey)
                         showFullHostOnboarding = true

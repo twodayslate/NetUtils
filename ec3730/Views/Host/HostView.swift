@@ -48,11 +48,11 @@ struct HostView: View {
     }
 
     private var hasLookupContent: Bool {
-        model.hasStartedLookup || model.sections.contains { $0.sectionModel.latestData != nil }
+        model.hasStartedLookup || model.resultSections.contains { $0.sectionModel.latestData != nil }
     }
 
     private var hasExampleResults: Bool {
-        model.sections.contains {
+        model.resultSections.contains {
             $0.sectionModel.latestData != nil
                 && $0.sectionModel.latestQueriedUrl?.host?.lowercased() == CachedLookupPolicy.exampleInput
         }
@@ -65,7 +65,7 @@ struct HostView: View {
     }
 
     private var listPreamble: AnyView? {
-        if showsStart || model.sections.isEmpty || model.visibleSections.isEmpty || !hasLookupContent {
+        if showsStart || model.resultSections.isEmpty || model.visibleResultSections.isEmpty || !hasLookupContent {
             return AnyView(preambleContent)
         }
         return nil
@@ -139,7 +139,7 @@ struct HostView: View {
         ZStack {
             // Retain the results controller when the guide expands.
             if !showsStart || hasLookupContent {
-                HostResultsList(sections: model.visibleSections,
+                HostResultsList(sections: model.visibleResultSections,
                                 preamble: showsStart ? nil : listPreamble, header: { section in
                                     AnyView(section.listHeader
                                         .environment(\.hostUsesFreeCache, section.sectionModel.usesFreeCache(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: requestOptions)))
@@ -316,7 +316,7 @@ struct HostView: View {
 
     private func enterOwnDomain() {
         resumeFromOnboarding()
-        draft.mode = .browsing
+        draft.completeOnboarding()
         focusDomainRequest = UUID()
     }
 
@@ -365,7 +365,7 @@ struct HostView: View {
         } else if !request.isDemo {
             resumeFromOnboarding()
         }
-        await model.query(url: url, toolOverrides: request.options) { outcome in
+        await model.query(url: url, toolOverrides: request.options, useDemoFallback: request.isDemo) { outcome in
             let actualErrors = outcome.errors.filter {
                 if let se = $0 as? MoreStoreKitError {
                     return se != .NotPurchased
@@ -381,7 +381,7 @@ struct HostView: View {
                     draft.toolOverrides = .init()
                 }
                 var datas = Set<HostData>()
-                for section in model.sections {
+                for section in model.resultSections {
                     if let str = section.sectionModel.dataToCopy, let data = str.data(using: .utf8) {
                         datas.insert(HostData(context: PersistenceController.shared.container.viewContext, service: section.sectionModel.service, data: data))
                     }
@@ -551,11 +551,21 @@ final class HostPageState {
         self.defaults = defaults
         onboardingReplay = defaults.integer(forKey: HostOnboardingPreferences.replayKey)
         let dismissed = defaults.bool(forKey: HostOnboardingPreferences.dismissedKey)
-        mode = dismissed && !defaults.bool(forKey: HostOnboardingPreferences.showFullKey) ? .dismissed : .guided
+        let completed = defaults.bool(forKey: HostOnboardingPreferences.completedKey)
+        mode = (dismissed || completed) && !defaults.bool(forKey: HostOnboardingPreferences.showFullKey) ? .dismissed : .guided
+    }
+
+    @MainActor
+    func completeOnboarding() {
+        defaults.set(true, forKey: HostOnboardingPreferences.completedKey)
+        // Keep the guide available beside results without restarting it next launch.
+        mode = .browsing
     }
 
     @MainActor
     func restartOnboarding() {
+        defaults.set(false, forKey: HostOnboardingPreferences.completedKey)
+        defaults.set(false, forKey: HostOnboardingPreferences.dismissedKey)
         mode = .guided
         onboarding.step = .explore
     }

@@ -4,6 +4,7 @@ enum HostOnboardingPreferences {
     static let showFullKey = "host.onboarding.showFull"
     static let replayKey = "host.onboarding.replay"
     static let dismissedKey = "host.onboarding.dismissed"
+    static let completedKey = "host.onboarding.completed"
 }
 
 enum HostOnboardingStep: Int, CaseIterable {

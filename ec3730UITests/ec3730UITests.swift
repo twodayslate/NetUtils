@@ -54,6 +54,63 @@ class EC3730UITests: XCTestCase {
         super.tearDown()
     }
 
+    func testHostOnboardingCompletedPersonalizeSurvivesRelaunch() {
+        launchHostWithURLParsing()
+        advanceHostOnboarding()
+        for _ in 0 ..< 4 { advanceHostOnboarding() }
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("6 of 6"))
+        let enter = app.buttons["host-onboarding-enter-domain"]
+        scrollHostOnboardingTo(enter)
+        enter.tap()
+        XCTAssertTrue(app.textFields["URL"].isEnabled)
+        app.textFields["URL"].clearAndEnterText("example.net")
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.net"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["host-expand-onboarding"].exists, "Completion keeps the floating guide available")
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        openVC("Host")
+        XCTAssertTrue(app.textFields["URL"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["host-start-title"].exists)
+        XCTAssertTrue(app.textFields["URL"].isEnabled)
+
+        openVC("Settings")
+        openPageSettings("host")
+        app.buttons["host-show-onboarding"].tap()
+        XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("1 of 6"))
+        XCTAssertFalse(app.textFields["URL"].isEnabled)
+    }
+
+    func testHostOnboardingReplayWithAllToolsDisabled() throws {
+        launchHostWithURLParsing()
+        app.terminate()
+        let index = try XCTUnwrap(app.launchArguments.firstIndex(of: "-hostviewmodel.hidden"))
+        app.launchArguments[index + 1] = String(app.launchArguments[index + 1].dropLast()) + ",\"Parse URL\")"
+        app.launch()
+        openVC("Host")
+        XCTAssertFalse(app.staticTexts["host-start-title"].exists)
+        openVC("Settings")
+        openPageSettings("host")
+        let replay = app.buttons["host-show-onboarding"]
+        XCTAssertTrue(replay.waitForExistence(timeout: 5))
+        replay.tap()
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("1 of 6"))
+        app.buttons["host-query-submit"].tap()
+        let expand = app.buttons["host-expand-onboarding"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].exists)
+        expand.tap()
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("2 of 6"))
+        app.buttons["host-return-to-results"].tap()
+        app.buttons["host-finish-onboarding"].tap()
+        app.textFields["URL"].clearAndEnterText("example.net")
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(app.staticTexts["No Enabled Tools"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tables["host-results-list"].staticTexts["example.com"].exists)
+    }
+
     func testHostOnboardingPiPExampleAdvancesToEmail() {
         launchHostWithURLParsing()
         openHostStartOption("host-browse-tools")
