@@ -432,11 +432,9 @@ struct HostStartView: View {
     var viewPlans: () -> Void = {}
     var focusDomain: () -> Void = {}
     var continueWithFreeTools: () -> Void = {}
-    var skip: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HostOnboardingProgress(step: flow.step, steps: flow.steps, skip: skip)
             switch flow.step {
             case .welcome:
                 HostWelcomeStep(flow: flow)
@@ -461,11 +459,6 @@ struct HostStartView: View {
                                     viewPlans: viewPlans, focusDomain: focusDomain,
                                     continueWithFreeTools: continueWithFreeTools)
             }
-            if flow.step != .welcome {
-                Button("Back", systemImage: "chevron.left", action: flow.goBack)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("host-onboarding-back")
-            }
         }
         .padding(.horizontal, 8)
         .frame(maxWidth: 480, alignment: .leading)
@@ -474,35 +467,77 @@ struct HostStartView: View {
     }
 }
 
-private struct HostOnboardingProgress: View {
+struct HostOnboardingProgress: View {
     let step: HostOnboardingStep
     let steps: [HostOnboardingStep]
+    let goBack: () -> Void
     let skip: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showSkipConfirmation = false
 
     var body: some View {
         let stepNumber = (steps.firstIndex(of: step) ?? 0) + 1
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Step \(stepNumber) of \(steps.count)")
-                    .font(.subheadline.bold())
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("host-onboarding-progress")
-                Spacer()
-                Button("Skip Guide", action: skip)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("host-onboarding-skip")
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                HStack(spacing: 0) {
+                    // Animate the slot's width so the same step label slides beside Back.
+                    ZStack {
+                        if step != .welcome {
+                            Button("Back", systemImage: "chevron.left", action: goBack)
+                                .labelStyle(.iconOnly)
+                                .font(.title2)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .accessibilityIdentifier("host-onboarding-back")
+                                .transition(.opacity)
+                        }
+                    }
+                    .frame(width: step == .welcome ? 0 : 44, height: 44, alignment: .leading)
+                    .padding(.trailing, step == .welcome ? 0 : 4)
+
+                    Text("Step \(stepNumber) of \(steps.count)")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.identity)
+                        .accessibilityIdentifier("host-onboarding-progress")
+                }
+
+                Spacer(minLength: 0)
+
+                if step != .welcome {
+                    Button("Skip Guide") { showSkipConfirmation = true }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityIdentifier("host-onboarding-skip")
+                        .confirmationDialog("Skip the guide?", isPresented: $showSkipConfirmation, titleVisibility: .visible) {
+                            Button("Skip Guide", action: skip)
+                            Button("Continue Guide", role: .cancel) {}
+                        } message: {
+                            Text("You can reopen the full guide anytime in Settings → Host → Show Onboarding Again.")
+                        }
+                        .transition(.opacity)
+                }
             }
+            .frame(minHeight: 44)
+
             HStack(spacing: 8) {
                 ForEach(steps, id: \.self) { item in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Capsule().fill(steps.prefix(stepNumber).contains(item) ? Color.accentColor : Color.secondary.opacity(0.15))
-                            .frame(height: 4)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Capsule().fill(steps.prefix(stepNumber).contains(item) ? Color.accentColor : Color.secondary.opacity(0.15))
+                        .frame(height: 4)
                 }
             }
             .accessibilityHidden(true)
         }
+        .frame(maxWidth: 480)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("host-onboarding-header")
+        .animation(reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.88), value: step == .welcome)
     }
 }
 
@@ -522,9 +557,6 @@ private struct HostWelcomeStep: View {
                     HostOnboardingGoalButton(goal: goal, isSelected: flow.goal == goal) { flow.goal = goal }
                 }
             }
-            Text("Saved on this device. Change your answer with Back.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
     }
 }
@@ -619,6 +651,7 @@ private struct HostExploreStep: View {
                 .accessibilityIdentifier("host-onboarding-demo-introduction")
             Label("example.com", systemImage: "globe")
                 .font(.title2.bold())
+                .accessibilityIdentifier("host-onboarding-demo-domain")
             Text("This demo costs no credits. Hosted results use a shared cache up to 90 days old. Paid lookups for your own domain use credits.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)

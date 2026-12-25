@@ -8,6 +8,7 @@
 
 import Network
 import StoreKitTest
+import UIKit
 import XCTest
 
 class EC3730UITests: XCTestCase {
@@ -59,6 +60,8 @@ class EC3730UITests: XCTestCase {
         let title = app.staticTexts["host-start-title"]
         XCTAssertEqual(title.label, "What brings you here?")
         XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("1 of 7"))
+        XCTAssertFalse(app.buttons["host-onboarding-skip"].exists, "The first page offers Just show me around instead")
+        XCTAssertFalse(app.buttons["host-onboarding-back"].exists)
         XCTAssertFalse(app.buttons["host-query-submit"].exists)
         XCTAssertFalse(app.staticTexts["host-onboarding-query-instruction"].exists)
         XCTAssertFalse(app.buttons["host-query-history"].isEnabled)
@@ -75,9 +78,13 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.buttons["host-query-submit"].isHittable, "The sticker must leave Lookup tappable")
         XCTAssertFalse(app.buttons["host-companion-guide"].exists, "Answering must not run the demo")
         let back = app.buttons["host-onboarding-back"]
+        XCTAssertTrue(back.isHittable, "Back stays available in the pinned header")
+        XCTAssertTrue(app.buttons["host-onboarding-skip"].isHittable)
         scrollHostOnboardingTo(back)
         back.tap()
         XCTAssertTrue(app.buttons["host-onboarding-goal-troubleshoot"].isSelected)
+        XCTAssertFalse(app.buttons["host-onboarding-skip"].exists)
+        XCTAssertFalse(back.exists)
         XCTAssertFalse(app.staticTexts["host-onboarding-query-instruction"].exists)
         let research = app.buttons["host-onboarding-goal-research"]
         scrollHostOnboardingTo(research)
@@ -123,6 +130,7 @@ class EC3730UITests: XCTestCase {
         app.launch()
         openVC("Host")
         XCTAssertEqual(app.staticTexts["host-start-title"].label, "What brings you here?")
+        XCTAssertFalse(app.buttons["host-onboarding-skip"].exists)
         XCTAssertFalse(app.buttons["host-query-submit"].exists)
         let research = app.buttons["host-onboarding-goal-research"]
         scrollHostOnboardingTo(research)
@@ -246,10 +254,27 @@ class EC3730UITests: XCTestCase {
 
     func testHostOnboardingSkipSurvivesRelaunch() {
         launchHostWithURLParsing()
-        app.buttons["host-onboarding-skip"].tap()
+        let skip = app.buttons["host-onboarding-skip"]
+        XCTAssertEqual(skip.label, "Skip Guide")
+        XCTAssertTrue(skip.isHittable)
+        let step = app.staticTexts["host-onboarding-progress"]
+        XCTAssertLessThanOrEqual(app.buttons["host-onboarding-back"].frame.maxX, step.frame.minX)
+        XCTAssertFalse(step.frame.intersects(skip.frame), "Step and Skip Guide need separate space")
+        let skipFrame = skip.frame
+        skip.tap()
         let message = app.staticTexts["You can reopen the full guide anytime in Settings → Host → Show Onboarding Again."]
         XCTAssertTrue(message.waitForExistence(timeout: 5))
+        let confirmation = app.sheets["Skip the guide?"]
         attachScreenshot("Host - Skip Guide confirmation")
+        if !app.buttons["Continue Guide"].exists {
+            // Accessibility frames omit the popover arrow and the button's padded touch target.
+            let frame = confirmation.frame
+            XCTAssertTrue(frame.insetBy(dx: -44, dy: -44).intersects(skipFrame),
+                          "The popover \(frame) must sit beside the Skip Guide button \(skipFrame)")
+        } else {
+            XCTAssertGreaterThan(confirmation.frame.minY, app.frame.midY,
+                                 "Compact layouts should use the native bottom confirmation sheet")
+        }
         if app.buttons["Continue Guide"].exists {
             app.buttons["Continue Guide"].tap()
         } else {
@@ -333,17 +358,29 @@ class EC3730UITests: XCTestCase {
         let fieldExists = field.exists
         let goalActions = app.otherElements["host-onboarding-goal-actions"]
         let hasGoalActions = goalActions.exists
-        let top = app.navigationBars["Host Guide"].frame.maxY + 32
+        let header = app.otherElements["host-onboarding-header"]
+        let hasHeader = header.exists
+        let scrollsHeader = app.scrollViews["host-onboarding-scroll"].otherElements["host-onboarding-header"].exists
+        let top = hasHeader && !scrollsHeader ? header.frame.maxY + 16
+            : app.navigationBars["Host Guide"].frame.maxY + (scrollsHeader ? 8 : 32)
         // The lookup bar extends above its text field. Start inside the list,
         // clear of the bar's background, so the table receives the drag.
-        let visibleBottom = fieldExists ? field.frame.minY : (hasGoalActions ? goalActions.frame.minY : app.frame.maxY - 90)
-        let bottom = fieldExists ? field.frame.minY - 80 : visibleBottom - 32
+        let visibleBottom = fieldExists ? field.frame.minY - (scrollsHeader ? 12 : 0)
+            : (hasGoalActions ? goalActions.frame.minY : app.frame.maxY - 90)
+        let bottom = fieldExists ? field.frame.minY - (scrollsHeader ? 20 : 80) : visibleBottom - 32
         let distance = min(240, (bottom - top) * 0.6)
         let origin = app.coordinate(withNormalizedOffset: .zero)
         for _ in 0 ..< 30 {
             if hasGoalActions, element.isHittable, goalActions.frame.contains(element.frame) { return }
-            if element.isHittable, !requiresFullVisibility || (element.frame.minY >= top - 32 && element.frame.maxY < visibleBottom) { return }
-            let scrollDown = element.exists && !element.frame.isEmpty && element.frame.minY < top - 32
+            if hasHeader, !scrollsHeader, element.isHittable, header.frame.contains(element.frame) { return }
+            let frame = element.frame
+            let fitsInViewport = frame.height <= visibleBottom - top
+            // Oversized controls need their tap center clear of both pinned surfaces.
+            let isVisible = fitsInViewport ? frame.minY >= top - (scrollsHeader ? 0 : 32) && frame.maxY < visibleBottom
+                : frame.midY >= top && frame.midY < visibleBottom - 16
+            if element.isHittable, !requiresFullVisibility || isVisible { return }
+            let targetY = fitsInViewport ? frame.minY : frame.midY
+            let scrollDown = element.exists && !frame.isEmpty && targetY < top - 32
             origin.withOffset(CGVector(dx: app.frame.midX, dy: scrollDown ? top : bottom))
                 .press(forDuration: 0.05,
                        thenDragTo: origin.withOffset(CGVector(dx: app.frame.midX, dy: scrollDown ? top + distance : bottom - distance)),
@@ -780,20 +817,41 @@ class EC3730UITests: XCTestCase {
         let field = app.textFields["URL"]
         let content = app.tables["host-results-list"]
         XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))
+        let back = app.buttons["host-onboarding-back"]
+        XCTAssertTrue(back.isHittable)
+        let skip = app.buttons["host-onboarding-skip"]
+        XCTAssertEqual(skip.label, "Skip Guide")
+        XCTAssertTrue(skip.isHittable, "Skip Guide remains available at the largest text size")
+        let step = app.staticTexts["host-onboarding-progress"]
+        XCTAssertLessThanOrEqual(back.frame.maxX, step.frame.minX)
+        XCTAssertFalse(step.frame.intersects(skip.frame))
+        let backY = back.frame.minY
         let lastStep = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Compare the free example")).firstMatch
         scrollHostOnboardingTo(lastStep, requiresFullVisibility: false)
         XCTAssertTrue(lastStep.isHittable)
+        XCTAssertTrue(back.isHittable, "Back remains available after scrolling the guide")
+        XCTAssertEqual(back.frame.minY, backY, accuracy: 2)
         XCTAssertTrue(app.staticTexts["host-onboarding-query-instruction"].exists)
         XCTAssertTrue(app.navigationBars["Host Guide"].buttons["host-browse-tools"].isHittable)
         attachScreenshot("Host - inline guide and demo arrow with accessibility text")
+
+        // Return through welcome to reset the demo page after checking pinned navigation.
+        back.tap()
+        continueHostWelcomeIfNeeded()
 
         XCUIDevice.shared.orientation = .landscapeLeft
         let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             self.app.frame.width > self.app.frame.height
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
-        XCTAssertFalse(app.staticTexts["host-onboarding-query-instruction"].exists,
-                       "The large callout must not cover the domain field in compact landscape")
+        let instruction = app.staticTexts["host-onboarding-query-instruction"]
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertFalse(instruction.exists, "The large callout must not cover the domain field in compact landscape")
+        } else {
+            XCTAssertTrue(instruction.exists, "iPad has room to keep the callout in landscape")
+            XCTAssertLessThanOrEqual(instruction.frame.maxY, field.frame.minY,
+                                     "Keep the callout above the domain field")
+        }
         XCTAssertTrue(app.buttons["host-credit-estimate"].label.contains("Free now"))
         XCTAssertTrue(app.buttons["host-query-submit"].isHittable, "The arrow must not intercept Lookup")
         var previousFrame = CGRect.null
@@ -803,6 +861,14 @@ class EC3730UITests: XCTestCase {
             return frame == previousFrame && self.app.frame.contains(frame)
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [landscapeSettled], timeout: 5), .completed)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let domain = app.staticTexts["host-onboarding-demo-domain"]
+            scrollHostOnboardingTo(domain)
+            // Glass-covered text can be "hittable"; check the actual reading area too.
+            XCTAssertGreaterThanOrEqual(domain.frame.minY, app.navigationBars["Host Guide"].frame.maxY)
+            XCTAssertLessThanOrEqual(domain.frame.maxY, field.frame.minY - 12,
+                                     "Guide text must fit above the floating query bar")
+        }
         let landscapeScreenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         landscapeScreenshot.name = "Host - demo arrow in landscape with accessibility text"
         landscapeScreenshot.lifetime = .keepAlways
