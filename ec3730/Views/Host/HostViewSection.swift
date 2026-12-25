@@ -25,6 +25,17 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
     @ObservedObject var sectionModel: HostSectionModel
     @ObservedObject private var store = StoreKitModel.shared
     @Environment(\.hostUsesFreeCache) private var usesFreeCache
+    private var rendersContent = true
+
+    static func expansionKey(_ model: HostSectionModel) -> String {
+        "\(Self.self).isExpanded." + model.service.name
+    }
+
+    var listHeader: Self {
+        var header = self
+        header.rendersContent = false
+        return header
+    }
 
     @MainActor
     var canQuery: Bool {
@@ -34,7 +45,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
     init(model: HostViewModel, sectionModel: HostSectionModel) {
         self.model = model
         self.sectionModel = sectionModel
-        _isExpanded = AppStorage(wrappedValue: true, "\(Self.self).isExpanded." + sectionModel.service.name)
+        _isExpanded = AppStorage(wrappedValue: true, Self.expansionKey(sectionModel))
     }
 
     var shouldDisable: Bool {
@@ -47,7 +58,9 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                               VStack(spacing: 0) {
                                   Divider()
                                       .padding(.horizontal)
-                                  HostViewSectionContent(sectionModel: sectionModel, canQuery: canQuery)
+                                  if rendersContent {
+                                      HostViewSectionContent(sectionModel: sectionModel, canQuery: canQuery)
+                                  }
                               }
                           },
                           label: {
@@ -63,7 +76,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                           .disabled(shouldDisable)
                           .environment(\.informationBackground, Color(uiColor: .secondarySystemGroupedBackground))
                           .background(Color(uiColor: .secondarySystemGroupedBackground))
-                          .clipShape(RoundedRectangle(cornerRadius: 20))
+                          .clipShape(RoundedRectangle(cornerRadius: rendersContent ? 20 : 0))
                           .contentShape([.contextMenuPreview, .dragPreview], RoundedRectangle(cornerRadius: 20))
                           .accessibilityElement(children: .contain)
                           .accessibilityIdentifier("host-tool-\(sectionModel.service.name)")

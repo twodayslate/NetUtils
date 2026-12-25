@@ -350,6 +350,8 @@
               "path": "Host",
               "children": [
                 { "path": "HostView.swift", "target-membership": [ "ec3730/compile-sources" ] },
+                { "path": "HostScrollReproduction.swift", "target-membership": [ "ec3730/compile-sources" ] },
+                { "path": "HostResultsList.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "ScheduledQueriesView.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostHistoryList.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostResult.swift", "target-membership": [ "ec3730/compile-sources" ] },
@@ -503,6 +505,7 @@
         { "path": "StoreKitCreditRegressionTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CreditLedgerTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "HostToolSettingsTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
+        { "path": "HostResultRowsTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "ScheduledQueryTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CreditUsageTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CloudKitCreditLedgerTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
@@ -526,6 +529,7 @@
       "path": "ec3730UITests",
       "children": [
         { "path": "ec3730UITests.swift", "target-membership": [ "ec3730UITests/compile-sources" ] },
+        { "path": "HostScrollReproductionUITests.swift", "target-membership": [ "ec3730UITests/compile-sources" ] },
         { "path": "GatewayUITests.swift", "target-membership": [ "ec3730UITests/compile-sources" ] },
         { "path": "WhoisXMLHostUITests.swift", "target-membership": [ "ec3730UITests/compile-sources" ] },
         { "path": "CloudflareFamilyDNSUITests.swift", "target-membership": [ "ec3730UITests/compile-sources" ] },

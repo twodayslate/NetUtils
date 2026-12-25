@@ -32,6 +32,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             }
 
             handleUITests()
+            HostScrollReproduction.configureIfRequested()
+            if HostScrollReproduction.isEnabled { return true }
         #endif
 
         StoreKitModel.shared.start()

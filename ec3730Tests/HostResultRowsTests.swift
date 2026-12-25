@@ -1,0 +1,95 @@
+import SwiftUI
+import UIKit
+import XCTest
+@testable import ec3730
+
+final class HostResultRowsTests: XCTestCase {
+    @MainActor
+    func testPendingResultSurvivesReordering() async throws {
+        try await assertPendingResultSurvivesSectionChange { $0.reverse() }
+    }
+
+    @MainActor
+    func testPendingResultSurvivesHidingAnotherTool() async throws {
+        try await assertPendingResultSurvivesSectionChange { $0.removeLast() }
+    }
+
+    func testDuplicateRecordsKeepDistinctIdentitiesAcrossContentUpdates() {
+        let records = Array(repeating: CopyCellType.row(title: "Record", content: "example.com"), count: 500)
+        let original = HostResultRow.flattened([.multiple(title: "Domains", contents: records)], section: "discovery", collapsed: [])
+        XCTAssertEqual(original.count, 501)
+        XCTAssertEqual(Set(original.map(\.id)).count, 501)
+
+        var changed = records
+        changed[250] = .row(title: "Record", content: "updated.example.com")
+        let updated = HostResultRow.flattened([.multiple(title: "Domains", contents: changed)], section: "discovery", collapsed: [])
+        XCTAssertEqual(original.map(\.id), updated.map(\.id), "Updating a value must reconfigure its cell without replacing its identity")
+        let anotherCard = HostResultRow.flattened([.multiple(title: "Domains", contents: records)], section: "reverse-whois", collapsed: [])
+        XCTAssertTrue(Set(original.map(\.id)).isDisjoint(with: anotherCard.map(\.id)))
+    }
+
+    func testCollapsingParentPreservesNestedExpansionAndSiblingIdentities() {
+        let contents: [CopyCellType] = [
+            .multiple(title: "Outer", contents: [
+                .row(title: "First", content: "a"),
+                .multiple(title: "Inner", contents: [.row(title: "Nested", content: "b")]),
+            ]),
+            .row(title: "Sibling", content: "c"),
+        ]
+        let outer = HostResultRowID(section: "card", path: [0])
+        let inner = HostResultRowID(section: "card", path: [0, 1])
+        let expanded = HostResultRow.flattened(contents, section: "card", collapsed: [])
+        XCTAssertEqual(expanded.map(\.depth), [0, 1, 1, 2, 0])
+        let nestedCollapsed = HostResultRow.flattened(contents, section: "card", collapsed: [inner])
+        XCTAssertEqual(nestedCollapsed.map(\.id.path), [[0], [0, 0], [0, 1], [1]])
+        let parentCollapsed = HostResultRow.flattened(contents, section: "card", collapsed: [outer, inner])
+        XCTAssertEqual(parentCollapsed.map(\.id.path), [[0], [1]])
+        XCTAssertEqual(parentCollapsed.last?.id, expanded.last?.id)
+        let reopened = HostResultRow.flattened(contents, section: "card", collapsed: [inner])
+        XCTAssertEqual(reopened.map(\.id), nestedCollapsed.map(\.id))
+    }
+
+    @MainActor
+    private func assertPendingResultSurvivesSectionChange(_ change: (inout [HostViewSection]) -> Void,
+                                                          file: StaticString = #filePath, line: UInt = #line) async throws {
+        let host = try HostViewModel(defaults: XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+        let first = LocalDnsModel()
+        first.content = [.row(title: "Address", content: "192.0.2.1")]
+        let second = UrlParsedModel()
+        second.content = [.row(title: "Host", content: "example.com")]
+        let sections = [first, second].map { HostViewSection(model: host, sectionModel: $0) }
+        let keys = [first, second].map { HostViewSection.expansionKey($0) }
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer {
+            for (key, value) in zip(keys, saved) { UserDefaults.standard.set(value, forKey: key) }
+        }
+        for key in keys { UserDefaults.standard.set(true, forKey: key) }
+        var configuration = HostResultsList(sections: sections, preamble: nil, header: { _ in AnyView(EmptyView()) },
+                                            lookupURL: nil, toolOverrides: .init(), demoSheet: DemoSheet(),
+                                            bottomOverlayHeight: 0, bottomEdgeInteraction: UIScrollEdgeElementContainerInteraction())
+        let controller = HostResultsController()
+        controller.update(configuration, selectedScreen: .constant(.host))
+        let table = try XCTUnwrap(controller.view as? UITableView)
+        await waitForPendingUpdates()
+        XCTAssertEqual(table.numberOfRows(inSection: 0), 2, file: file, line: line)
+
+        // Change the sections before ReceiveOn delivers the result notification.
+        first.content = [.row(title: "Address", content: "192.0.2.2"), .row(title: "Address", content: "192.0.2.3")]
+        change(&configuration.sections)
+        controller.update(configuration, selectedScreen: .constant(.host))
+        await waitForPendingUpdates()
+        let index = try XCTUnwrap(configuration.sections.firstIndex { $0.sectionModel === first })
+        XCTAssertEqual(table.numberOfRows(inSection: index), 3,
+                       "Both new addresses must appear below the header", file: file, line: line)
+    }
+
+    @MainActor
+    private func waitForPendingUpdates() async {
+        let updated = expectation(description: "Queued result notifications and table refresh complete")
+        // Content delivery schedules a second main-queue block to refresh the table.
+        DispatchQueue.main.async {
+            DispatchQueue.main.async { updated.fulfill() }
+        }
+        await fulfillment(of: [updated], timeout: 2)
+    }
+}
