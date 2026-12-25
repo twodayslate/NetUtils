@@ -1,6 +1,6 @@
 # Host guide navigation: before and after
 
-Native iPhone 17 and 11-inch iPad Pro (M5) simulator captures on iOS 27.3 for PR #227. Before uses the PR base, `abf4cba`; after uses `247e7dd`. Each pair uses the same device, light appearance, standard text size, a 9:41 clock, and the example.com guide with only local URL parsing enabled. No lookup is performed during capture.
+Native iPhone 17 and 11-inch iPad Pro (M5) simulator captures on iOS 27.3 for PR #227. The still-image pairs use the PR base, `abf4cba`, before and `247e7dd` after. Each still-image pair uses the same device, light appearance, standard text size, a 9:41 clock, and the example.com guide with only local URL parsing enabled. No lookup is performed during capture.
 
 ## Welcome page — iPhone
 
@@ -49,5 +49,15 @@ The popover points to the Skip Guide text button instead of using the whole Host
 | Before | After |
 | --- | --- |
 | <img src="before-ipad-skip-confirmation.png" alt="Before: iPad skip confirmation pointing into the Host page" width="320"> | <img src="after-ipad-skip-confirmation.png" alt="After: iPad skip confirmation pointing at the Skip Guide text button" width="320"> |
+
+## Step transition — iPhone
+
+Animated native captures of the header on iPhone 17, cropped to show the step label, Back, Skip Guide, and progress. Before uses `b7a4533`; after uses `9dfa8a7`. Both go from step 1 to step 2 and back to step 1 at normal speed.
+
+The step label now slides right as Back appears and left as it disappears. Back and Skip Guide fade in and out. The header stays in place while each page resets its scrolling; Reduce Motion disables the header movement.
+
+| Before | After |
+| --- | --- |
+| <img src="before-step-motion.gif" alt="Before: the step label crossfades into its new position and snaps back" width="480"> | <img src="after-step-motion.gif" alt="After: the step label slides right for Back, then slides left on returning to step 1" width="480"> |
 
 The accompanying documentation and UI-test changes support these behaviors and have no separate visual state.
