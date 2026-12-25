@@ -243,6 +243,7 @@ struct HostView: View {
                         showFullOnboarding = true
                     }
                 }
+                .disabled(showsStart)
             }
             ToolbarItem(placement: .navigationBarTrailing, content: {
                 Button {
@@ -252,6 +253,7 @@ struct HostView: View {
                 }
                 .accessibilityLabel("History")
                 .accessibilityIdentifier("host-query-history")
+                .disabled(showsStart)
             })
         }
         .sheet(item: $demoSheetModel.model) { model in

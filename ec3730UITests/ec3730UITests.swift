@@ -193,6 +193,7 @@ class EC3730UITests: XCTestCase {
 
     func testHostOnboardingRestoresPersonalDefaultsAfterDemo() {
         launchHostWithURLParsing(includeReputation: true)
+        browseHostTools()
         app.buttons["host-tool-filter"].tap()
         app.buttons["Manage Tools"].tap()
         app.buttons["tool-settings-reputation"].tap()
@@ -201,6 +202,8 @@ class EC3730UITests: XCTestCase {
         assertToolCreditCost(2340)
         app.navigationBars["Reputation"].buttons.firstMatch.tap()
         app.buttons["close-host-tool-settings"].tap()
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["host-guide"].tap()
         let estimate = app.buttons["host-credit-estimate"]
         XCTAssertEqual(estimate.label, "0 credits (cached)")
         app.buttons["host-query-submit"].tap()
@@ -321,6 +324,8 @@ class EC3730UITests: XCTestCase {
         let start = app.staticTexts["host-start-title"]
         let field = app.textFields["URL"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-query-history"].isEnabled)
+        XCTAssertFalse(app.buttons["host-tool-filter"].isEnabled)
         XCTAssertFalse(app.otherElements["host-tool-Simple IP Lookup"].exists)
         XCTAssertFalse(app.buttons["host-back-to-start"].exists)
         attachScreenshot("Host - focused start page")
@@ -348,9 +353,13 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(start.exists)
         XCTAssertFalse(prompt.exists)
         XCTAssertFalse(app.staticTexts["host-how-it-works-title"].exists)
+        XCTAssertTrue(app.buttons["host-query-history"].isEnabled)
+        XCTAssertTrue(app.buttons["host-tool-filter"].isEnabled)
         app.buttons["host-tool-filter"].tap()
         app.buttons["host-guide"].tap()
         XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-query-history"].isEnabled)
+        XCTAssertFalse(app.buttons["host-tool-filter"].isEnabled)
         XCTAssertTrue(app.staticTexts["host-how-it-works-title"].exists)
         XCTAssertEqual(field.value as? String, "example.com")
         openVC("Ping")
@@ -361,6 +370,7 @@ class EC3730UITests: XCTestCase {
 
     func testHostFreeOnboardingExplainsMissingDataAndRestoresAllTools() {
         openVC("Host")
+        browseHostTools()
         app.buttons["host-tool-filter"].tap()
         app.buttons["host-choose-tool-preset"].tap()
         XCTAssertTrue(app.navigationBars["Choose Host Tools"].waitForExistence(timeout: 5))
@@ -369,6 +379,8 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "important data")).firstMatch.exists)
         attachScreenshot("Host - free tools and missing paid data")
         free.tap()
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["host-guide"].tap()
         let warning = app.buttons["host-limited-data-warning"]
         XCTAssertTrue(warning.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["host-credit-estimate"].exists)
@@ -535,6 +547,8 @@ class EC3730UITests: XCTestCase {
     func testHostOnboardingDragsAndPinsAboveResults() {
         launchHostWithURLParsing()
         XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-query-history"].isEnabled)
+        XCTAssertFalse(app.buttons["host-tool-filter"].isEnabled)
         app.buttons["host-query-submit"].tap()
         let guide = app.buttons["host-companion-guide"]
         let continueGuide = app.buttons["host-companion-paid-tools"]
@@ -543,6 +557,8 @@ class EC3730UITests: XCTestCase {
         let navigationBar = app.navigationBars["Host Information"]
         XCTAssertTrue(guide.waitForExistence(timeout: 5))
         XCTAssertTrue(navigationBar.exists)
+        XCTAssertTrue(app.buttons["host-query-history"].isEnabled)
+        XCTAssertTrue(app.buttons["host-tool-filter"].isEnabled)
         XCTAssertEqual(guide.value as? String, "Pinned to Bottom")
         XCTAssertFalse(app.buttons["host-use-example"].exists)
         XCTAssertLessThan(continueGuide.frame.maxY, field.frame.minY)
@@ -579,10 +595,14 @@ class EC3730UITests: XCTestCase {
         app.buttons["host-expand-onboarding"].tap()
         XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars["Host Guide"].exists)
+        XCTAssertFalse(app.buttons["host-query-history"].isEnabled)
+        XCTAssertFalse(app.buttons["host-tool-filter"].isEnabled)
         XCTAssertTrue(app.switches["host-onboarding-preview-paid"].exists)
         attachScreenshot("Host - full onboarding from the expand button")
         app.buttons["host-return-to-results"].tap()
         XCTAssertTrue(navigationBar.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["host-query-history"].isEnabled)
+        XCTAssertTrue(app.buttons["host-tool-filter"].isEnabled)
         openVC("Ping")
         openVC("Host")
         XCTAssertEqual(guide.value as? String, "Pinned to Top", "Keep the pin when returning to Host")
