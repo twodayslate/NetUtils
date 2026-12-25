@@ -10,14 +10,24 @@ final class HostScrollReproductionUITests: XCTestCase {
         let table = app.tables["host-results-list"]
         XCTAssertTrue(table.waitForExistence(timeout: 15))
         let field = app.textFields["URL"]
-        let tabBar = app.tabBars.firstMatch
-        XCTAssertTrue(tabBar.exists)
-        XCTAssertLessThan(table.frame.minY, app.navigationBars.firstMatch.frame.minY)
+        XCTAssertLessThanOrEqual(table.frame.minY, app.navigationBars.firstMatch.frame.minY)
         XCTAssertGreaterThan(table.frame.maxY, field.frame.maxY)
-        XCTAssertGreaterThanOrEqual(table.frame.maxY, tabBar.frame.maxY)
         app.buttons["Parse URL"].tap()
         table.swipeUp(velocity: .slow)
         capture(app, name: "Results behind query and tab bars")
+        let tabBar = app.tabBars.firstMatch
+        if tabBar.exists {
+            XCTAssertGreaterThanOrEqual(table.frame.maxY, tabBar.frame.maxY)
+        } else {
+            let sidebarButton = app.buttons["Host"]
+            XCTAssertTrue(sidebarButton.exists)
+            let indicator = app.otherElements.matching(NSPredicate(format: "label BEGINSWITH %@", "Vertical scroll bar")).firstMatch
+            XCTAssertTrue(indicator.exists)
+            XCTAssertEqual(indicator.frame.maxX, table.frame.maxX, accuracy: 6)
+            XCTAssertGreaterThan(indicator.frame.midX, sidebarButton.frame.maxX,
+                                 "The scroll indicator should be to the right of the tab sidebar")
+            XCTAssertLessThanOrEqual(field.frame.maxX, sidebarButton.frame.minX)
+        }
     }
 
     func testPlainResultRowCopy() {

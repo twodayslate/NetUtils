@@ -166,3 +166,11 @@ After extending the UIKit table behind the bars, the final simulator run passed 
 The table covered screen coordinates 0–874 points, with adjusted insets of 116 points at the top and 201 at the bottom, leaving a 557-point unobstructed viewport. Page height remained 33,223 points; the final idle offset was −116, the inset-adjusted top. The controller applied one snapshot, reconfigured zero rows, and recorded seven refresh calls. Peak sampled RSS was 564.9 MiB, sampled physical footprint 313.9 MiB, and kernel lifetime peak physical footprint 329.3 MiB. This is another single Debug simulator traversal, not a controlled performance comparison or repeated-cycle/device validation.
 
 Evidence: `/tmp/netutils-host-scroll-underlap-final.xcresult`, `/tmp/netutils-host-scroll-underlap-final.log`, `/tmp/netutils-host-scroll-underlap-full-memory.jsonl`, and `/tmp/netutils-host-scroll-underlap-full-evidence/`. Exported screenshots are in `/tmp/netutils-host-scroll-underlap-final-attachments/`.
+
+### Duo scroll indicator and card spacing
+
+A plain SwiftUI `List` in the same `TabView(.sidebarAdaptable)` and navigation container places its vertical indicator to the right of the open Duo's tab sidebar. The UIKit Host table originally stopped at the sidebar's leading edge because its representable ignored only vertical container safe areas. Extending the representable across all container edges matches the native placement. UIKit continues to inset cell content to its safe area, and the query bar keeps its SwiftUI safe-area layout.
+
+The grouped table's default section height estimates also produced 35-point gaps despite the fixed 16-point header delegate. Disabling section header/footer estimates restores the original 16-point card spacing.
+
+`testResultsScrollBehindBottomBars` passed on both the open Duo and iPhone 17 / iOS 27.3 simulators. On Duo it now checks the indicator's position beyond the sidebar, its alignment with the table's outer edge, and the query field's clearance. Screenshots confirm that card text remains inside the safe area and the soft bottom edge treatment remains visible. Result bundles: `/tmp/netutils-pr220-duo-right-indicator-fixed.xcresult` and `/tmp/netutils-pr220-iphone-right-indicator.xcresult`. The plain SwiftUI comparison is `/tmp/netutils-pr220-plain-swiftui-list.xcresult`.
