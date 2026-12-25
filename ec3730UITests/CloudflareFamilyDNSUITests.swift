@@ -22,7 +22,6 @@ final class CloudflareFamilyDNSUITests: XCTestCase {
         }
 
         XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 10))
-        app.buttons["host-onboarding-more"].tap()
         app.buttons["host-browse-tools"].tap()
         // Keep the free check visible without the subscription previews above it.
         for title in ["WHOIS WhoisXML API", "DNS", "Reputation", "Contacts", "Geolocation", "Website Categorization", "Web Risk Google"] {

@@ -58,7 +58,6 @@ final class WhoisXMLHostUITests: XCTestCase {
         services.lifetime = .keepAlways
         add(services)
         app.buttons["close-host-tool-settings"].tap()
-        app.buttons["host-onboarding-more"].tap()
         app.buttons["host-browse-tools"].tap()
         let section = app.otherElements["host-tool-Domain Availability"]
         for _ in 0 ..< 16 where !section.isHittable { app.swipeUp() }

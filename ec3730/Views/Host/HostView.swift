@@ -30,7 +30,6 @@ struct HostView: View {
     @State private var showHistory = false
     @State private var showToolSettings = false
     @State private var showQueryTools = false
-    @State private var showGuide = false
     @State private var showSkipConfirmation = false
     @State private var showToolOnboarding = false
     @State private var showCreditPlans = false
@@ -80,12 +79,7 @@ struct HostView: View {
                               hasSubscription: store.owns(.credits), isQuerying: model.isQuerying,
                               enablePaidTools: enablePaidTools, viewPlans: { showCreditPlans = true },
                               focusDomain: enterOwnDomain, continueWithFreeTools: continueWithFreeTools,
-                              skip: { showSkipConfirmation = true }) {
-                    showGuide = true
-                } browseTools: {
-                    resumeFromOnboarding()
-                    draft.mode = .browsing
-                }
+                              skip: { showSkipConfirmation = true })
             } else if model.sections.isEmpty {
                 ContentUnavailableView {
                     Label("No Enabled Tools", systemImage: "wrench.and.screwdriver")
@@ -206,6 +200,16 @@ struct HostView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("host-query-bar")
         }
+        .overlayPreferenceValue(HostDemoLookupBounds.self) { anchors in
+            GeometryReader { geometry in
+                if showsStart, draft.onboarding.step == .explore, !model.isQuerying,
+                   let button = anchors[.button], let bar = anchors[.bar] {
+                    HostDemoLookupPrompt(buttonFrame: geometry[button], barFrame: geometry[bar],
+                                         containerSize: geometry.size)
+                }
+            }
+            .allowsHitTesting(false)
+        }
         .background(Color(UIColor.systemGroupedBackground))
         .task { draft.onboarding.prepareTools() }
         .onChange(of: onboardingReplay, initial: true) { _, replay in
@@ -216,11 +220,18 @@ struct HostView: View {
         .navigationTitle(showsStart ? Text("Host Guide") : Text("Host Information"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if showFullOnboarding, hasLookupContent {
+            if showsStart {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Results", systemImage: "pip.enter", action: resumeFromOnboarding)
-                        .accessibilityLabel("Back to Results")
-                        .accessibilityIdentifier("host-return-to-results")
+                    Button {
+                        resumeFromOnboarding()
+                        if !hasLookupContent { draft.mode = .browsing }
+                    } label: {
+                        Label {
+                            Text(hasLookupContent ? LocalizedStringResource("Back to Results") : LocalizedStringResource("Browse Tools"))
+                        } icon: { Image(systemName: "pip.enter") }
+                    }
+                    .labelStyle(.iconOnly)
+                    .accessibilityIdentifier(hasLookupContent ? "host-return-to-results" : "host-browse-tools")
                 }
             }
             ToolbarItem(id: "host-tool-filter", placement: .topBarTrailing) {
@@ -228,7 +239,8 @@ struct HostView: View {
                     if hasLookupContent, !showFullOnboarding {
                         if draft.mode == .dismissed { draft.mode = .browsing }
                     } else {
-                        showGuide = true
+                        draft.restartOnboarding()
+                        showFullOnboarding = true
                     }
                 }
             }
@@ -244,9 +256,6 @@ struct HostView: View {
         }
         .sheet(item: $demoSheetModel.model) { model in
             HostViewSectionFocusView(model: model.demoModel, url: model.demoUrl, date: model.demoDate)
-        }
-        .sheet(isPresented: $showGuide) {
-            HostGuideView()
         }
         .sheet(isPresented: $showToolOnboarding) {
             HostToolOnboardingView(isQuerying: model.isQuerying, usesOnlyFreeTools: usesOnlyFreeTools,

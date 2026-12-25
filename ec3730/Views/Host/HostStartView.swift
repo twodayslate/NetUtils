@@ -333,15 +333,13 @@ struct HostStartView: View {
     var focusDomain: () -> Void = {}
     var continueWithFreeTools: () -> Void = {}
     var skip: () -> Void = {}
-    let showGuide: () -> Void
-    let browseTools: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HostOnboardingProgress(step: flow.step, skip: skip)
             switch flow.step {
             case .explore:
-                HostExploreStep(showGuide: showGuide, browseTools: browseTools)
+                HostExploreStep()
             case .email, .certificates, .infrastructure, .connections:
                 HostCompareStep(flow: flow)
                 Button {
@@ -405,9 +403,6 @@ private struct HostOnboardingProgress: View {
 }
 
 private struct HostExploreStep: View {
-    let showGuide: () -> Void
-    let browseTools: () -> Void
-
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Try a demo lookup")
@@ -421,32 +416,90 @@ private struct HostExploreStep: View {
             Text("This demo costs no credits. Hosted results use a shared cache up to 90 days old. Paid lookups for your own domain use credits.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Label("Tap Lookup below to run the demo and continue.", systemImage: "arrow.down.circle.fill")
+            Divider()
+            HostHowItWorks()
+        }
+        // Let the last explanation scroll clear of the floating demo prompt.
+        .padding(.bottom, 180)
+    }
+}
+
+enum HostDemoLookupElement: Hashable {
+    case button, bar
+}
+
+struct HostDemoLookupBounds: PreferenceKey {
+    static var defaultValue: [HostDemoLookupElement: Anchor<CGRect>] { [:] }
+
+    static func reduce(value: inout [HostDemoLookupElement: Anchor<CGRect>],
+                       nextValue: () -> [HostDemoLookupElement: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    }
+}
+
+/// Resolve both anchors outside the scroll view so the tip always meets the real Lookup button.
+struct HostDemoLookupPrompt: View {
+    let buttonFrame: CGRect
+    let barFrame: CGRect
+    let containerSize: CGSize
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let direction: CGFloat = buttonFrame.midX >= containerSize.width / 2 ? 1 : -1
+        let tip = CGPoint(x: buttonFrame.midX, y: buttonFrame.minY - 6)
+        let isCompact = barFrame.minY < 180
+        let start = CGPoint(x: tip.x - direction * 104, y: max(48, barFrame.minY - (isCompact ? 12 : 52)))
+        let captionWidth = min(dynamicTypeSize.isAccessibilitySize ? 420 : 220, max(0, containerSize.width - 32))
+        let captionX = min(max(start.x - direction * 40, captionWidth / 2 + 16), containerSize.width - captionWidth / 2 - 16)
+        let captionY = isCompact ? max(32, barFrame.minY - 52)
+            : max(dynamicTypeSize.isAccessibilitySize ? 72 : 32,
+                  barFrame.minY - (dynamicTypeSize.isAccessibilitySize ? 124 : 88))
+        let arrow = HostDemoLookupArrow(start: start, tip: tip, direction: direction)
+
+        ZStack(alignment: .topLeading) {
+            arrow.stroke(.background, style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+                .accessibilityHidden(true)
+            arrow.stroke(.tint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+                .accessibilityHidden(true)
+            (isCompact ? Text("Start here") : Text("Try the free demo"))
                 .font(.headline)
                 .foregroundStyle(.tint)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(width: captionWidth)
+                .background(.regularMaterial, in: .capsule)
+                .rotationEffect(.degrees(-4 * direction))
+                .position(x: captionX, y: captionY)
+                .accessibilityLabel("Tap Lookup to run the free example.com demo and continue.")
                 .accessibilityIdentifier("host-onboarding-query-instruction")
-            HostOnboardingHelpActions(showGuide: showGuide, browseTools: browseTools)
         }
     }
 }
 
-private struct HostOnboardingHelpActions: View {
-    let showGuide: () -> Void
-    let browseTools: () -> Void
+private struct HostDemoLookupArrow: Shape {
+    let start: CGPoint
+    let tip: CGPoint
+    let direction: CGFloat
 
-    var body: some View {
-        HStack {
-            Spacer()
-            Menu {
-                Button("How Host Works", systemImage: "questionmark.circle", action: showGuide)
-                    .accessibilityIdentifier("host-start-guide")
-                Button("Browse Tools", systemImage: "wrench.and.screwdriver", action: browseTools)
-                    .accessibilityIdentifier("host-browse-tools")
-            } label: {
-                Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
-            }
-            .accessibilityLabel("More Options")
-            .accessibilityIdentifier("host-onboarding-more")
+    func path(in _: CGRect) -> Path {
+        let height = max(24, tip.y - start.y)
+        let lastControl = CGPoint(x: tip.x + direction * 10, y: tip.y - 24)
+        let dx = tip.x - lastControl.x
+        let dy = tip.y - lastControl.y
+        let length = hypot(dx, dy)
+        let base = CGPoint(x: tip.x - dx / length * 15, y: tip.y - dy / length * 15)
+        return Path { path in
+            path.move(to: start)
+            path.addCurve(to: CGPoint(x: tip.x - direction * 28, y: tip.y - height * 0.46),
+                          control1: CGPoint(x: tip.x + direction * 16, y: start.y - 12),
+                          control2: CGPoint(x: tip.x - direction * 95, y: tip.y - height * 0.18))
+            path.addCurve(to: tip,
+                          control1: CGPoint(x: tip.x + direction * 8, y: tip.y - height * 0.7),
+                          control2: lastControl)
+            path.move(to: CGPoint(x: base.x - dy / length * 8, y: base.y + dx / length * 8))
+            path.addLine(to: tip)
+            path.addLine(to: CGPoint(x: base.x + dy / length * 8, y: base.y - dx / length * 8))
         }
     }
 }
@@ -963,44 +1016,27 @@ struct HostOnboardingPlansView: View {
     }
 }
 
-struct HostGuideView: View {
-    @Environment(\.dismiss) private var dismiss
-
+private struct HostHowItWorks: View {
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    Text("Your first lookup")
-                        .font(.largeTitle.bold())
-                        .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 24) {
+            Text("How Host Works")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("host-how-it-works-title")
 
-                    HostGuideStep(title: "Enter a host", systemImage: "text.cursor",
-                                  detail: "Start with the example.com demo and tap Lookup. Compare basic and paid data, then review credits before checking your own domain.")
-                    HostGuideStep(title: "Review tools and credits", systemImage: "slider.horizontal.3",
-                                  detail: "Tap Tools beside Lookup to choose what runs next. Some tools use credits; tap the estimate to review the cost.")
-                    HostGuideStep(title: "Explore and revisit", systemImage: "clock.arrow.circlepath",
-                                  detail: "Tap a tool’s heading to expand its results. Touch and hold the heading for copy, share, and focus. Open History to revisit saved lookups.")
+            HostGuideStep(title: "Enter a host", systemImage: "text.cursor",
+                          detail: "Start with the example.com demo and tap Lookup. Compare basic and paid data, then review credits before checking your own domain.")
+            HostGuideStep(title: "Review tools and credits", systemImage: "slider.horizontal.3",
+                          detail: "Tap Tools beside Lookup to choose what runs next. Some tools use credits; tap the estimate to review the cost.")
+            HostGuideStep(title: "Explore and revisit", systemImage: "clock.arrow.circlepath",
+                          detail: "Tap a tool’s heading to expand its results. Touch and hold the heading for copy, share, and focus. Open History to revisit saved lookups.")
 
-                    HostGuideStep(title: "Compare the free example", systemImage: "pip",
-                                  detail: "Drag the floating Host Guide to pin it to the top or bottom. Try example.com with standard tool options at no credit cost. Hosted results may be up to 90 days old. Tap Expand Onboarding to revisit the introduction and paid tools, or close the guide when you’re ready.")
+            HostGuideStep(title: "Compare the free example", systemImage: "pip",
+                          detail: "Drag the floating Host Guide to pin it to the top or bottom. Try example.com with standard tool options at no credit cost. Hosted results may be up to 90 days old. Tap Expand Onboarding to continue the guide, or close it when you’re ready.")
 
-                    Text("Filter Tools changes which cards you see. Hidden tools still run. Use Manage Tools to disable tools you don’t need.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: 520, alignment: .leading)
-                .padding(24)
-                .frame(maxWidth: .infinity)
-            }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("Host Guide")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .accessibilityIdentifier("close-host-guide")
-                }
-            }
+            Text("Filter Tools changes which cards you see. Hidden tools still run. Use Manage Tools to disable tools you don’t need.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 }
@@ -1030,13 +1066,9 @@ private struct HostGuideStep: View {
 }
 
 #Preview("Host start") {
-    HostStartView(flow: HostOnboardingFlow(), showGuide: {}, browseTools: {})
+    HostStartView(flow: HostOnboardingFlow())
         .padding()
         .background(Color(uiColor: .systemGroupedBackground))
-}
-
-#Preview("Host guide") {
-    HostGuideView()
 }
 
 /// Explains the tradeoff before applying either saved tool selection.

@@ -144,11 +144,15 @@ struct HostLookupBarView: View {
                         .disabled(!canAffordLookup)
                         .accessibilityIdentifier("host-query-submit")
                         .accessibilityHint(isOnboardingDemo ? Text("Run the free example.com demo to continue onboarding") : Text("Run the selected tools for this URL"))
+                        .anchorPreference(key: HostDemoLookupBounds.self, value: .bounds) { [.button: $0] }
                     }
                     .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, alignment: .trailing)
                 }
                 .padding(.leading, 14)
             }
+        }
+        .transformAnchorPreference(key: HostDemoLookupBounds.self, value: .bounds) { anchors, bounds in
+            anchors[.bar] = bounds
         }
         .sheet(isPresented: $showCreditSummary) {
             HostCreditSummaryView(tools: creditTools, isServerCached: isServerCached)
