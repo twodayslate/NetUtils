@@ -254,6 +254,11 @@ class EC3730UITests: XCTestCase {
     func testHostOnboardingSkipSurvivesRelaunch() {
         launchHostWithURLParsing()
         let skip = app.buttons["host-onboarding-skip"]
+        XCTAssertEqual(skip.label, "Skip Guide")
+        XCTAssertTrue(skip.isHittable)
+        let step = app.staticTexts["host-onboarding-progress"]
+        XCTAssertLessThanOrEqual(app.buttons["host-onboarding-back"].frame.maxX, step.frame.minX)
+        XCTAssertFalse(step.frame.intersects(skip.frame), "Step and Skip Guide need separate space")
         let skipFrame = skip.frame
         skip.tap()
         let message = app.staticTexts["You can reopen the full guide anytime in Settings → Host → Show Onboarding Again."]
@@ -264,7 +269,7 @@ class EC3730UITests: XCTestCase {
             // Accessibility frames omit the popover arrow and the button's padded touch target.
             let frame = confirmation.frame
             XCTAssertTrue(frame.insetBy(dx: -44, dy: -44).intersects(skipFrame),
-                          "The popover \(frame) must sit beside the close button \(skipFrame)")
+                          "The popover \(frame) must sit beside the Skip Guide button \(skipFrame)")
         } else {
             XCTAssertGreaterThan(confirmation.frame.minY, app.frame.midY,
                                  "Compact layouts should use the native bottom confirmation sheet")
@@ -810,6 +815,12 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))
         let back = app.buttons["host-onboarding-back"]
         XCTAssertTrue(back.isHittable)
+        let skip = app.buttons["host-onboarding-skip"]
+        XCTAssertEqual(skip.label, "Skip Guide")
+        XCTAssertTrue(skip.isHittable, "Skip Guide remains available at the largest text size")
+        let step = app.staticTexts["host-onboarding-progress"]
+        XCTAssertLessThanOrEqual(back.frame.maxX, step.frame.minX)
+        XCTAssertFalse(step.frame.intersects(skip.frame))
         let backY = back.frame.minY
         let lastStep = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Compare the free example")).firstMatch
         scrollHostOnboardingTo(lastStep, requiresFullVisibility: false)

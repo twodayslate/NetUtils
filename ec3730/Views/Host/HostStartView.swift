@@ -476,49 +476,49 @@ struct HostOnboardingProgress: View {
 
     var body: some View {
         let stepNumber = (steps.firstIndex(of: step) ?? 0) + 1
-        HStack(spacing: 12) {
-            if step != .welcome {
-                Button("Back", systemImage: "chevron.left", action: goBack)
-                    .labelStyle(.iconOnly)
-                    .font(.title2)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .accessibilityIdentifier("host-onboarding-back")
-            } else {
-                Color.clear.frame(width: 44, height: 44)
-                    .accessibilityHidden(true)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Step \(stepNumber) of \(steps.count)")
-                    .font(.subheadline.bold())
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("host-onboarding-progress")
-                HStack(spacing: 8) {
-                    ForEach(steps, id: \.self) { item in
-                        Capsule().fill(steps.prefix(stepNumber).contains(item) ? Color.accentColor : Color.secondary.opacity(0.15))
-                            .frame(height: 4)
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                HStack(spacing: 4) {
+                    if step != .welcome {
+                        Button("Back", systemImage: "chevron.left", action: goBack)
+                            .labelStyle(.iconOnly)
+                            .font(.title2)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .accessibilityIdentifier("host-onboarding-back")
                     }
+                    Text("Step \(stepNumber) of \(steps.count)")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("host-onboarding-progress")
                 }
-                .accessibilityHidden(true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
-            if step != .welcome {
-                Button("Skip Guide", systemImage: "xmark") { showSkipConfirmation = true }
-                    .labelStyle(.iconOnly)
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .accessibilityIdentifier("host-onboarding-skip")
-                    .confirmationDialog("Skip the guide?", isPresented: $showSkipConfirmation, titleVisibility: .visible) {
-                        Button("Skip Guide", action: skip)
-                        Button("Continue Guide", role: .cancel) {}
-                    } message: {
-                        Text("You can reopen the full guide anytime in Settings → Host → Show Onboarding Again.")
-                    }
-            } else {
-                Color.clear.frame(width: 44, height: 44)
-                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
+
+                if step != .welcome {
+                    Button("Skip Guide") { showSkipConfirmation = true }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityIdentifier("host-onboarding-skip")
+                        .confirmationDialog("Skip the guide?", isPresented: $showSkipConfirmation, titleVisibility: .visible) {
+                            Button("Skip Guide", action: skip)
+                            Button("Continue Guide", role: .cancel) {}
+                        } message: {
+                            Text("You can reopen the full guide anytime in Settings → Host → Show Onboarding Again.")
+                        }
+                }
             }
+            .frame(minHeight: 44)
+
+            HStack(spacing: 8) {
+                ForEach(steps, id: \.self) { item in
+                    Capsule().fill(steps.prefix(stepNumber).contains(item) ? Color.accentColor : Color.secondary.opacity(0.15))
+                        .frame(height: 4)
+                }
+            }
+            .accessibilityHidden(true)
         }
         .frame(maxWidth: 480)
         .padding(.horizontal, 24)
