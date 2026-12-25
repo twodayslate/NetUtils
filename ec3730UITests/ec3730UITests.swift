@@ -1260,7 +1260,7 @@ class EC3730UITests: XCTestCase {
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [unfoldedLayout], timeout: 5), .completed)
         if accessibilityText {
-            let collection = app.collectionViews.containing(.button, identifier: "launch-page-host").firstMatch
+            let collection = app.collectionViews.firstMatch
             let viewport = collection.frame
             let window = app.windows.firstMatch.frame
             XCTAssertEqual(viewport.minY, window.minY, accuracy: 1)
