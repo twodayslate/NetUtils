@@ -1330,7 +1330,19 @@ class EC3730UITests: XCTestCase {
         let connectivityCell = app.cells["launch-page-connectivity"]
         hostCell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0.3, thenDragTo: connectivityCell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
-        attachScreenshot("Pages editing without drag handles")
+        attachScreenshot("Pages editing with minus controls")
+        let pingCell = app.cells["launch-page-ping"]
+        let minus = pingCell.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.06))
+        minus.tap()
+        let confirmation = app.alerts.firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(pingCell.exists)
+        minus.tap()
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Remove from Pages"].tap()
+        XCTAssertTrue(pingCell.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(tabButtons["Ping"].exists)
         done.tap()
         XCTAssertTrue(host.waitForExistence(timeout: 5))
         let reordered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -1345,6 +1357,8 @@ class EC3730UITests: XCTestCase {
         openVC("Pages")
         XCTAssertTrue(host.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["pages-edit-done"].exists)
+        XCTAssertFalse(app.buttons["launch-page-ping"].exists)
+        XCTAssertTrue(tabButtons["Ping"].exists)
         XCTAssertLessThan(connectivity.frame.minX, host.frame.minX)
         XCTAssertLessThan(tabButtons["Host"].frame.minX, tabButtons["Connectivity"].frame.minX)
     }
