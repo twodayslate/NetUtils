@@ -360,20 +360,23 @@ class EC3730UITests: XCTestCase {
         let hasGoalActions = goalActions.exists
         let header = app.otherElements["host-onboarding-header"]
         let hasHeader = header.exists
-        let top = hasHeader ? header.frame.maxY + 16 : app.navigationBars["Host Guide"].frame.maxY + 32
+        let scrollsHeader = app.scrollViews["host-onboarding-scroll"].otherElements["host-onboarding-header"].exists
+        let top = hasHeader && !scrollsHeader ? header.frame.maxY + 16
+            : app.navigationBars["Host Guide"].frame.maxY + (scrollsHeader ? 8 : 32)
         // The lookup bar extends above its text field. Start inside the list,
         // clear of the bar's background, so the table receives the drag.
-        let visibleBottom = fieldExists ? field.frame.minY : (hasGoalActions ? goalActions.frame.minY : app.frame.maxY - 90)
-        let bottom = fieldExists ? field.frame.minY - 80 : visibleBottom - 32
+        let visibleBottom = fieldExists ? field.frame.minY - (scrollsHeader ? 12 : 0)
+            : (hasGoalActions ? goalActions.frame.minY : app.frame.maxY - 90)
+        let bottom = fieldExists ? field.frame.minY - (scrollsHeader ? 20 : 80) : visibleBottom - 32
         let distance = min(240, (bottom - top) * 0.6)
         let origin = app.coordinate(withNormalizedOffset: .zero)
         for _ in 0 ..< 30 {
             if hasGoalActions, element.isHittable, goalActions.frame.contains(element.frame) { return }
-            if hasHeader, element.isHittable, header.frame.contains(element.frame) { return }
+            if hasHeader, !scrollsHeader, element.isHittable, header.frame.contains(element.frame) { return }
             let frame = element.frame
             let fitsInViewport = frame.height <= visibleBottom - top
             // Oversized controls need their tap center clear of both pinned surfaces.
-            let isVisible = fitsInViewport ? frame.minY >= top - 32 && frame.maxY < visibleBottom
+            let isVisible = fitsInViewport ? frame.minY >= top - (scrollsHeader ? 0 : 32) && frame.maxY < visibleBottom
                 : frame.midY >= top && frame.midY < visibleBottom - 16
             if element.isHittable, !requiresFullVisibility || isVisible { return }
             let targetY = fitsInViewport ? frame.minY : frame.midY
@@ -832,6 +835,10 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Host Guide"].buttons["host-browse-tools"].isHittable)
         attachScreenshot("Host - inline guide and demo arrow with accessibility text")
 
+        // Return through welcome to reset the demo page after checking pinned navigation.
+        back.tap()
+        continueHostWelcomeIfNeeded()
+
         XCUIDevice.shared.orientation = .landscapeLeft
         let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             self.app.frame.width > self.app.frame.height
@@ -854,6 +861,14 @@ class EC3730UITests: XCTestCase {
             return frame == previousFrame && self.app.frame.contains(frame)
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [landscapeSettled], timeout: 5), .completed)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let domain = app.staticTexts["host-onboarding-demo-domain"]
+            scrollHostOnboardingTo(domain)
+            // Glass-covered text can be "hittable"; check the actual reading area too.
+            XCTAssertGreaterThanOrEqual(domain.frame.minY, app.navigationBars["Host Guide"].frame.maxY)
+            XCTAssertLessThanOrEqual(domain.frame.maxY, field.frame.minY - 12,
+                                     "Guide text must fit above the floating query bar")
+        }
         let landscapeScreenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         landscapeScreenshot.name = "Host - demo arrow in landscape with accessibility text"
         landscapeScreenshot.lifetime = .keepAlways

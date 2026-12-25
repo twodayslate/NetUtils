@@ -12,6 +12,8 @@ class DemoSheet: ObservableObject {
 struct HostView: View {
     @EnvironmentObject var model: HostViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject private var store = StoreKitModel.shared
     @Namespace private var onboardingTransition
 
@@ -40,6 +42,7 @@ struct HostView: View {
     @AppStorage(HostOnboardingPreferences.replayKey) private var onboardingReplay = 0
     @State private var focusDomainRequest: UUID?
     @State private var queryButtonIsReady = false
+    @State private var onboardingScrollPosition = ScrollPosition(edge: .top)
 
     @StateObject var demoSheetModel = DemoSheet()
 
@@ -59,6 +62,10 @@ struct HostView: View {
     }
 
     private var usesOnlyFreeTools: Bool { !model.hasPaidTools(toolOverrides: draft.toolOverrides) }
+
+    private var scrollsOnboardingHeader: Bool {
+        verticalSizeClass == .compact && dynamicTypeSize.isAccessibilitySize
+    }
 
     private var showsStart: Bool {
         showFullOnboarding || (!hasLookupContent && draft.mode == .guided && !model.sections.isEmpty)
@@ -160,21 +167,30 @@ struct HostView: View {
                     .transition(.identity)
             }
             if showsStart {
+                let progress = HostOnboardingProgress(step: draft.onboarding.step, steps: draft.onboarding.steps,
+                                                      goBack: draft.onboarding.goBack, skip: skipOnboarding)
                 VStack(spacing: 0) {
-                    HostOnboardingProgress(step: draft.onboarding.step, steps: draft.onboarding.steps,
-                                           goBack: draft.onboarding.goBack,
-                                           skip: skipOnboarding)
+                    if !scrollsOnboardingHeader { progress }
 
                     ScrollView {
-                        preambleContent
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 16)
+                        VStack(spacing: 0) {
+                            // In short accessibility layouts, let navigation scroll away to leave room to read.
+                            if scrollsOnboardingHeader { progress }
+                            preambleContent
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 16)
+                                .id(draft.onboarding.step)
+                        }
+                    }
+                    .scrollPosition($onboardingScrollPosition)
+                    .onAppear { onboardingScrollPosition.scrollTo(edge: .top) }
+                    .onChange(of: draft.onboarding.step) {
+                        // Keep the header alive for its animation while resetting each page to the top.
+                        withAnimation(nil) { onboardingScrollPosition.scrollTo(edge: .top) }
                     }
                     .scrollDismissesKeyboard(.interactively)
                     .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
                     .accessibilityIdentifier("host-onboarding-scroll")
-                    // Reset page scrolling while the header animates in place.
-                    .id(draft.onboarding.step)
                 }
                 .background(Color(uiColor: .systemGroupedBackground))
                 .matchedGeometryEffect(id: "host-onboarding", in: onboardingTransition,

@@ -23,9 +23,14 @@ struct HostLookupBarView: View {
     @Namespace private var actionTransition
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var stacksActions: Bool {
+        dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact
+    }
 
     private var actionLayout: AnyLayout {
-        dynamicTypeSize.isAccessibilitySize
+        stacksActions
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(spacing: 8))
     }
@@ -205,7 +210,7 @@ struct HostLookupBarView: View {
                     .accessibilityHint(isOnboardingDemo ? Text("Run the free example.com demo to continue onboarding") : Text("Run the selected tools for this URL"))
                     .anchorPreference(key: HostDemoLookupBounds.self, value: .bounds) { [.button: $0] }
                 }
-                .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, alignment: .trailing)
+                .frame(maxWidth: stacksActions ? .infinity : nil, alignment: .trailing)
             }
             .padding(.leading, 14)
         }

@@ -651,6 +651,7 @@ private struct HostExploreStep: View {
                 .accessibilityIdentifier("host-onboarding-demo-introduction")
             Label("example.com", systemImage: "globe")
                 .font(.title2.bold())
+                .accessibilityIdentifier("host-onboarding-demo-domain")
             Text("This demo costs no credits. Hosted results use a shared cache up to 90 days old. Paid lookups for your own domain use credits.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
