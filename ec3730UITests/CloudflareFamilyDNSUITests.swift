@@ -21,7 +21,7 @@ final class CloudflareFamilyDNSUITests: XCTestCase {
             updateNotice.tap()
         }
 
-        XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 10))
         app.buttons["host-onboarding-more"].tap()
         app.buttons["host-browse-tools"].tap()
         // Keep the free check visible without the subscription previews above it.

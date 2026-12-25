@@ -225,7 +225,7 @@ class EC3730UITests: XCTestCase {
 
     private func scrollHostOnboardingTo(_ element: XCUIElement) {
         let field = app.textFields["URL"]
-        let top = app.navigationBars["Host Information"].frame.maxY + 32
+        let top = app.navigationBars["Host Guide"].frame.maxY + 32
         // The lookup bar extends above its text field. Start inside the list,
         // clear of the bar's background, so the table receives the drag.
         let bottom = field.frame.minY - 80
@@ -531,6 +531,7 @@ class EC3730UITests: XCTestCase {
 
     func testHostOnboardingDragsAndPinsAboveResults() {
         launchHostWithURLParsing()
+        XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))
         app.buttons["host-query-submit"].tap()
         let guide = app.buttons["host-companion-guide"]
         let continueGuide = app.buttons["host-companion-paid-tools"]
@@ -538,6 +539,7 @@ class EC3730UITests: XCTestCase {
         let result = app.otherElements["host-tool-Parse URL"]
         let navigationBar = app.navigationBars["Host Information"]
         XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        XCTAssertTrue(navigationBar.exists)
         XCTAssertEqual(guide.value as? String, "Pinned to Bottom")
         XCTAssertFalse(app.buttons["host-use-example"].exists)
         XCTAssertLessThan(continueGuide.frame.maxY, field.frame.minY)
@@ -569,9 +571,11 @@ class EC3730UITests: XCTestCase {
         XCTAssertEqual(guide.value as? String, "Pinned to Top")
         app.buttons["host-expand-onboarding"].tap()
         XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Host Guide"].exists)
         XCTAssertTrue(app.switches["host-onboarding-preview-paid"].exists)
         attachScreenshot("Host - full onboarding from the expand button")
         app.buttons["host-return-to-results"].tap()
+        XCTAssertTrue(navigationBar.waitForExistence(timeout: 5))
         openVC("Ping")
         openVC("Host")
         XCTAssertEqual(guide.value as? String, "Pinned to Top", "Keep the pin when returning to Host")
@@ -1731,14 +1735,14 @@ class EC3730UITests: XCTestCase {
         app.buttons["launch-page-viewSource"].tap()
         XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))
         tabs["Host"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))
         tabs["Pages"].firstMatch.tap()
         // Each native tab retains its own pushed destinations.
         XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))
         app.navigationBars["View Source"].buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["launch-page-host"].waitForExistence(timeout: 5))
         app.buttons["launch-page-host"].tap()
-        XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -1893,7 +1897,7 @@ class EC3730UITests: XCTestCase {
             XCTAssertTrue(host.waitForExistence(timeout: 5))
         }
         app.buttons["launch-page-host"].tap()
-        XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))
     }
 
     func testPageVisibilityPersists() {
@@ -2037,7 +2041,7 @@ class EC3730UITests: XCTestCase {
         app.buttons["launch-page-viewSource"].tap()
         XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))
         tabs["Host"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Host Information"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))
 
         tabs["Settings"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["View Source"].waitForExistence(timeout: 5))
@@ -2069,7 +2073,7 @@ class EC3730UITests: XCTestCase {
         app.buttons["launch-page-host"].tap()
         let hostVisible = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "hittable == true"),
-            object: app.navigationBars["Host Information"]
+            object: app.navigationBars["Host Guide"]
         )
         XCTAssertEqual(XCTWaiter.wait(for: [hostVisible], timeout: 5), .completed)
         XCTAssertFalse(app.buttons["launch-page-host"].exists)
@@ -2078,7 +2082,7 @@ class EC3730UITests: XCTestCase {
         openVC("Settings")
         openSettingsPagesLauncher()
         app.buttons["launch-page-host"].tap()
-        XCTAssertTrue(app.navigationBars["Host Information"].isHittable)
+        XCTAssertTrue(app.navigationBars["Host Guide"].isHittable)
     }
 
     func testSettingsPageLinksAndOrderPersist() {

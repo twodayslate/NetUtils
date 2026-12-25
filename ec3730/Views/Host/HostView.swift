@@ -213,7 +213,8 @@ struct HostView: View {
             draft.onboardingReplay = replay
             draft.restartOnboarding()
         }
-        .navigationBarTitle("Host Information", displayMode: .inline)
+        .navigationTitle(showsStart ? Text("Host Guide") : Text("Host Information"))
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if showFullOnboarding, hasLookupContent {
                 ToolbarItem(placement: .topBarLeading) {
