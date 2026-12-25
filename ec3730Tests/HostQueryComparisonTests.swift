@@ -139,6 +139,101 @@ final class HostQueryHistoryTests: XCTestCase {
 
 @MainActor
 final class HostQueryThreadTests: XCTestCase {
+    func testComparisonStartsWithSelectedHistoricalLookupAndItsPredecessor() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let lookups = try [4.0, 3, 2, 1].map {
+            try snapshot("https://example.com", date: $0, context: context)
+        }
+        try context.save()
+
+        let pair = try XCTUnwrap(HostQueryThread.comparisonPair(
+            in: lookups, laterID: lookups[1].objectID, earlierID: nil
+        ))
+        XCTAssertEqual(pair.later.objectID, lookups[1].objectID)
+        XCTAssertEqual(pair.earlier.objectID, lookups[2].objectID)
+
+        let chosen = try XCTUnwrap(HostQueryThread.comparisonPair(
+            in: lookups, laterID: lookups[1].objectID, earlierID: lookups[3].objectID
+        ))
+        XCTAssertEqual(chosen.later.objectID, lookups[1].objectID)
+        XCTAssertEqual(chosen.earlier.objectID, lookups[3].objectID)
+    }
+
+    func testOldestLookupComparesWithItsNextNewerNeighbor() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let lookups = try [4.0, 3, 2, 1].map {
+            try snapshot("https://example.com", date: $0, context: context)
+        }
+        try context.save()
+
+        let pair = try XCTUnwrap(HostQueryThread.comparisonPair(
+            in: lookups, laterID: lookups[3].objectID, earlierID: nil
+        ))
+        XCTAssertEqual(pair.later.objectID, lookups[2].objectID)
+        XCTAssertEqual(pair.earlier.objectID, lookups[3].objectID)
+    }
+
+    func testChangingLaterLookupPreservesOnlyValidEarlierSelection() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let lookups = try [4.0, 3, 2, 1].map {
+            try snapshot("https://example.com", date: $0, context: context)
+        }
+        try context.save()
+
+        for invalidEarlier in [lookups[0], lookups[1], lookups[2]] {
+            let pair = try XCTUnwrap(HostQueryThread.comparisonPair(
+                in: lookups, laterID: lookups[2].objectID, earlierID: invalidEarlier.objectID
+            ))
+            XCTAssertEqual(pair.later.objectID, lookups[2].objectID)
+            XCTAssertEqual(pair.earlier.objectID, lookups[3].objectID)
+        }
+        let preserved = try XCTUnwrap(HostQueryThread.comparisonPair(
+            in: lookups, laterID: lookups[0].objectID, earlierID: lookups[3].objectID
+        ))
+        XCTAssertEqual(preserved.earlier.objectID, lookups[3].objectID)
+    }
+
+    func testComparisonRecoversFromDeletedSelectionsAndRequiresTwoLookups() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let lookups = try [4.0, 3, 2, 1].map {
+            try snapshot("https://example.com", date: $0, context: context)
+        }
+        try context.save()
+        let laterID = lookups[0].objectID
+        let earlierID = lookups[2].objectID
+        try HostDataGroup.deleteSavedLookups([lookups[0], lookups[2]], in: context)
+
+        let pair = try XCTUnwrap(HostQueryThread.comparisonPair(
+            in: lookups, laterID: laterID, earlierID: earlierID
+        ))
+        XCTAssertEqual(pair.later.objectID, lookups[1].objectID)
+        XCTAssertEqual(pair.earlier.objectID, lookups[3].objectID)
+        XCTAssertNil(HostQueryThread.comparisonPair(in: [lookups[1]], laterID: nil, earlierID: nil))
+        XCTAssertNil(HostQueryThread.comparisonPair(in: [], laterID: nil, earlierID: nil))
+    }
+
+    func testComparisonOfDistinctLookupsWithEqualDatesUsesStableOrder() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let first = try snapshot("https://example.com", date: 1, context: context)
+        let second = try snapshot("https://example.com", date: 1, context: context)
+        try context.save()
+
+        let pair = try XCTUnwrap(HostQueryThread.comparisonPair(
+            in: [first, second], laterID: nil, earlierID: nil
+        ))
+        let reversed = try XCTUnwrap(HostQueryThread.comparisonPair(
+            in: [second, first], laterID: nil, earlierID: nil
+        ))
+        XCTAssertNotEqual(pair.earlier.objectID, pair.later.objectID)
+        XCTAssertEqual(pair.earlier.objectID, reversed.earlier.objectID)
+        XCTAssertEqual(pair.later.objectID, reversed.later.objectID)
+    }
+
     func testFiveRepeatedLookupsBecomeOneThreadWithLatestFirst() throws {
         let persistence = PersistenceController(inMemory: true)
         let context = persistence.container.viewContext
@@ -193,6 +288,9 @@ final class HostQueryThreadTests: XCTestCase {
         let request = try HostDataGroup.queriesRequest(for: XCTUnwrap(URL(string: address)))
         let timeline = try context.fetch(request)
         XCTAssertEqual(timeline.map(\.objectID), expected)
+        let selected = try XCTUnwrap(timeline.first)
+        let matching = try context.fetch(HostDataGroup.queriesRequest(for: selected))
+        XCTAssertEqual(matching.map(\.objectID), expected)
     }
 
     func testEqualDatesHaveStableOrderingIndependentOfFetchOrder() throws {
@@ -221,6 +319,7 @@ final class HostQueryThreadTests: XCTestCase {
         XCTAssertEqual(threads[0].latest.objectID, remaining.objectID)
         XCTAssertEqual(HostQueryThread.ordered([removed, remaining]).map(\.objectID), [remaining.objectID])
         XCTAssertTrue(removed.savedQueryResults.isEmpty)
+        XCTAssertTrue(try context.fetch(HostDataGroup.queriesRequest(for: removed)).isEmpty)
         XCTAssertTrue(try context.fetch(HostDataGroup.earlierQueriesRequest(for: removed)).isEmpty)
         XCTAssertNoThrow(try HostDataGroup.deleteSavedLookups([removed], in: context))
     }

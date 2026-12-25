@@ -24,7 +24,7 @@ struct HostQueryThreadView: View {
                             } label: {
                                 Text("Compare")
                             }
-                            .disabled(!snapshots.contains { $0.date < latest.date })
+                            .disabled(snapshots.count < 2)
                             .accessibilityIdentifier("queryChanges")
                             .accessibilityHint("Compare with the previous saved lookup")
                         }
@@ -57,7 +57,6 @@ struct HostQueryTimeTravelView: View {
         Group {
             if let selectedIndex {
                 let selected = snapshots[selectedIndex]
-                let latest = snapshots[0]
                 HostQueryTimeMachine(
                     snapshots: snapshots, selectedIndex: selectedIndex,
                     select: { selectedID = snapshots[$0].objectID },
@@ -70,18 +69,13 @@ struct HostQueryTimeTravelView: View {
                                 .accessibilityIdentifier("latestLookup")
                         }
                         NavigationLink {
-                            HostQueryChangesView(
-                                group: latest,
-                                earlierID: selected.date < latest.date ? selected.objectID : nil
-                            )
+                            HostQueryChangesView(group: selected)
                         } label: {
                             Text("Compare")
                         }
-                        .disabled(!snapshots.contains { $0.date < latest.date })
+                        .disabled(snapshots.count < 2)
                         .accessibilityIdentifier("queryChanges")
-                        .accessibilityHint(selectedIndex > 0
-                            ? Text("Compare this saved lookup with the latest result")
-                            : Text("Compare with the previous saved lookup"))
+                        .accessibilityHint("Choose two saved lookups to compare changes")
                     }
                 }
                 .sheet(isPresented: $showTimeline) {
@@ -94,6 +88,58 @@ struct HostQueryTimeTravelView: View {
         }
         .navigationTitle("Time Machine")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// A saved snapshot uses the full viewport, with its date and results in one scroller.
+struct HostQuerySnapshotView: View {
+    @ObservedObject var group: HostDataGroup
+    @FetchRequest private var lookups: FetchedResults<HostDataGroup>
+
+    init(group: HostDataGroup) {
+        self.group = group
+        _lookups = FetchRequest(fetchRequest: HostDataGroup.queriesRequest(for: group))
+    }
+
+    var body: some View {
+        Group {
+            if group.isAvailable {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(group.date, format: .dateTime
+                                .month(.abbreviated).day().year().hour().minute().second())
+                                .font(.headline)
+                                .accessibilityIdentifier("expandedLookupDate")
+                            Text(group.url.absoluteString)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .textSelection(.enabled)
+                        .padding()
+
+                        HostSavedResultSections(group: group)
+                    }
+                }
+                .accessibilityIdentifier("savedLookupResults")
+                .background(Color(uiColor: .systemGroupedBackground))
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink("Compare") {
+                            HostQueryChangesView(group: group)
+                        }
+                        .disabled(HostQueryThread.ordered(Array(lookups)).count < 2)
+                        .accessibilityIdentifier("queryChanges")
+                        .accessibilityHint("Choose two saved lookups to compare changes")
+                    }
+                }
+            } else {
+                ContentUnavailableView("Lookup Deleted", systemImage: "clock")
+            }
+        }
+        .navigationTitle("Saved Lookup")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)
     }
 }
 

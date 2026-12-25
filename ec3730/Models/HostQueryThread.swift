@@ -28,6 +28,20 @@ struct HostQueryThread: Identifiable {
         entries.filter(\.isAvailable).sorted(by: newestFirst)
     }
 
+    /// Keep a selected historical lookup as the later result. For the oldest lookup,
+    /// use its next newer neighbor so it can still be compared without jumping to today.
+    static func comparisonPair(
+        in entries: [HostDataGroup], laterID: NSManagedObjectID?, earlierID: NSManagedObjectID?
+    ) -> (earlier: HostDataGroup, later: HostDataGroup)? {
+        let snapshots = ordered(entries)
+        guard snapshots.count > 1 else { return nil }
+        let requestedIndex = snapshots.firstIndex { $0.objectID == laterID } ?? 0
+        let laterIndex = min(requestedIndex, snapshots.count - 2)
+        let earlierOptions = snapshots.dropFirst(laterIndex + 1)
+        let earlier = earlierOptions.first { $0.objectID == earlierID } ?? snapshots[laterIndex + 1]
+        return (earlier, snapshots[laterIndex])
+    }
+
     private static func newestFirst(_ first: HostDataGroup, _ second: HostDataGroup) -> Bool {
         if first.date == second.date {
             return first.objectID.uriRepresentation().absoluteString
