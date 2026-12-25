@@ -40,7 +40,7 @@ This is a visual diagnostic, not an assertion that scrolling is fixed. It perfor
 
 For the failure reported when returning from the bottom, add `Host-Scroll-All-Cards`. This loads all 27 tool cards from bundled demo data, including all expanded nested groups, and replaces discovery with the 500-record synthetic payload. The first and last items have the accessibility identifiers `host-scroll-start` and `host-scroll-end` so the test verifies the actual ends rather than assuming a number of flicks is sufficient.
 
-`testAllExpandedCardsToBottomAndBack` dismisses the host guide, scrolls until the end is hittable, and then returns to the start. It now runs as a regression test without the previous opt-in environment variable. The fixture and endpoint checks are unchanged; the scroll target is the `host-results-list` UIKit table.
+`testAllExpandedCardsToBottomAndBack` scrolls until the end is hittable and then returns to the start. It now runs as a regression test without the previous opt-in environment variable. The fixture and endpoint checks are unchanged; the scroll target is the `host-results-list` UIKit table.
 
 While the fixture is active, passive scroll delegate callbacks record uptime, scroll phase, vertical offset, content height, and viewport height using the same JSON schema as the baseline. They do not publish state or drive layout. The app saves `Documents/host-scroll-trace.json` when scrolling becomes idle. Locate the data container with:
 
@@ -109,7 +109,7 @@ Live hosted results could not be used on the simulator because app verification 
 
 The earlier 622.6 MiB measurement is **process resident memory (RSS)**, not physical footprint. RSS includes shared read-only framework pages. A direct launch of the original UIKit implementation showed 38.1 MiB physical footprint in `vmmap`, while a nearby `ps` sample reported 385.3 MiB RSS. Its memgraph later reported a 46.7 MiB peak and zero detected leaks, with about 23 MiB allocated on the heap. These are idle simulator measurements without XCTest, not the peak of the original full traversal. Apple's [memory-use guidance](https://developer.apple.com/documentation/xcode/reducing-your-app-s-memory-use) describes the footprint metric relevant to memory pressure.
 
-To compare changes, `testExpandedResultsRefreshWhileEditing` launches the same 27 expanded cards and 500 discovery records, dismisses the guide, edits the next host without submitting a lookup, dismisses the keyboard by dragging, then flicks down and back up. An external sampler uses `proc_pid_rusage` with the installed SDK's `rusage_info_v4` layout to collect resident bytes, current physical footprint, and the kernel's lifetime peak footprint every 200 ms. It does not inject code into the app.
+To compare changes, `testExpandedResultsRefreshWhileEditing` launches the same 27 expanded cards and 500 discovery records, edits the next host without submitting a lookup, dismisses the keyboard by dragging, then flicks down and back up. An external sampler uses `proc_pid_rusage` with the installed SDK's `rusage_info_v4` layout to collect resident bytes, current physical footprint, and the kernel's lifetime peak footprint every 200 ms. It does not inject code into the app.
 
 | Same editing/scrolling check | Original UIKit | Selective refresh only | Native text + selective refresh |
 | --- | ---: | ---: | ---: |
@@ -147,3 +147,10 @@ Final full-run evidence in `/tmp/netutils-host-memory-optimization/`:
 - `native-final-bottom-and-back.mp4`: complete recording at original speed.
 
 These remain Debug simulator measurements. A Release build on a physical device with the user's live payload, including full-size website screenshots, remains unmeasured. The fixture uses bundled demonstration data and a synthetic discovery list and does not submit network queries.
+
+
+### Isolated PR branch validation
+
+A fresh build based on `master` at `1b9619a` passed all nine selected tests: two row identity/collapse unit tests and seven UI tests covering full expanded-page traversal, card/nested expansion, editing results, native Copy/compact title sizing, header Copy/Focus, ordering/visibility persistence, and the persistent filter menu. The full traversal passed in 413.583 seconds; these are functional validation results, with no new memory comparison collected during this run.
+
+Result bundle: `/tmp/netutils-host-scrolling-pr-validation-v2.xcresult`; build/test log: `/tmp/netutils-host-scrolling-pr-validation-v2.log`. The host formatter was prepared with the macOS SDK using the same step as `Scripts/CI/prepare-xcode.sh` before the iOS build.
