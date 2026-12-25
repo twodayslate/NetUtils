@@ -161,7 +161,8 @@ struct HostView: View {
                                 }, lookupURL: lookupURL, toolOverrides: requestOptions, demoSheet: demoSheetModel,
                                 bottomOverlayHeight: queryBarHeight, bottomEdgeInteraction: queryEdgeInteraction,
                                 isCoveredByOnboarding: showsStart)
-                    .ignoresSafeArea(.container, edges: .vertical)
+                    // Keep the indicator at the outer edge, including beside a tab sidebar.
+                    .ignoresSafeArea(.container)
                     .allowsHitTesting(!showsStart)
                     .accessibilityHidden(showsStart)
                     .transition(.identity)

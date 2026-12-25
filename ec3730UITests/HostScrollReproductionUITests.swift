@@ -12,14 +12,40 @@ final class HostScrollReproductionUITests: XCTestCase {
         let table = app.tables["host-results-list"]
         XCTAssertTrue(table.waitForExistence(timeout: 15))
         let field = app.textFields["URL"]
-        let tabBar = app.tabBars.firstMatch
-        XCTAssertTrue(tabBar.exists)
-        XCTAssertLessThan(table.frame.minY, app.navigationBars.firstMatch.frame.minY)
+        XCTAssertLessThanOrEqual(table.frame.minY, app.navigationBars.firstMatch.frame.minY)
         XCTAssertGreaterThan(table.frame.maxY, field.frame.maxY)
-        XCTAssertGreaterThanOrEqual(table.frame.maxY, tabBar.frame.maxY)
         app.buttons["Parse URL"].tap()
         table.swipeUp(velocity: .slow)
         capture(app, name: "Results behind query and tab bars")
+        let tabBar = app.tabBars.firstMatch
+        if tabBar.exists {
+            XCTAssertGreaterThanOrEqual(table.frame.maxY, tabBar.frame.maxY)
+        } else {
+            // Floating top tabs can expose nested buttons instead of an XCUI TabBar.
+            let hostTab = app.buttons["Host"].firstMatch
+            let nextTab = app.buttons["Connectivity"].firstMatch
+            XCTAssertTrue(hostTab.exists)
+            XCTAssertTrue(nextTab.exists)
+            let hostFrame = hostTab.frame
+            let nextFrame = nextTab.frame
+            let indicator = app.otherElements.matching(NSPredicate(format: "label BEGINSWITH %@", "Vertical scroll bar")).firstMatch
+            XCTAssertTrue(indicator.exists)
+            XCTAssertEqual(indicator.frame.maxX, table.frame.maxX, accuracy: 6)
+            let isSidebar = abs(hostFrame.midY - nextFrame.midY) > abs(hostFrame.midX - nextFrame.midX)
+            if isSidebar {
+                if hostFrame.midX > table.frame.midX {
+                    XCTAssertGreaterThan(indicator.frame.midX, hostFrame.maxX,
+                                         "The scroll indicator should be to the right of the tab sidebar")
+                    XCTAssertLessThanOrEqual(field.frame.maxX, hostFrame.minX)
+                } else {
+                    XCTAssertGreaterThanOrEqual(field.frame.minX, hostFrame.maxX)
+                }
+            } else {
+                XCTAssertLessThanOrEqual(table.frame.minY, hostFrame.minY)
+                XCTAssertLessThanOrEqual(hostFrame.maxY, app.navigationBars.firstMatch.frame.maxY)
+                XCTAssertGreaterThanOrEqual(field.frame.minY, hostFrame.maxY)
+            }
+        }
     }
 
     func testPlainResultRowCopy() {

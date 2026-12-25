@@ -1756,16 +1756,43 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(tabs["More"].exists)
     }
 
-    func testGridHandleOrderPersistsWithoutReorderingTabs() {
+    func testGridEditOrderPersistsWithoutReorderingTabs() {
         openVC("Pages")
         let host = app.buttons["launch-page-host"]
         let connectivity = app.buttons["launch-page-connectivity"]
         XCTAssertTrue(host.waitForExistence(timeout: 5))
-        let hostCell = app.collectionViews.cells.containing(.button, identifier: "launch-page-host").firstMatch
-        let connectivityCell = app.collectionViews.cells.containing(.button, identifier: "launch-page-connectivity").firstMatch
-        hostCell.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0)).withOffset(CGVector(dx: -22, dy: 22))
-            .press(forDuration: 0.5, thenDragTo: connectivityCell.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0))
-                .withOffset(CGVector(dx: -22, dy: 22)))
+        // A scroll beginning where the old handle was must not reorder cards.
+        let initialOrder = app.collectionViews.cells.allElementsBoundByIndex.map(\.label)
+        host.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.2))
+            .press(forDuration: 0, thenDragTo: connectivity.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.2)))
+        XCTAssertEqual(app.collectionViews.cells.allElementsBoundByIndex.map(\.label), initialOrder)
+        host.press(forDuration: 1)
+        let edit = app.buttons["Edit Pages"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Remove from Tab Bar"].exists)
+        XCTAssertTrue(app.buttons["Remove from Pages Grid"].exists)
+        edit.tap()
+        let done = app.buttons["pages-edit-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let hostCell = app.cells["launch-page-host"]
+        let connectivityCell = app.cells["launch-page-connectivity"]
+        hostCell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.3, thenDragTo: connectivityCell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        attachScreenshot("Pages editing with minus controls")
+        let pingCell = app.cells["launch-page-ping"]
+        let minus = pingCell.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.06))
+        minus.tap()
+        let confirmation = app.alerts.firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(pingCell.exists)
+        minus.tap()
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Remove from Pages"].tap()
+        XCTAssertTrue(pingCell.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(tabButtons["Ping"].exists)
+        done.tap()
+        XCTAssertTrue(host.waitForExistence(timeout: 5))
         let reordered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             connectivity.frame.minX < host.frame.minX
         }, object: nil)
@@ -1777,6 +1804,9 @@ class EC3730UITests: XCTestCase {
         app.launch()
         openVC("Pages")
         XCTAssertTrue(host.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["pages-edit-done"].exists)
+        XCTAssertFalse(app.buttons["launch-page-ping"].exists)
+        XCTAssertTrue(tabButtons["Ping"].exists)
         XCTAssertLessThan(connectivity.frame.minX, host.frame.minX)
         XCTAssertLessThan(tabButtons["Host"].frame.minX, tabButtons["Connectivity"].frame.minX)
     }

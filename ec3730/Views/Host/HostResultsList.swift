@@ -91,6 +91,9 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         table.separatorStyle = .none
         table.rowHeight = UITableView.automaticDimension
         table.estimatedRowHeight = 64
+        // Section spacers have fixed heights; default grouped estimates add extra gaps.
+        table.estimatedSectionHeaderHeight = 0
+        table.estimatedSectionFooterHeight = 0
         table.sectionHeaderTopPadding = 0
         table.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
         table.selfSizingInvalidation = .enabledIncludingConstraints
