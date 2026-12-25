@@ -1,6 +1,6 @@
 # Host guide navigation: before and after
 
-Native iPhone 17 and 11-inch iPad Pro (M5) simulator captures on iOS 27.3 for PR #227. The still-image pairs use the PR base, `abf4cba`, before and `247e7dd` after. Each still-image pair uses the same device, light appearance, standard text size, a 9:41 clock, and the example.com guide with only local URL parsing enabled. No lookup is performed during capture.
+Native iPhone 17 and 11-inch iPad Pro (M5) simulator captures on iOS 27.3 for PR #227. The first six still-image pairs use the PR base, `abf4cba`, before and `247e7dd` after. Those pairs use the same device, light appearance, standard text size, a 9:41 clock, and the example.com guide with only local URL parsing enabled. No lookup is performed during capture.
 
 ## Welcome page — iPhone
 
@@ -59,5 +59,15 @@ The step label now slides right as Back appears and left as it disappears. Back 
 | Before | After |
 | --- | --- |
 | <img src="before-step-motion.gif" alt="Before: the step label crossfades into its new position and snaps back" width="480"> | <img src="after-step-motion.gif" alt="After: the step label slides right for Back, then slides left on returning to step 1" width="480"> |
+
+## Landscape at the largest accessibility text size — iPhone
+
+Native full-screen captures of the example.com demo on iPhone 17, in landscape with Accessibility XXXL text, light appearance, and the default tool selection. Before uses `b6df571`; after uses `f15e22c`. No lookup is performed during these captures.
+
+Before, the pinned header consumes the reading area, the progress bars overlap the step text, and the guide content sits behind the query bar. After, the header can scroll away and the credit offer sits beside Lookup in one action row, leaving space to read the guide line by line. The after capture is scrolled to the demo domain to show a complete line clear of both bars; the scroll offsets differ. Portrait and iPad keep the pinned header.
+
+| Before | After |
+| --- | --- |
+| <img src="before-iphone-landscape-accessibility.png" alt="Before: the pinned header overlaps its progress bars and leaves guide content covered by the query bar" width="480"> | <img src="after-iphone-landscape-accessibility.png" alt="After: the header scrolls away and the example.com guide text is fully visible above the shorter query bar" width="480"> |
 
 The accompanying documentation and UI-test changes support these behaviors and have no separate visual state.
