@@ -79,8 +79,7 @@ struct HostView: View {
                               estimatedPaidCost: draft.onboarding.allToolsEstimate(preferences: toolDefaults, overrides: draft.toolOverrides),
                               hasSubscription: store.owns(.credits), isQuerying: model.isQuerying,
                               enablePaidTools: enablePaidTools, viewPlans: { showCreditPlans = true },
-                              focusDomain: enterOwnDomain, continueWithFreeTools: continueWithFreeTools,
-                              skip: { showSkipConfirmation = true })
+                              focusDomain: enterOwnDomain, continueWithFreeTools: continueWithFreeTools)
             } else if model.sections.isEmpty {
                 ContentUnavailableView {
                     Label("No Enabled Tools", systemImage: "wrench.and.screwdriver")
@@ -162,14 +161,20 @@ struct HostView: View {
                     .transition(.identity)
             }
             if showsStart {
-                ScrollView {
-                    preambleContent
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 16)
+                VStack(spacing: 0) {
+                    HostOnboardingProgress(step: draft.onboarding.step, steps: draft.onboarding.steps,
+                                           goBack: draft.onboarding.goBack,
+                                           skip: { showSkipConfirmation = true })
+
+                    ScrollView {
+                        preambleContent
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 16)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+                    .accessibilityIdentifier("host-onboarding-scroll")
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-                .accessibilityIdentifier("host-onboarding-scroll")
                 .id(draft.onboarding.step)
                 .background(Color(uiColor: .systemGroupedBackground))
                 .matchedGeometryEffect(id: "host-onboarding", in: onboardingTransition,

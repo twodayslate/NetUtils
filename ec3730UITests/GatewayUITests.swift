@@ -24,6 +24,8 @@ final class GatewayUITests: XCTestCase {
         let update = app.alerts.buttons["Okay"]
         if update.waitForExistence(timeout: 3) { update.tap() }
         XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 10))
+        let welcome = app.buttons["host-onboarding-goal-skip"]
+        if welcome.exists { welcome.tap() }
         let skip = app.buttons["host-onboarding-skip"]
         if skip.exists {
             skip.tap()
@@ -80,6 +82,8 @@ final class GatewayUITests: XCTestCase {
         app.launch()
         let update = app.alerts.buttons["Okay"]
         if update.waitForExistence(timeout: 3) { update.tap() }
+        let welcome = app.buttons["host-onboarding-goal-skip"]
+        if welcome.exists { welcome.tap() }
         let skip = app.buttons["host-onboarding-skip"]
         if skip.exists {
             skip.tap()
@@ -117,6 +121,8 @@ final class GatewayUITests: XCTestCase {
         app.launch()
         let update = app.alerts.buttons["Okay"]
         if update.waitForExistence(timeout: 3) { update.tap() }
+        let welcome = app.buttons["host-onboarding-goal-skip"]
+        if welcome.exists { welcome.tap() }
         let skip = app.buttons["host-onboarding-skip"]
         if skip.exists {
             skip.tap()

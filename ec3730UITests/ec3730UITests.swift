@@ -59,6 +59,8 @@ class EC3730UITests: XCTestCase {
         let title = app.staticTexts["host-start-title"]
         XCTAssertEqual(title.label, "What brings you here?")
         XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("1 of 7"))
+        XCTAssertFalse(app.buttons["host-onboarding-skip"].exists, "The first page offers Just show me around instead")
+        XCTAssertFalse(app.buttons["host-onboarding-back"].exists)
         XCTAssertFalse(app.buttons["host-query-submit"].exists)
         XCTAssertFalse(app.staticTexts["host-onboarding-query-instruction"].exists)
         XCTAssertFalse(app.buttons["host-query-history"].isEnabled)
@@ -75,9 +77,13 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.buttons["host-query-submit"].isHittable, "The sticker must leave Lookup tappable")
         XCTAssertFalse(app.buttons["host-companion-guide"].exists, "Answering must not run the demo")
         let back = app.buttons["host-onboarding-back"]
+        XCTAssertTrue(back.isHittable, "Back stays available in the pinned header")
+        XCTAssertTrue(app.buttons["host-onboarding-skip"].isHittable)
         scrollHostOnboardingTo(back)
         back.tap()
         XCTAssertTrue(app.buttons["host-onboarding-goal-troubleshoot"].isSelected)
+        XCTAssertFalse(app.buttons["host-onboarding-skip"].exists)
+        XCTAssertFalse(back.exists)
         XCTAssertFalse(app.staticTexts["host-onboarding-query-instruction"].exists)
         let research = app.buttons["host-onboarding-goal-research"]
         scrollHostOnboardingTo(research)
@@ -123,6 +129,7 @@ class EC3730UITests: XCTestCase {
         app.launch()
         openVC("Host")
         XCTAssertEqual(app.staticTexts["host-start-title"].label, "What brings you here?")
+        XCTAssertFalse(app.buttons["host-onboarding-skip"].exists)
         XCTAssertFalse(app.buttons["host-query-submit"].exists)
         let research = app.buttons["host-onboarding-goal-research"]
         scrollHostOnboardingTo(research)
@@ -333,7 +340,9 @@ class EC3730UITests: XCTestCase {
         let fieldExists = field.exists
         let goalActions = app.otherElements["host-onboarding-goal-actions"]
         let hasGoalActions = goalActions.exists
-        let top = app.navigationBars["Host Guide"].frame.maxY + 32
+        let header = app.otherElements["host-onboarding-header"]
+        let hasHeader = header.exists
+        let top = hasHeader ? header.frame.maxY + 16 : app.navigationBars["Host Guide"].frame.maxY + 32
         // The lookup bar extends above its text field. Start inside the list,
         // clear of the bar's background, so the table receives the drag.
         let visibleBottom = fieldExists ? field.frame.minY : (hasGoalActions ? goalActions.frame.minY : app.frame.maxY - 90)
@@ -342,8 +351,15 @@ class EC3730UITests: XCTestCase {
         let origin = app.coordinate(withNormalizedOffset: .zero)
         for _ in 0 ..< 30 {
             if hasGoalActions, element.isHittable, goalActions.frame.contains(element.frame) { return }
-            if element.isHittable, !requiresFullVisibility || (element.frame.minY >= top - 32 && element.frame.maxY < visibleBottom) { return }
-            let scrollDown = element.exists && !element.frame.isEmpty && element.frame.minY < top - 32
+            if hasHeader, element.isHittable, header.frame.contains(element.frame) { return }
+            let frame = element.frame
+            let fitsInViewport = frame.height <= visibleBottom - top
+            // Oversized controls need their tap center clear of both pinned surfaces.
+            let isVisible = fitsInViewport ? frame.minY >= top - 32 && frame.maxY < visibleBottom
+                : frame.midY >= top && frame.midY < visibleBottom - 16
+            if element.isHittable, !requiresFullVisibility || isVisible { return }
+            let targetY = fitsInViewport ? frame.minY : frame.midY
+            let scrollDown = element.exists && !frame.isEmpty && targetY < top - 32
             origin.withOffset(CGVector(dx: app.frame.midX, dy: scrollDown ? top : bottom))
                 .press(forDuration: 0.05,
                        thenDragTo: origin.withOffset(CGVector(dx: app.frame.midX, dy: scrollDown ? top + distance : bottom - distance)),
@@ -780,9 +796,14 @@ class EC3730UITests: XCTestCase {
         let field = app.textFields["URL"]
         let content = app.tables["host-results-list"]
         XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))
+        let back = app.buttons["host-onboarding-back"]
+        XCTAssertTrue(back.isHittable)
+        let backY = back.frame.minY
         let lastStep = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Compare the free example")).firstMatch
         scrollHostOnboardingTo(lastStep, requiresFullVisibility: false)
         XCTAssertTrue(lastStep.isHittable)
+        XCTAssertTrue(back.isHittable, "Back remains available after scrolling the guide")
+        XCTAssertEqual(back.frame.minY, backY, accuracy: 2)
         XCTAssertTrue(app.staticTexts["host-onboarding-query-instruction"].exists)
         XCTAssertTrue(app.navigationBars["Host Guide"].buttons["host-browse-tools"].isHittable)
         attachScreenshot("Host - inline guide and demo arrow with accessibility text")

@@ -432,11 +432,9 @@ struct HostStartView: View {
     var viewPlans: () -> Void = {}
     var focusDomain: () -> Void = {}
     var continueWithFreeTools: () -> Void = {}
-    var skip: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HostOnboardingProgress(step: flow.step, steps: flow.steps, skip: skip)
             switch flow.step {
             case .welcome:
                 HostWelcomeStep(flow: flow)
@@ -461,11 +459,6 @@ struct HostStartView: View {
                                     viewPlans: viewPlans, focusDomain: focusDomain,
                                     continueWithFreeTools: continueWithFreeTools)
             }
-            if flow.step != .welcome {
-                Button("Back", systemImage: "chevron.left", action: flow.goBack)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("host-onboarding-back")
-            }
         }
         .padding(.horizontal, 8)
         .frame(maxWidth: 480, alignment: .leading)
@@ -474,35 +467,59 @@ struct HostStartView: View {
     }
 }
 
-private struct HostOnboardingProgress: View {
+struct HostOnboardingProgress: View {
     let step: HostOnboardingStep
     let steps: [HostOnboardingStep]
+    let goBack: () -> Void
     let skip: () -> Void
 
     var body: some View {
         let stepNumber = (steps.firstIndex(of: step) ?? 0) + 1
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
+        HStack(spacing: 12) {
+            if step != .welcome {
+                Button("Back", systemImage: "chevron.left", action: goBack)
+                    .labelStyle(.iconOnly)
+                    .font(.title2)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityIdentifier("host-onboarding-back")
+            } else {
+                Color.clear.frame(width: 44, height: 44)
+                    .accessibilityHidden(true)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
                 Text("Step \(stepNumber) of \(steps.count)")
                     .font(.subheadline.bold())
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("host-onboarding-progress")
-                Spacer()
-                Button("Skip Guide", action: skip)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("host-onboarding-skip")
-            }
-            HStack(spacing: 8) {
-                ForEach(steps, id: \.self) { item in
-                    VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(steps, id: \.self) { item in
                         Capsule().fill(steps.prefix(stepNumber).contains(item) ? Color.accentColor : Color.secondary.opacity(0.15))
                             .frame(height: 4)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .accessibilityHidden(true)
             }
-            .accessibilityHidden(true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if step != .welcome {
+                Button("Skip Guide", systemImage: "xmark", action: skip)
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityIdentifier("host-onboarding-skip")
+            } else {
+                Color.clear.frame(width: 44, height: 44)
+                    .accessibilityHidden(true)
+            }
         }
+        .frame(maxWidth: 480)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("host-onboarding-header")
     }
 }
 
