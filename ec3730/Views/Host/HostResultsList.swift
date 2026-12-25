@@ -76,10 +76,10 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     private var collapsed: Set<HostResultRowID> = []
     private var measuredHeights: [Item: CGFloat] = [:]
     private var measuredWidth: CGFloat = 0
-    private var subscriptions: [AnyCancellable] = []
+    private var subscriptions: [String: AnyCancellable] = [:]
     private var preferencesSubscription: AnyCancellable?
     private var storeSubscription: AnyCancellable?
-    private var subscribedModels: [ObjectIdentifier] = []
+    private var subscribedModels: [String: ObjectIdentifier] = [:]
     private var refreshScheduled = false
 
     override func loadView() {
@@ -122,18 +122,19 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         configuration.bottomEdgeInteraction.scrollView = table
         configuration.bottomEdgeInteraction.edge = .bottom
         self.selectedScreen = selectedScreen
-        let models = configuration.sections.map { ObjectIdentifier($0.sectionModel) }
+        let models = Dictionary(uniqueKeysWithValues: configuration.sections.map { ($0.id, ObjectIdentifier($0.sectionModel)) })
         if models != subscribedModels {
-            subscribedModels = models
-            let visible = Set(configuration.sections.map(\.id))
+            let visible = Set(models.keys)
             cachedRows = cachedRows.filter { visible.contains($0.key) }
-            // Header views observe their models directly. Only new result content
-            // needs to invalidate the table's flattened rows and measured heights.
-            subscriptions = configuration.sections.map { section in
-                section.sectionModel.$content.dropFirst()
+            // Preserve subscriptions for unchanged models so section changes cannot
+            // cancel content updates already queued for delivery on the main thread.
+            subscriptions = subscriptions.filter { subscribedModels[$0.key] == models[$0.key] }
+            for section in configuration.sections where subscribedModels[section.id] != models[section.id] {
+                subscriptions[section.id] = section.sectionModel.$content.dropFirst()
                     .receive(on: DispatchQueue.main)
                     .sink { [weak self] _ in self?.contentDidChange(in: section.id) }
             }
+            subscribedModels = models
         }
         refresh()
     }

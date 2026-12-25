@@ -1,7 +1,19 @@
+import SwiftUI
+import UIKit
 import XCTest
 @testable import ec3730
 
 final class HostResultRowsTests: XCTestCase {
+    @MainActor
+    func testPendingResultSurvivesReordering() async throws {
+        try await assertPendingResultSurvivesSectionChange { $0.reverse() }
+    }
+
+    @MainActor
+    func testPendingResultSurvivesHidingAnotherTool() async throws {
+        try await assertPendingResultSurvivesSectionChange { $0.removeLast() }
+    }
+
     func testDuplicateRecordsKeepDistinctIdentitiesAcrossContentUpdates() {
         let records = Array(repeating: CopyCellType.row(title: "Record", content: "example.com"), count: 500)
         let original = HostResultRow.flattened([.multiple(title: "Domains", contents: records)], section: "discovery", collapsed: [])
@@ -35,5 +47,49 @@ final class HostResultRowsTests: XCTestCase {
         XCTAssertEqual(parentCollapsed.last?.id, expanded.last?.id)
         let reopened = HostResultRow.flattened(contents, section: "card", collapsed: [inner])
         XCTAssertEqual(reopened.map(\.id), nestedCollapsed.map(\.id))
+    }
+
+    @MainActor
+    private func assertPendingResultSurvivesSectionChange(_ change: (inout [HostViewSection]) -> Void,
+                                                          file: StaticString = #filePath, line: UInt = #line) async throws {
+        let host = try HostViewModel(defaults: XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+        let first = LocalDnsModel()
+        first.content = [.row(title: "Address", content: "192.0.2.1")]
+        let second = UrlParsedModel()
+        second.content = [.row(title: "Host", content: "example.com")]
+        let sections = [first, second].map { HostViewSection(model: host, sectionModel: $0) }
+        let keys = [first, second].map { HostViewSection.expansionKey($0) }
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer {
+            for (key, value) in zip(keys, saved) { UserDefaults.standard.set(value, forKey: key) }
+        }
+        for key in keys { UserDefaults.standard.set(true, forKey: key) }
+        var configuration = HostResultsList(sections: sections, preamble: nil, header: { _ in AnyView(EmptyView()) },
+                                            lookupURL: nil, toolOverrides: .init(), demoSheet: DemoSheet(),
+                                            bottomOverlayHeight: 0, bottomEdgeInteraction: UIScrollEdgeElementContainerInteraction())
+        let controller = HostResultsController()
+        controller.update(configuration, selectedScreen: .constant(.host))
+        let table = try XCTUnwrap(controller.view as? UITableView)
+        await waitForPendingUpdates()
+        XCTAssertEqual(table.numberOfRows(inSection: 0), 2, file: file, line: line)
+
+        // Change the sections before ReceiveOn delivers the result notification.
+        first.content = [.row(title: "Address", content: "192.0.2.2"), .row(title: "Address", content: "192.0.2.3")]
+        change(&configuration.sections)
+        controller.update(configuration, selectedScreen: .constant(.host))
+        await waitForPendingUpdates()
+        let index = try XCTUnwrap(configuration.sections.firstIndex { $0.sectionModel === first })
+        XCTAssertEqual(table.numberOfRows(inSection: index), 3,
+                       "Both new addresses must appear below the header", file: file, line: line)
+    }
+
+    @MainActor
+    private func waitForPendingUpdates() async {
+        let updated = expectation(description: "Queued result notifications and table refresh complete")
+        // Content delivery schedules a second main-queue block to refresh the table.
+        DispatchQueue.main.async {
+            DispatchQueue.main.async { updated.fulfill() }
+        }
+        await fulfillment(of: [updated], timeout: 2)
     }
 }
