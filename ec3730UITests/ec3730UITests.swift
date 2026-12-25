@@ -8,6 +8,7 @@
 
 import Network
 import StoreKitTest
+import UIKit
 import XCTest
 
 class EC3730UITests: XCTestCase {
@@ -836,8 +837,14 @@ class EC3730UITests: XCTestCase {
             self.app.frame.width > self.app.frame.height
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
-        XCTAssertFalse(app.staticTexts["host-onboarding-query-instruction"].exists,
-                       "The large callout must not cover the domain field in compact landscape")
+        let instruction = app.staticTexts["host-onboarding-query-instruction"]
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertFalse(instruction.exists, "The large callout must not cover the domain field in compact landscape")
+        } else {
+            XCTAssertTrue(instruction.exists, "iPad has room to keep the callout in landscape")
+            XCTAssertLessThanOrEqual(instruction.frame.maxY, field.frame.minY,
+                                     "Keep the callout above the domain field")
+        }
         XCTAssertTrue(app.buttons["host-credit-estimate"].label.contains("Free now"))
         XCTAssertTrue(app.buttons["host-query-submit"].isHittable, "The arrow must not intercept Lookup")
         var previousFrame = CGRect.null

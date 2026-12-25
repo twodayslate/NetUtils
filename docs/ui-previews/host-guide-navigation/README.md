@@ -1,6 +1,6 @@
 # Host guide navigation: before and after
 
-Native iPhone 17 and 11-inch iPad Pro (M5) simulator captures on iOS 27.3 for PR #227. Before uses the PR base, `abf4cba`; after uses `4ae42f4`. Each pair uses the same device, light appearance, standard text size, a 9:41 clock, and the example.com guide with only local URL parsing enabled. No lookup is performed during capture.
+Native iPhone 17 and 11-inch iPad Pro (M5) simulator captures on iOS 27.3 for PR #227. Before uses the PR base, `abf4cba`; after uses `247e7dd`. Each pair uses the same device, light appearance, standard text size, a 9:41 clock, and the example.com guide with only local URL parsing enabled. No lookup is performed during capture.
 
 ## Welcome page — iPhone
 
@@ -20,15 +20,15 @@ The wider layout also shows the removal of the complete “Saved on this device.
 
 ## Navigation at the start of a page — iPhone
 
-Back moves into an AFT-style header beside progress. Later pages use a close control for Skip Guide.
+Back sits immediately to the left of the step text, with Skip Guide kept as a text button on the right. The progress bars span the full header width underneath.
 
 | Before | After |
 | --- | --- |
-| <img src="before-iphone-demo-top.png" alt="Before: demo page with inline progress and text Skip Guide" width="320"> | <img src="after-iphone-demo-top.png" alt="After: demo page with a top Back chevron, progress, and close control" width="320"> |
+| <img src="before-iphone-demo-top.png" alt="Before: demo page with inline progress and text Skip Guide" width="320"> | <img src="after-iphone-demo-top.png" alt="After: demo page with Back beside the step text, text Skip Guide, and full-width progress below" width="320"> |
 
 ## Navigation after scrolling — iPhone
 
-Before, Back was at the bottom of the page and progress scrolled away. After, Back, progress, and the close control stay pinned above the scrolling content; the bottom Back button is removed.
+Before, Back was at the bottom of the page and progress scrolled away. After, Back, progress, and Skip Guide stay pinned above the scrolling content; the bottom Back button is removed.
 
 | Before | After |
 | --- | --- |
@@ -36,18 +36,18 @@ Before, Back was at the bottom of the page and progress scrolled away. After, Ba
 
 ## Skip confirmation — iPhone
 
-The confirmation is attached to the initiating close control. The system places the popover to its left in this layout, with the arrow pointing to the control.
+The confirmation is attached directly to the Skip Guide text button, with its arrow pointing to that button.
 
 | Before | After |
 | --- | --- |
-| <img src="before-iphone-skip-confirmation.png" alt="Before: iPhone skip confirmation pointing into the Host page" width="320"> | <img src="after-iphone-skip-confirmation.png" alt="After: iPhone skip confirmation pointing at the close control" width="320"> |
+| <img src="before-iphone-skip-confirmation.png" alt="Before: iPhone skip confirmation pointing into the Host page" width="320"> | <img src="after-iphone-skip-confirmation.png" alt="After: iPhone skip confirmation pointing at the Skip Guide text button" width="320"> |
 
 ## Skip confirmation — iPad
 
-The popover now opens below the close control with its arrow pointing to that control, instead of using the whole Host page as its source.
+The popover points to the Skip Guide text button instead of using the whole Host page as its source.
 
 | Before | After |
 | --- | --- |
-| <img src="before-ipad-skip-confirmation.png" alt="Before: iPad skip confirmation pointing into the Host page" width="320"> | <img src="after-ipad-skip-confirmation.png" alt="After: iPad skip confirmation pointing at the close control" width="320"> |
+| <img src="before-ipad-skip-confirmation.png" alt="Before: iPad skip confirmation pointing into the Host page" width="320"> | <img src="after-ipad-skip-confirmation.png" alt="After: iPad skip confirmation pointing at the Skip Guide text button" width="320"> |
 
 The accompanying documentation and UI-test changes support these behaviors and have no separate visual state.
