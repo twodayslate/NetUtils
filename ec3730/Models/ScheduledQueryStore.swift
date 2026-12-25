@@ -38,6 +38,10 @@ final class ScheduledQueryStore {
         self.beginForegroundExecution = beginForegroundExecution
         do {
             queries = try JSONDecoder().decode([ScheduledQuery].self, from: Data(contentsOf: storageURL))
+            // Apply before the first foreground or background wake, even if storage is read-only.
+            for index in queries.indices where queries[index].needsPricingReview {
+                queries[index].isEnabled = false
+            }
         } catch CocoaError.fileReadNoSuchFile {
             queries = []
         } catch {
@@ -49,6 +53,7 @@ final class ScheduledQueryStore {
     @discardableResult
     func save(_ query: ScheduledQuery) -> Bool {
         var query = query
+        if query.isEnabled { query.reviewedExampleOnlyPricing = true }
         var updated = queries
         if let index = updated.firstIndex(where: { $0.id == query.id }) {
             if query.nextRun != updated[index].nextRun || query.frequency != updated[index].frequency {

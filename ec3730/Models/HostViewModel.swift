@@ -96,6 +96,25 @@ class HostViewModel: ObservableObject {
         }
     }
 
+    func applyToolPreset(freeOnly: Bool) {
+        guard !isQuerying else { return }
+        var preferences = savedToolPreferences
+        preferences.includeAllTools()
+        defaults.set(preferences.rawValue, forKey: HostToolPreferences.defaultsKey)
+        let available = HostSectionModel.availableModels()
+        disabledTools = available.filter { freeOnly && $0.service.creditServiceID != nil }.map(\.service.name)
+        let included = Set(sections.map(\.sectionModel.service.name))
+        hiddenTools.removeAll { included.contains($0) }
+    }
+
+    /// Credit cost can be zero even when hosted tools still provide their full data.
+    func hasPaidTools(toolOverrides: HostToolPreferences = .init()) -> Bool {
+        sections.contains {
+            $0.sectionModel.service.creditServiceID != nil
+                && configuration(for: $0.sectionModel, overrides: toolOverrides)?.isEnabled != false
+        }
+    }
+
     func moveVisibleTool(_ name: String, by offset: Int) {
         let visible = visibleSections
         guard let index = visible.firstIndex(where: { $0.sectionModel.service.name == name }),
@@ -121,12 +140,15 @@ class HostViewModel: ObservableObject {
         }
         ordered_sections.append(contentsOf: all_sections)
 
+        let existing = Dictionary(uniqueKeysWithValues: sections.map { ($0.sectionModel.service.name, $0) })
         sections = ordered_sections.map {
-            HostViewSection(model: self, sectionModel: $0)
+            existing[$0.service.name] ?? HostViewSection(model: self, sectionModel: $0)
         }
     }
 
     @Published var isQuerying: Bool = false
+    /// Keep the start page visible until a lookup actually passes the credit check.
+    @Published private(set) var hasStartedLookup = false
 
     private var latestRequestID: UUID?
     private var queryTasks = [Task<Error?, Never>]()
@@ -181,6 +203,7 @@ class HostViewModel: ObservableObject {
             return
         }
 
+        hasStartedLookup = true
         let tasks: [Task<Error?, Never>] = sections.map { section in
             Task {
                 guard !Task.isCancelled, self.latestRequestID == requestID else { return nil }

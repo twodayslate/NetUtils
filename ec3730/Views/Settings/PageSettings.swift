@@ -27,6 +27,9 @@ struct PageSettingsSection: View {
 struct PageSettings: View {
     let page: ScreenId
     @Environment(\.pageLayout) private var layout
+    @Environment(\.selectedScreen) private var selectedScreen
+    @Environment(\.pageNavigation) private var navigation
+    @AppStorage(HostOnboardingPreferences.showFullKey) private var showFullHostOnboarding = false
 
     var body: some View {
         List {
@@ -49,6 +52,26 @@ struct PageSettings: View {
                         SimpleIconLabel(systemImage: "calendar.badge.clock", text: "Scheduled Queries")
                     }
                     .accessibilityIdentifier("host-schedules-settings")
+                }
+                Section {
+                    Button {
+                        let defaults = UserDefaults.standard
+                        defaults.set(defaults.integer(forKey: HostOnboardingPreferences.replayKey) + 1,
+                                     forKey: HostOnboardingPreferences.replayKey)
+                        showFullHostOnboarding = true
+                        if layout.wrappedValue.isVisible(.host) {
+                            selectedScreen.wrappedValue = .host
+                        } else {
+                            navigation?.open(.host)
+                        }
+                    } label: {
+                        SimpleIconLabel(systemImage: "arrow.counterclockwise.circle", text: "Show Onboarding Again")
+                    }
+                    .accessibilityIdentifier("host-show-onboarding")
+                } header: {
+                    Text("Onboarding")
+                } footer: {
+                    Text("Revisit the full introduction, the free example, and tool choices on Host.")
                 }
             }
         }

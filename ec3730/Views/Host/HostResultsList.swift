@@ -12,6 +12,7 @@ struct HostResultsList: UIViewControllerRepresentable {
     var demoSheet: DemoSheet
     var bottomOverlayHeight: CGFloat
     var bottomEdgeInteraction: UIScrollEdgeElementContainerInteraction
+    var isCoveredByOnboarding = false
     @Environment(\.selectedScreen) private var selectedScreen
 
     func makeUIViewController(context _: Context) -> HostResultsController {
@@ -83,7 +84,8 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     private var refreshScheduled = false
 
     override func loadView() {
-        view = table
+        view = UIView()
+        table.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         table.backgroundColor = .clear
         table.accessibilityIdentifier = "host-results-list"
         table.separatorStyle = .none
@@ -95,7 +97,6 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         table.keyboardDismissMode = .onDrag
         table.topEdgeEffect.style = .soft
         table.bottomEdgeEffect.style = .soft
-        setContentScrollView(table, for: .all)
         table.delegate = self
         table.register(UITableViewCell.self, forCellReuseIdentifier: "result")
         dataSource = UITableViewDiffableDataSource(tableView: table) { [weak self] table, indexPath, item in
@@ -114,6 +115,18 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     func update(_ configuration: HostResultsList, selectedScreen: Binding<ScreenId>) {
         loadViewIfNeeded()
         self.configuration = configuration
+        // SwiftUI manages the controller's root view. Keep the table and its scroll
+        // position, but detach it so covered cells cannot receive accessibility focus.
+        if configuration.isCoveredByOnboarding {
+            if table.superview != nil {
+                setContentScrollView(nil, for: .all)
+                table.removeFromSuperview()
+            }
+        } else if table.superview == nil {
+            table.frame = view.bounds
+            view.addSubview(table)
+            setContentScrollView(table, for: .all)
+        }
         // SwiftUI's safeAreaBar positions the query controls, while UIKit owns
         // the scroll insets of this full-height representable.
         if additionalSafeAreaInsets.bottom != configuration.bottomOverlayHeight {

@@ -70,6 +70,10 @@ private struct ScheduledQueryRow: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+            if query.needsPricingReview {
+                Label("Review changes to free lookups", systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+            }
             if let result = query.lastResult { Text(result.title).font(.caption).foregroundStyle(.secondary) }
         }
     }
@@ -101,6 +105,10 @@ struct ScheduledQueryEditorView: View {
                 Text(query.url.absoluteString).textSelection(.enabled)
                 Text("\(selectedTools.count) tools saved")
                     .foregroundStyle(.secondary)
+                if query.needsPricingReview {
+                    Text("This address is no longer a free example. Hosted tools may use credits on each run. Review the saved tools before enabling this schedule again.")
+                        .foregroundStyle(.secondary)
+                }
             }
             Section {
                 Toggle("Enabled", isOn: Binding(get: { query.isEnabled }, set: { draft.setEnabled($0) }))

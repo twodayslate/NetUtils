@@ -222,7 +222,7 @@ final class ScheduledQueryTests: XCTestCase {
 
     func testFreeCachedSchedulesRunWithoutLoadingBalance() async throws {
         var query = makeQuery(tools: [.whois])
-        query.url = try XCTUnwrap(URL(string: "https://google.com"))
+        query.url = try XCTUnwrap(URL(string: "https://example.com"))
         let section = ScheduledTestSection(tool: .whois)
         var saves = 0
         let result = await ScheduledQueryRunner.run(query, loadBalance: {
@@ -235,12 +235,46 @@ final class ScheduledQueryTests: XCTestCase {
         XCTAssertEqual(saves, 1)
     }
 
+    func testFormerFreeSchedulesWaitForReviewBeforeRunningHostedTools() async throws {
+        var hosted = makeQuery(tools: [.whois])
+        hosted.url = try XCTUnwrap(URL(string: "https://GOOGLE.com:443"))
+        var local = makeQuery(tools: [.urlParse])
+        local.url = hosted.url
+        var paid = makeQuery(tools: [.whois])
+        paid.url = try XCTUnwrap(URL(string: "https://google.com/other"))
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode([hosted, local, paid])) as? [[String: Any]])
+        for index in legacy.indices { legacy[index].removeValue(forKey: "reviewedExampleOnlyPricing") }
+        try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: legacy).write(to: storageURL)
+
+        var runs = [UUID]()
+        let store = makeStore { query in
+            runs.append(query.id)
+            return .completed
+        }
+        _ = await store.runDueQueries()
+        XCTAssertEqual(Set(runs), [local.id, paid.id])
+        var paused = try XCTUnwrap(store.queries.first { $0.id == hosted.id })
+        XCTAssertFalse(paused.isEnabled)
+        XCTAssertTrue(paused.needsPricingReview)
+        XCTAssertNil(paused.lastAttempt)
+        paused.isEnabled = true
+        XCTAssertTrue(store.save(paused))
+        let reopened = makeStore { query in
+            runs.append(query.id)
+            return .completed
+        }
+        _ = await reopened.runDueQueries()
+        XCTAssertEqual(runs.last, hosted.id)
+        XCTAssertFalse(try XCTUnwrap(reopened.queries.first { $0.id == hosted.id }).needsPricingReview)
+    }
+
     func testCreditGateUsesTotalSavedOptionCosts() async throws {
         let model = HostViewModel(defaults: defaults)
         model.disabledTools = HostTool.allCases.filter { ![HostTool.reputation, .whois].contains($0) }.map(\.serviceName)
         var overrides = HostToolPreferences()
         try overrides.set("full", for: .reputation, option: XCTUnwrap(HostTool.reputation.options.first { $0.id == "mode" }))
-        let query = try ScheduledQuery(url: XCTUnwrap(URL(string: "https://example.com")), nextRun: .now, model: model, overrides: overrides)
+        let query = try ScheduledQuery(url: XCTUnwrap(URL(string: "https://example.net")), nextRun: .now, model: model, overrides: overrides)
         let reputation = ScheduledTestSection(tool: .reputation)
         let whois = ScheduledTestSection(tool: .whois)
         let result = await ScheduledQueryRunner.run(query, loadBalance: { 2340 }, availableModels: { [reputation, whois] }, saveResults: { _, _ in XCTFail("Unexpected history") })

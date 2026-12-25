@@ -59,6 +59,15 @@ struct ScheduledQuery: Codable, Equatable, Identifiable {
     let settings: String
     var lastAttempt: Date?
     var lastResult: RunResult?
+    /// Older schedules were saved when hosted tools on several other URLs were free.
+    var reviewedExampleOnlyPricing: Bool? = true
+
+    var needsPricingReview: Bool {
+        guard reviewedExampleOnlyPricing != true, CachedLookupPolicy.wasRemovedFromFreeCache(url) else { return false }
+        return toolIDs().compactMap(HostTool.init(rawValue:)).contains { tool in
+            tool.isPaid && configuration(for: tool).usesDefaultRequestSettings
+        }
+    }
 
     @MainActor
     init(url: URL, nextRun: Date, frequency: Frequency = .daily,

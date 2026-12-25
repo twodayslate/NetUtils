@@ -42,14 +42,21 @@ class PurchaseTableViewController: UITableViewController {
     func buy(_ product: Product) {
         Task {
             do {
-                if try await store.purchase(product) == .pending {
+                switch try await store.purchase(product) {
+                case .purchased:
+                    didPurchase(product)
+                case .pending:
                     alert(with: "Your purchase is pending approval.")
+                case .cancelled:
+                    break
                 }
             } catch {
                 alert(with: error)
             }
         }
     }
+
+    func didPurchase(_: Product) {}
 }
 
 final class DataFeedsTableViewController: PurchaseTableViewController {
