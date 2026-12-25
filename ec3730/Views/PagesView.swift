@@ -12,6 +12,8 @@ struct PagesView: View {
         SimplePageGrid(layout: layout.shared) { page in
             tile(page)
         }
+        .pageAccessibilityLabel { $0.title }
+        .pageAccessibilityIdentifier { "launch-page-\($0.pageID)" }
         .navigationTitle("Pages")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -56,6 +58,7 @@ struct PagesView: View {
         .contextMenu {
             SimplePageTabVisibilityButton(page, layout: layout.shared)
             SimplePageGridVisibilityButton(page, layout: layout.shared)
+            SimplePageEditButton()
         }
     }
 }
