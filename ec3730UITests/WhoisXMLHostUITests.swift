@@ -11,6 +11,9 @@ final class WhoisXMLHostUITests: XCTestCase {
             app.alerts.buttons["Okay"].tap()
         }
         XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 10))
+        let continueGuide = app.buttons["host-onboarding-goal-skip"]
+        XCTAssertTrue(continueGuide.waitForExistence(timeout: 5))
+        continueGuide.tap()
         let lookup = app.buttons["Lookup"]
         XCTAssertTrue(lookup.waitForExistence(timeout: 5))
         lookup.tap()
