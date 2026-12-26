@@ -61,8 +61,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     }
 
     private struct SectionState: Equatable {
-        var model: ObjectIdentifier
-        var isReplay: Bool
+        var resultID: HostViewSection.ResultID
         var expanded: Bool
         var canQuery: Bool
         var creditCost: Int
@@ -78,7 +77,6 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     private var sectionStates: [String: SectionState] = [:]
     private var changedContent: Set<String> = []
     private var changedItems: Set<Item> = []
-    private var collapsed: Set<HostResultRowID> = []
     private var measuredHeights: [Item: CGFloat] = [:]
     private var measuredWidth: CGFloat = 0
     private var subscriptions: [String: AnyCancellable] = [:]
@@ -171,7 +169,6 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     private func contentDidChange(in section: String) {
         cachedRows[section] = nil
         changedContent.insert(section)
-        collapsed = collapsed.filter { $0.section != section }
         measuredHeights = measuredHeights.filter { item, _ in
             if case let .result(id) = item { return id.section != section }
             return item != .header(section) && item != .purchase(section)
@@ -229,7 +226,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 configuration.toolOverrides.configuration(for: $0, inheriting: defaults)
             }
             let canQuery = model.usesFreeCache(for: configuration.lookupURL, configuration: settings) || model.canQuery
-            let state = SectionState(model: ObjectIdentifier(model), isReplay: section.isReplay, expanded: expanded, canQuery: canQuery,
+            let state = SectionState(resultID: section.resultID, expanded: expanded, canQuery: canQuery,
                                      creditCost: model.creditCost(for: configuration.lookupURL, configuration: settings))
             nextStates[section.id] = state
             if let previous = sectionStates[section.id], previous != state {
@@ -237,7 +234,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 reconfigure.insert(.purchase(section.id))
                 measuredHeights[.header(section.id)] = nil
                 measuredHeights[.purchase(section.id)] = nil
-                if previous.model != state.model {
+                if previous.resultID != state.resultID {
                     cachedRows[section.id] = nil
                     changedContent.insert(section.id)
                 }
@@ -250,7 +247,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 if let cached = cachedRows[section.id] {
                     flattened = cached
                 } else {
-                    flattened = HostResultRow.flattened(model.content, section: section.id, collapsed: collapsed)
+                    flattened = HostResultRow.flattened(model.content, section: section.id, collapsed: model.collapsedGroups)
                     cachedRows[section.id] = flattened
                 }
                 for row in flattened { rows[row.id] = row }
@@ -328,16 +325,18 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 return
             }
             if case let .multiple(title, _) = row.value {
+                guard let section = sections[id.section] else { return }
+                let model = section.sectionModel
                 content = AnyView(HostResultGroupHeader(title: title, value: row.value,
-                                                        expanded: Binding(get: { [weak self] in
-                                                            self?.collapsed.contains(id) == false
+                                                        expanded: Binding(get: {
+                                                            !model.collapsedGroups.contains(id)
                                                         }, set: { [weak self] expanded in
-                                                            guard let self else { return }
-                                                            if expanded { collapsed.remove(id) } else { collapsed.insert(id) }
+                                                            guard let self, sections[id.section]?.sectionModel === model else { return }
+                                                            if expanded { model.collapsedGroups.remove(id) } else { model.collapsedGroups.insert(id) }
                                                             cachedRows[id.section] = nil
                                                             changedItems.insert(.result(id))
                                                             refresh()
-                                                        })))
+                                                        })).id(section.resultID))
             } else {
                 content = AnyView(row.value)
             }

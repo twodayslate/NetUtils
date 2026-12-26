@@ -179,8 +179,7 @@ struct HostView: View {
                 HostResultsList(sections: results,
                                 preamble: showsStart ? nil : listPreamble(for: results), header: { section in
                                     AnyView(section.listHeader
-                                        // A reused cell can keep the previous context menu for the same tool.
-                                        .id(section.isReplay)
+                                        .id(section.resultID)
                                         .environment(\.hostUsesFreeCache, section.sectionModel.usesFreeCache(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: requestOptions)))
                                         .environment(\.hostToolCreditCost, section.sectionModel.creditCost(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: requestOptions)))
                                         .onDrag {
@@ -696,6 +695,7 @@ final class HostPageState {
             let source = section.sectionModel
             guard let copy = copies[source.service.name] else { continue }
             copy.content = source.content
+            copy.collapsedGroups = source.collapsedGroups
             copy.dataToCopy = source.dataToCopy
             copy.latestData = source.latestData
             copy.latestQueriedUrl = source.latestQueriedUrl
@@ -734,12 +734,5 @@ final class HostPageState {
         }
         let url = CachedLookupPolicy.inputURL(demo ? CachedLookupPolicy.exampleInput : text)
         return LookupRequest(url: url, options: options, isDemo: demo)
-    }
-}
-
-@MainActor
-private extension HostSectionModel {
-    var isExampleResult: Bool {
-        latestData != nil && CachedLookupPolicy.target(for: latestQueriedUrl, configuration: querySettings) != nil
     }
 }

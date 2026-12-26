@@ -4,7 +4,17 @@ import SwiftUI
 
 class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
     @MainActor
-    @Published var content = [CopyCellType]()
+    @Published var content = [CopyCellType]() {
+        didSet { collapsedGroups.removeAll() }
+    }
+
+    /// Row paths are meaningful only within this result's current content.
+    @MainActor var collapsedGroups = Set<HostResultRowID>()
+
+    @MainActor
+    var isExampleResult: Bool {
+        latestData != nil && CachedLookupPolicy.target(for: latestQueriedUrl, configuration: querySettings) != nil
+    }
 
     @MainActor
     @Published var isVisible = false

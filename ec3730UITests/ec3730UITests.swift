@@ -177,6 +177,88 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(app.textFields["URL"].isEnabled)
     }
 
+    func testHostOnboardingFocusFollowsTheDisplayedDomain() {
+        launchHostWithURLParsing()
+        let submit = app.buttons["host-query-submit"]
+        submit.tap()
+        let next = app.buttons["host-companion-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        for _ in 3 ... 6 { next.tap() }
+        app.textFields["URL"].clearAndEnterText("example.net/personal")
+        submit.tap()
+        let table = app.tables["host-results-list"]
+        XCTAssertTrue(table.staticTexts["example.net"].waitForExistence(timeout: 5))
+        app.buttons["host-companion-back"].tap()
+        XCTAssertTrue(table.staticTexts["example.com"].waitForExistence(timeout: 5))
+        attachScreenshot("Host - restored domain before Focus")
+        let parser = app.otherElements["host-tool-Parse URL"]
+        parser.press(forDuration: 1)
+        app.buttons["Focus"].tap()
+        let title = app.navigationBars["Parse URL"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        attachScreenshot("Host - focus on saved demo")
+        XCTAssertFalse(app.staticTexts["example.net"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["example.com"].firstMatch.exists)
+        title.buttons.firstMatch.tap()
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap()
+        XCTAssertTrue(table.staticTexts["example.net"].waitForExistence(timeout: 5))
+        parser.press(forDuration: 1)
+        app.buttons["Focus"].tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        attachScreenshot("Host - focus on personal after restoring demo")
+        XCTAssertTrue(app.staticTexts["example.net"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["example.com"].firstMatch.exists)
+    }
+
+    func testHostOnboardingKeepsNestedGroupsSeparate() {
+        launchHostWithURLParsing()
+        app.buttons["host-onboarding-skip"].tap()
+        app.sheets["Skip the guide?"].buttons["Skip Guide"].firstMatch.tap()
+        let field = app.textFields["URL"]
+        let submit = app.buttons["host-query-submit"]
+        field.clearAndEnterText("https://example.com/")
+        submit.tap()
+        let group = app.buttons["Path Components"]
+        let table = app.tables["host-results-list"]
+        XCTAssertTrue(group.waitForExistence(timeout: 5))
+        XCTAssertEqual(group.value as? String, "Expanded")
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["host-guide"].tap()
+        let next = app.buttons["host-companion-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        for _ in 2 ... 6 { next.tap() }
+        field.clearAndEnterText("example.net/red/blue")
+        submit.tap()
+        XCTAssertTrue(table.staticTexts["example.net"].waitForExistence(timeout: 5))
+        XCTAssertEqual(group.value as? String, "Expanded")
+        group.tap()
+        XCTAssertEqual(group.value as? String, "Collapsed")
+        attachScreenshot("Host - personal path collapsed")
+        app.buttons["host-companion-back"].tap()
+        XCTAssertTrue(table.staticTexts["example.com"].waitForExistence(timeout: 5))
+        attachScreenshot("Host - back to original path group")
+        XCTAssertEqual(group.value as? String, "Expanded", "The personal lookup changed the restored example")
+        next.tap()
+        XCTAssertTrue(table.staticTexts["example.net"].waitForExistence(timeout: 5))
+        XCTAssertEqual(group.value as? String, "Collapsed")
+    }
+
+    func testHostOnboardingRevealsHiddenDemoWithoutChangingFilters() {
+        app.launchArguments += ["-hostviewmodel.hiddenTools", #"("Parse URL")"#]
+        launchHostWithURLParsing()
+        app.buttons["host-query-submit"].tap()
+        let guide = app.buttons["host-companion-guide"]
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        XCTAssertTrue(guide.label.contains("Email"))
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
+        attachScreenshot("Host - first demo with hidden selection")
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
+        app.buttons["host-finish-onboarding"].tap()
+        XCTAssertTrue(app.staticTexts["All Tools Hidden"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.otherElements["host-tool-Parse URL"].exists)
+    }
+
     private func replayHostDemo() {
         launchHostWithURLParsing()
         let submit = app.buttons["host-query-submit"]

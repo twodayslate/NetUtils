@@ -199,3 +199,33 @@ With all personal tools disabled, run the demo, submit a personal lookup on step
 | Reviewed build | After |
 | --- | --- |
 | <img src="review-parser-filter.png" alt="The temporary Parse URL result remains visible after Hide Tool" width="320"> | <img src="after-parser-filter.png" alt="The temporary result is hidden on step 6 and Show All Tools is available" width="320"> |
+
+## Switching between domains
+
+These screenshots compare `364bb0a` with the fixes on the iPhone 17 simulator.
+
+### Focus and Share after Back
+
+Look up `example.net/personal` on step 7, tap Back and choose **Focus** on Parse URL. The table shows `example.com` in both builds. Focus now shows the same host and path as the table.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-result-focus.png" alt="Focus shows the personal host example.net and the path /personal" width="320"> | <img src="after-result-focus.png" alt="Focus shows example.com and its empty path" width="320"> |
+
+A separate simulator check captured the text passed to **Share** using a temporary test view. The URL changed from `https://example.net/personal` to `https://example.com`. No data was sent.
+
+### First demo with hidden tools
+
+With only Parse URL enabled and hidden, run the demo. The guide now shows the successful result on step 3. Closing it restores the personal filter.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-first-hidden.png" alt="All Tools Hidden and another Try example.com for Free button" width="320"> | <img src="after-first-hidden.png" alt="The first example.com result is visible above the Email guide" width="320"> |
+
+### Nested groups after Back
+
+Start with `https://example.com/` and leave Path Components expanded. Collapse Path Components for `example.net/red/blue` on step 7, then tap Back. The example keeps its group open. Next returns to the collapsed personal group.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-result-groups.png" alt="Path Components is collapsed for the saved example" width="320"> | <img src="after-result-groups.png" alt="The example's Path Components group stays expanded and shows the root path" width="320"> |

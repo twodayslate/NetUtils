@@ -37,6 +37,16 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
     private var rendersContent = true
     let isReplay: Bool
 
+    /// A tool keeps its position across lookups, but its actions belong to one result.
+    struct ResultID: Hashable {
+        let model: ObjectIdentifier
+        let isReplay: Bool
+    }
+
+    var resultID: ResultID {
+        ResultID(model: ObjectIdentifier(sectionModel), isReplay: isReplay)
+    }
+
     static func expansionKey(_ model: HostSectionModel) -> String {
         "\(Self.self).isExpanded." + model.service.name
     }

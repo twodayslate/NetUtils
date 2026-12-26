@@ -47,6 +47,39 @@ final class HostResultRowsTests: XCTestCase {
     }
 
     @MainActor
+    func testSavedExampleKeepsItsOwnActionsAndCollapsedGroups() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = HostViewModel(defaults: defaults)
+        host.sections = host.sections.filter { $0.sectionModel.service.hostTool == .urlParse }
+        let draft = HostPageState(defaults: defaults)
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("https://example.com/"))
+        let personal = try XCTUnwrap(CachedLookupPolicy.inputURL("example.net/personal"))
+        await host.query(url: example)
+        let parser = try XCTUnwrap(host.sections.first)
+        let group = HostResultRowID(section: parser.id, path: [3])
+        parser.sectionModel.collapsedGroups.insert(group)
+        let original = parser.sectionModel.dataToCopy
+        draft.rememberExample(in: host)
+        await host.query(url: personal)
+
+        let saved = try XCTUnwrap(draft.results(in: host, demo: true).first)
+        let live = try XCTUnwrap(draft.results(in: host, demo: false).first)
+        XCTAssertEqual(saved.id, live.id)
+        XCTAssertNotEqual(saved.resultID, live.resultID)
+        XCTAssertEqual(saved.sectionModel.dataToCopy, original)
+        XCTAssertNotEqual(live.sectionModel.dataToCopy, original)
+        XCTAssertEqual(saved.sectionModel.collapsedGroups, [group])
+        XCTAssertTrue(live.sectionModel.collapsedGroups.isEmpty)
+        saved.sectionModel.collapsedGroups.remove(group)
+        live.sectionModel.collapsedGroups.insert(group)
+        XCTAssertTrue(saved.sectionModel.collapsedGroups.isEmpty)
+        await host.query(url: personal)
+        XCTAssertTrue(live.sectionModel.collapsedGroups.isEmpty)
+    }
+
+    @MainActor
     func testBackRestoresTemporaryParserWithoutEnablingPersonalTools() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

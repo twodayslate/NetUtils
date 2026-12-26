@@ -105,6 +105,30 @@ final class CachedLookupTests: XCTestCase {
         }
     }
 
+    func testFirstDemoRevealsHiddenResultsOnlyWhenVisibleToolsFail() async throws {
+        try await withFixture {
+            for expires in [false, true] {
+                let suite = UUID().uuidString
+                let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+                defer { defaults.removePersistentDomain(forName: suite) }
+                let hidden = [HostTool.urlParse.serviceName]
+                defaults.set(hidden, forKey: HostViewModel.hiddenToolsKey)
+                let host = HostViewModel(defaults: defaults, demoCatalog: { [UrlParsedModel(), WhoisXmlDnsSectionModel()] })
+                host.sections = host.sections.filter { [.urlParse, .dns].contains($0.sectionModel.service.hostTool) }
+                let draft = HostPageState(defaults: defaults)
+                let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+                CacheTestProtocol.mode = expires ? .expired : .hit
+                await host.query(url: example, useDemoFallback: true)
+                XCTAssertTrue(draft.hasExampleResults(in: host))
+                let visible = draft.results(in: host, demo: true)
+                XCTAssertEqual(visible.map(\.sectionModel.service.hostTool), [expires ? .urlParse : .dns])
+                XCTAssertEqual(draft.results(in: host, demo: false).map(\.sectionModel.service.hostTool), [.dns])
+                XCTAssertEqual(host.hiddenTools, hidden)
+                XCTAssertEqual(defaults.stringArray(forKey: HostViewModel.hiddenToolsKey), hidden)
+            }
+        }
+    }
+
     func testDemoRerunReplacesOldRowsEvenWhenTheDNSCacheExpires() async throws {
         try await withFixture {
             let suite = UUID().uuidString

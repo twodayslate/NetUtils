@@ -243,8 +243,12 @@ class HostViewModel: ObservableObject {
         let isDemo = useDemoFallback && CachedLookupPolicy.target(for: url) != nil
         let replay = isDemo && willReplayDemo
         let options = replay ? HostToolPreferences.demoReplay : toolOverrides
+        // Isolate the first demo too when it may need to reveal hidden results.
+        let useDemoSections = isDemo && (replay || hasPersonalLookup || sections.contains {
+            hiddenTools.contains($0.sectionModel.service.name)
+        })
         var querySections = sections
-        if isDemo, replay || hasPersonalLookup {
+        if useDemoSections {
             let enabled = Set(sections.map(\.sectionModel.service.name))
             querySections = orderedTools(demoCatalog())
                 .filter { replay || enabled.contains($0.service.name) }
@@ -300,7 +304,7 @@ class HostViewModel: ObservableObject {
         }
         lastLookupWasDemo = isDemo
         if isDemo {
-            if replay || hasPersonalLookup || needsParser {
+            if useDemoSections || needsParser {
                 replaySections = querySections
                 hiddenReplayTools = replay || needsParser ? [] : hiddenTools
                 collapsedReplayTools.removeAll()
@@ -336,6 +340,13 @@ class HostViewModel: ObservableObject {
         }
         // Only the current lookup may finish the UI state or save its results to history.
         guard latestRequestID == requestID else { return }
+        // If the visible tools failed or were excluded, the only usable example
+        // may be hidden. Reveal it in this guide without changing saved filters.
+        if useDemoSections, !replay, !hiddenReplayTools.isEmpty, hiddenReplayTools == hiddenTools,
+           !visibleReplaySections.contains(where: \.sectionModel.isExampleResult) {
+            let successful = Set(querySections.filter(\.sectionModel.isExampleResult).map(\.sectionModel.service.name))
+            hiddenReplayTools.removeAll { successful.contains($0) }
+        }
         latestRequestID = nil
         queryTasks.removeAll()
         isQuerying = false
