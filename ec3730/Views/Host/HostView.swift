@@ -494,9 +494,8 @@ struct HostView: View {
                     let stayedOnPage = draft.onboarding.completeDemoLookup(
                         url: url, hasResults: canContinueDemo, from: origin
                     )
-                    // Even if every tool failed, show the cards so the user can see why and retry.
-                    let hasFailures = tools.contains { $0.lookupFailure != nil }
-                    if startedInGuide, stayedOnPage, draft.onboarding.step != .explore || hasFailures {
+                    // Show the cards and retry even when every response was empty or failed.
+                    if startedInGuide, stayedOnPage, tools.contains(where: \.isExampleAttempt) {
                         resumeFromOnboarding()
                     }
                 }

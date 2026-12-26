@@ -310,9 +310,9 @@ final class CachedLookupTests: XCTestCase {
         XCTAssertNil(host.alertMessage(for: .completed(ignored), queried: [tool], showing: []))
     }
 
-    func testFirstDemoRevealsHiddenResultsOnlyWhenVisibleToolsFail() async throws {
+    func testFirstDemoRevealsHiddenResultsWhenVisibleToolsFailOrReturnNoRecords() async throws {
         try await withFixture {
-            for expires in [false, true] {
+            for mode in [CacheTestProtocol.Mode.cacheHit, .expired, .emptyDNS] {
                 let suite = UUID().uuidString
                 let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
                 defer { defaults.removePersistentDomain(forName: suite) }
@@ -322,15 +322,44 @@ final class CachedLookupTests: XCTestCase {
                 host.sections = host.sections.filter { [.urlParse, .dns].contains($0.sectionModel.service.hostTool) }
                 let draft = HostPageState(defaults: defaults)
                 let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
-                CacheTestProtocol.mode = expires ? .expired : .hit
+                CacheTestProtocol.mode = mode
                 await host.query(url: example, useDemoFallback: true)
                 XCTAssertTrue(draft.hasExampleResults(in: host))
                 let visible = draft.results(in: host, demo: true)
-                XCTAssertEqual(visible.map(\.sectionModel.service.hostTool), expires ? [.dns, .urlParse] : [.dns])
-                XCTAssertEqual(visible.first?.sectionModel.failureMessage != nil, expires)
+                let first = try XCTUnwrap(visible.first?.sectionModel)
+                XCTAssertEqual(visible.map(\.sectionModel.service.hostTool),
+                               mode == .cacheHit ? [.dns] : [.dns, .urlParse])
+                XCTAssertEqual(first.failureMessage != nil, mode == .expired)
+                XCTAssertEqual(first.hasNoRecords, mode == .emptyDNS)
                 XCTAssertEqual(draft.results(in: host, demo: false).map(\.sectionModel.service.hostTool), [.dns])
                 XCTAssertEqual(host.hiddenTools, hidden)
                 XCTAssertEqual(defaults.stringArray(forKey: HostViewModel.hiddenToolsKey), hidden)
+            }
+        }
+    }
+
+    func testEmptyDNSStaysOnCaseStudyUntilRetryReturnsRecords() async throws {
+        try await withFixture {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let host = HostViewModel(defaults: defaults, demoCatalog: { [WhoisXmlDnsSectionModel()] })
+            let draft = HostPageState(defaults: defaults)
+            let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+            draft.onboarding.step = .explore
+            for mode in [CacheTestProtocol.Mode.emptyDNS, .cacheHit] {
+                CacheTestProtocol.mode = mode
+                let origin = draft.onboarding.navigationID
+                await host.query(url: example, useDemoFallback: true)
+                let card = try XCTUnwrap(host.visibleReplaySections.first?.sectionModel)
+                XCTAssertTrue(card.isExampleAttempt)
+                XCTAssertNil(card.lookupFailure)
+                XCTAssertEqual(card.hasNoRecords, mode == .emptyDNS)
+                XCTAssertEqual(draft.hasExampleResults(in: host), mode == .cacheHit)
+                draft.onboarding.completeDemoLookup(
+                    url: example, hasResults: draft.hasExampleResults(in: host), from: origin
+                )
+                XCTAssertEqual(draft.onboarding.step, mode == .cacheHit ? .email : .explore)
             }
         }
     }
@@ -409,7 +438,7 @@ final class CachedLookupTests: XCTestCase {
             XCTAssertEqual(draft.onboarding.step, .explore)
             XCTAssertTrue(host.visibleSections.isEmpty)
 
-            CacheTestProtocol.mode = .hit
+            CacheTestProtocol.mode = .cacheHit
             await runDemo()
             XCTAssertEqual(draft.onboarding.step, .email)
             XCTAssertNil(host.visibleReplaySections.first?.sectionModel.failureMessage)
@@ -447,7 +476,7 @@ final class CachedLookupTests: XCTestCase {
             let snapshot = try XCTUnwrap(draft.results(in: host, demo: true).first?.sectionModel)
             XCTAssertFalse(snapshot === card)
             XCTAssertEqual(snapshot.failureMessage, card.failureMessage)
-            CacheTestProtocol.mode = .hit
+            CacheTestProtocol.mode = .cacheHit
             await host.query(url: example)
             XCTAssertNil(card.failureMessage)
             XCTAssertNotNil(card.latestData)
@@ -494,7 +523,7 @@ final class CachedLookupTests: XCTestCase {
             draft.rememberExample(in: host)
             await host.query(url: personal, toolOverrides: excluded)
             XCTAssertTrue(draft.results(in: host, demo: true).first?.sectionModel === failed)
-            CacheTestProtocol.mode = .hit
+            CacheTestProtocol.mode = .cacheHit
             await host.query(url: example, useDemoFallback: true)
             let recovered = try XCTUnwrap(HostOnboardingStep.email.resultSection(in: draft.results(in: host, demo: true)))
             XCTAssertNil(recovered.sectionModel.failureMessage)
@@ -627,6 +656,7 @@ final class CachedLookupTests: XCTestCase {
             result.latestQueriedUrl = CachedLookupPolicy.inputURL("example.com")
             result.querySettings = full.configuration(for: .reputation)
             result.latestData = Data("full".utf8)
+            result.content = [.row(title: "Mode", content: "full")]
 
             await host.query(url: CachedLookupPolicy.inputURL("example.net")) { outcome in
                 guard case .blocked = outcome else { return XCTFail("The fixture has no credit balance") }
@@ -903,7 +933,7 @@ final class CachedLookupTests: XCTestCase {
                 let _: JSONAny = try await service.query(input)
                 XCTFail("Expected an uncached fill failure")
             } catch {}
-            CacheTestProtocol.mode = .hit
+            CacheTestProtocol.mode = .cacheHit
             let _: JSONAny = try await service.query(input)
             XCTAssertEqual(storage.calls, 0)
             XCTAssertEqual(CacheTestProtocol.requests.filter { $0.value(forHTTPHeaderField: "x-gateway-cache-ttl") != nil }.count, 2)
@@ -970,6 +1000,7 @@ private final class CachedLocalLookupSpy: HostSectionModel {
         latestQueryDate = .now
         let data = Data("{}".utf8)
         latestData = data
+        if let host = url?.host { content = [.row(title: "Host", content: host)] }
         beforeReturning?()
         if let error { throw error }
         return data
@@ -990,13 +1021,19 @@ private final class UnavailableCacheTestLedger: CreditLedgerStorage {
 }
 
 private final class CacheTestProtocol: URLProtocol {
-    enum Mode { case hit, unsupported, legacy, unconfirmed, expired, wrongTTL, failure }
+    enum Mode { case cacheHit, emptyDNS, unsupported, legacy, unconfirmed, expired, wrongTTL, failure }
     private static let lock = NSLock()
     private static var recorded = [URLRequest]()
-    static var mode = Mode.hit
+    static var mode = Mode.cacheHit
     static var responseOverrides = [String: Data]()
     static var requests: [URLRequest] { lock.lock(); defer { lock.unlock() }; return recorded }
-    static func reset() { lock.lock(); defer { lock.unlock() }; recorded = []; mode = .hit; responseOverrides = [:] }
+    static func reset() {
+        lock.lock()
+        defer { lock.unlock() }
+        recorded = []
+        mode = .cacheHit
+        responseOverrides = [:]
+    }
     override class func canInit(with _: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
@@ -1025,7 +1062,11 @@ private final class CacheTestProtocol: URLProtocol {
             } else if tool == "1" {
                 data = Data("{\"WhoisRecord\":{\"audit\":\(audit),\"registryData\":{\"audit\":\(audit),\"domainName\":\"example.com\",\"parseCode\":0,\"rawText\":\"\",\"whoisServer\":\"\"}}}".utf8)
             } else if tool == "26" {
-                let records = ["192.0.2.2", "192.0.2.1"].map { ["type": 1, "dnsType": "A", "name": "example.com", "ttl": 300, "rRsetType": 1, "rawText": $0, "address": $0] as [String: Any] }
+                let addresses = Self.mode == .emptyDNS ? [] : ["192.0.2.2", "192.0.2.1"]
+                let records = addresses.map {
+                    ["type": 1, "dnsType": "A", "name": "example.com", "ttl": 300,
+                     "rRsetType": 1, "rawText": $0, "address": $0] as [String: Any]
+                }
                 let recordsJSON = String(data: try! JSONSerialization.data(withJSONObject: records), encoding: .utf8)!
                 data = Data("{\"DNSData\":{\"domainName\":\"example.com\",\"types\":[1],\"dnsTypes\":\"_all\",\"audit\":\(audit),\"dnsRecords\":\(recordsJSON)}}".utf8)
             } else if tool == "whoisxml-website-screenshot" {

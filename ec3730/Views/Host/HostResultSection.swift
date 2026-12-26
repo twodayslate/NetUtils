@@ -25,7 +25,7 @@ struct HostResultSection: View, Equatable, Identifiable, Hashable {
     }
 
     var body: some View {
-        FSDisclosureGroup(isExpanded: $isExpanded,
+        HostResultDetails(sectionModel: sectionModel, isExpanded: $isExpanded,
                           content: {
                               LazyVStack(alignment: .leading, spacing: 0) {
                                   ForEach(sectionModel.content) { row in
@@ -34,22 +34,18 @@ struct HostResultSection: View, Equatable, Identifiable, Hashable {
                               }.listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                                   .background(Color(UIColor.systemBackground))
                                   .cornerRadius(6)
-                          },
-                          label: {
-                              HStack(alignment: .center) {
-                                  HostResultTitle(sectionModel: sectionModel, isExpanded: isExpanded)
-                                  Spacer()
-                              }
                           })
                           .background(Color(UIColor.systemGroupedBackground))
                           .contextMenu(menuItems: {
-                              Button(action: {
-                                  withAnimation {
-                                      isExpanded.toggle()
-                                  }
-                              }, label: {
-                                  Label(isExpanded ? "Collapse" : "Expand", systemImage: isExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
-                              })
+                              if !sectionModel.hasNoRecords {
+                                  Button(action: {
+                                      withAnimation {
+                                          isExpanded.toggle()
+                                      }
+                                  }, label: {
+                                      Label(isExpanded ? "Collapse" : "Expand", systemImage: isExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
+                                  })
+                              }
 
                               if !sectionModel.content.isEmpty {
                                   Button(action: {

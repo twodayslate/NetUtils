@@ -34,11 +34,18 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
     }
 
     @MainActor
-    var isExampleResult: Bool {
-        latestData != nil && CachedLookupPolicy.target(for: latestQueriedUrl, configuration: querySettings) != nil
+    var hasNoRecords: Bool {
+        latestData != nil && content.isEmpty
     }
 
-    /// Failed attempts can be shown alongside the example, but cannot advance the guide.
+    /// A completed response can be saved even when it has nothing to show in the guide.
+    @MainActor
+    var isExampleResult: Bool {
+        latestData != nil && !content.isEmpty
+            && CachedLookupPolicy.target(for: latestQueriedUrl, configuration: querySettings) != nil
+    }
+
+    /// Keep empty and failed attempts in guide snapshots so their status stays visible.
     @MainActor
     var isExampleAttempt: Bool {
         (latestData != nil || lookupFailure != nil) && CachedLookupPolicy.target(for: latestQueriedUrl, configuration: querySettings) != nil

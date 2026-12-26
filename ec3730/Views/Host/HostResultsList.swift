@@ -239,7 +239,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                     changedContent.insert(section.id)
                 }
             }
-            guard expanded, model.lookupFailure == nil else { continue }
+            guard expanded, model.lookupFailure == nil, !model.hasNoRecords else { continue }
             if !canQuery, model.content.isEmpty, model.dataFeed is DataFeedPurchaseProtocol {
                 snapshot.appendItems([.purchase(section.id)])
             } else {

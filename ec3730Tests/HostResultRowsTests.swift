@@ -5,6 +5,32 @@ import XCTest
 
 final class HostResultRowsTests: XCTestCase {
     @MainActor
+    func testEmptyResponsesStayInHistoryWithoutCountingAsFailuresOrGuideData() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        let local = LocalDnsModel()
+        let discovery = WhoisXMLLookupSectionModel(api: .discovery)
+        XCTAssertFalse(local.hasNoRecords)
+        _ = try local.configure(addresses: [])
+        _ = try discovery.configure(with: Data(#"{"domainsList":[]}"#.utf8))
+        let group = try XCTUnwrap(HostDataGroup(context: context, url: example, sections: [local, discovery]))
+        try context.save()
+        XCTAssertEqual(group.resultCounts?.successes, 2)
+        XCTAssertEqual(group.resultCounts?.failed, 0)
+        for result in group.results {
+            let card = try XCTUnwrap(HostSectionModel.configure(with: result, group: group))
+            XCTAssertTrue(card.hasNoRecords)
+            XCTAssertTrue(card.isExampleAttempt)
+            XCTAssertFalse(card.isExampleResult)
+            XCTAssertNil(card.failureMessage)
+            XCTAssertEqual(card.latestData, result.data)
+        }
+        local.recordFailure(URLError(.timedOut), for: example)
+        XCTAssertFalse(local.hasNoRecords)
+    }
+
+    @MainActor
     func testPreloadedExampleCanAdvanceWithoutRepeatingTheDemo() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

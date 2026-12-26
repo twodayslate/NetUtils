@@ -44,11 +44,8 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
                 Image(uiImage: image).resizable().scaledToFit()
                     .accessibilityLabel("Website screenshot")
             ))]
-        } else {
+        } else if Self.hasValues(object) {
             content = Self.rows(object)
-            if content.isEmpty {
-                content = [.row(title: String(localized: "Results"), content: String(localized: "No records found"))]
-            }
         }
         let saved = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
         latestData = saved
@@ -102,6 +99,13 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
             }
             return String(cString: value)
         }.value
+    }
+
+    /// An envelope of empty arrays or objects would otherwise produce only placeholder rows.
+    private static func hasValues(_ value: Any) -> Bool {
+        if let object = value as? [String: Any] { return object.values.contains(where: hasValues) }
+        if let array = value as? [Any] { return array.contains(where: hasValues) }
+        return !(value is NSNull)
     }
 
     @MainActor

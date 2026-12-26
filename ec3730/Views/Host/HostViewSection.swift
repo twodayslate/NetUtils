@@ -7,17 +7,35 @@ extension EnvironmentValues {
     @Entry var hostToolCreditCost: Int?
 }
 
-struct HostResultTitle: View {
+struct HostResultDetails<Content: View>: View {
     @ObservedObject var sectionModel: HostSectionModel
-    let isExpanded: Bool
+    @Binding var isExpanded: Bool
+    @ViewBuilder let content: () -> Content
 
     var body: some View {
+        if sectionModel.hasNoRecords {
+            title.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            FSDisclosureGroup(isExpanded: $isExpanded, content: content) {
+                HStack {
+                    title
+                    Spacer()
+                }
+            }
+        }
+    }
+
+    private var title: some View {
         VStack(alignment: .leading, spacing: 6) {
             HostServiceTitle(serviceName: sectionModel.title,
                              sourceName: sectionModel.sourceLabel)
                 .font(.headline)
                 .foregroundStyle(Color(uiColor: .label))
-            if let message = sectionModel.failureMessage {
+            if sectionModel.hasNoRecords {
+                Text("No records found")
+                    .font(.subheadline)
+                    .foregroundStyle(Color(uiColor: .secondaryLabel))
+            } else if let message = sectionModel.failureMessage {
                 Label {
                     Text("Lookup failed").foregroundStyle(Color(uiColor: .label))
                 } icon: {
@@ -100,11 +118,13 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
     }
 
     var shouldDisable: Bool {
-        sectionModel.content.isEmpty && sectionModel.lookupFailure == nil && canQuery
+        sectionModel.latestData == nil && sectionModel.content.isEmpty && sectionModel.lookupFailure == nil
+            && canQuery
     }
 
     var body: some View {
-        FSDisclosureGroup(isExpanded: Binding(get: { isExpanded }, set: { isExpanded = $0 }),
+        HostResultDetails(sectionModel: sectionModel,
+                          isExpanded: Binding(get: { isExpanded }, set: { isExpanded = $0 }),
                           content: {
                               VStack(spacing: 0) {
                                   if sectionModel.lookupFailure == nil {
@@ -113,12 +133,6 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                                   if rendersContent, sectionModel.lookupFailure == nil {
                                       HostViewSectionContent(sectionModel: sectionModel, canQuery: canQuery)
                                   }
-                              }
-                          },
-                          label: {
-                              HStack(alignment: .center) {
-                                  HostResultTitle(sectionModel: sectionModel, isExpanded: isExpanded)
-                                  Spacer()
                               }
                           })
                           .disabled(shouldDisable)
@@ -129,13 +143,15 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                           .accessibilityElement(children: .contain)
                           .accessibilityIdentifier("host-tool-\(sectionModel.service.name)")
                           .contextMenu(menuItems: {
-                              Button(action: {
-                                  withAnimation {
-                                      isExpanded.toggle()
-                                  }
-                              }, label: {
-                                  Label(isExpanded ? "Collapse" : "Expand", systemImage: isExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
-                              })
+                              if !sectionModel.hasNoRecords {
+                                  Button(action: {
+                                      withAnimation {
+                                          isExpanded.toggle()
+                                      }
+                                  }, label: {
+                                      Label(isExpanded ? "Collapse" : "Expand", systemImage: isExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
+                                  })
+                              }
 
                               let visible = isReplay ? model.visibleReplaySections : model.visibleSections
                               if let index = visible.firstIndex(of: self) {

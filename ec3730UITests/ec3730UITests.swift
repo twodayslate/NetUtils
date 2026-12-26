@@ -452,6 +452,48 @@ class EC3730UITests: XCTestCase {
         }
     }
 
+    func testHostOnboardingEmptyResponseWaitsForDataAndAllowsRetry() {
+        app.launchArguments += ["Host-Demo-Empty-DNS"]
+        launchHostWithURLParsing(dnsOnly: true)
+        let guide = app.buttons["host-companion-guide"]
+        let retry = app.buttons["host-use-example"]
+        let table = app.tables["host-results-list"]
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        XCTAssertTrue(guide.label.contains("A Case Study"))
+        XCTAssertTrue(table.staticTexts["No records found"].exists)
+        XCTAssertFalse(app.buttons["host-companion-next"].exists)
+        XCTAssertFalse(app.alerts["Error"].exists)
+        attachScreenshot("Host - empty response in PiP")
+
+        app.buttons["host-expand-onboarding"].tap()
+        XCTAssertTrue(app.staticTexts["host-onboarding-query-instruction"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Demo results ready"].exists)
+        XCTAssertFalse(app.buttons["host-onboarding-next"].exists)
+        attachScreenshot("Host - empty response in the expanded guide")
+        app.buttons["host-return-to-results"].tap()
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        retry.tap()
+        XCTAssertTrue(table.staticTexts["example.com"].waitForExistence(timeout: 5))
+        XCTAssertTrue(guide.label.contains("Email"))
+        XCTAssertFalse(retry.exists)
+        XCTAssertTrue(table.staticTexts["No records found"].exists)
+    }
+
+    func testHostOnboardingEmptyResponseInHistory() {
+        app.launchArguments += ["Host-Demo-Empty-DNS"]
+        launchHostWithURLParsing(dnsOnly: true)
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(app.buttons["host-companion-guide"].waitForExistence(timeout: 5))
+        app.buttons["host-query-history"].tap()
+        XCTAssertTrue(app.staticTexts["1 result"].waitForExistence(timeout: 5))
+        app.staticTexts["https://example.com"].firstMatch.tap()
+        let saved = app.scrollViews["savedLookupResults"]
+        XCTAssertTrue(saved.staticTexts["No records found"].waitForExistence(timeout: 5))
+        XCTAssertFalse(saved.staticTexts["Lookup failed"].exists)
+        attachScreenshot("Host - empty response in History")
+    }
+
     func testHostOnboardingAllToolsFailedInHistory() {
         app.launchArguments += ["Host-Demo-DNS-Failure"]
         launchHostWithURLParsing(dnsOnly: true)

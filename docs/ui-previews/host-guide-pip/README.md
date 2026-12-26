@@ -504,3 +504,13 @@ In `0b64174`, Lookup required a credit balance for `192.168.1.999` and Schedule 
 | <img src="review-ipv4-schedule.png" alt="Schedule Query offers to save https://192.168.1.999" width="320"> | <img src="after-ipv4-schedule.png" alt="Schedule Query flags the invalid IPv4 address before opening the editor" width="320"> |
 
 </details>
+
+### Empty responses in the guide and History
+
+On the iPhone 17 simulator, Simple IP Lookup was the only enabled tool and returned zero addresses. In `b63a081`, PiP advanced to Email and the expanded guide said the demo was ready. The guide now stays on **A Case Study** and offers another free lookup. The retry includes all tools and advances when a visible tool returns data. History keeps the original response and shows **No records found**.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-empty-demo-pip.png" alt="PiP advances to Email above an empty Simple IP Lookup card" width="320"> | <img src="after-empty-demo-pip.png" alt="PiP stays on A Case Study and Simple IP Lookup says No records found" width="320"> |
+| <img src="review-empty-demo-guide.png" alt="The expanded guide says Demo results ready and offers Continue to Email" width="320"> | <img src="after-empty-demo-guide.png" alt="The expanded guide points to Lookup so the user can retry" width="320"> |
+| <img src="review-empty-demo-history.png" alt="The saved lookup opens with a blank Simple IP Lookup card" width="320"> | <img src="after-empty-demo-history.png" alt="The saved lookup shows No records found under Simple IP Lookup" width="320"> |
