@@ -13,6 +13,9 @@ struct HostResultsList: UIViewControllerRepresentable {
     var bottomOverlayHeight: CGFloat
     var bottomEdgeInteraction: UIScrollEdgeElementContainerInteraction
     var isCoveredByOnboarding = false
+    var guideStep: HostOnboardingStep?
+    var guidePin: HostOnboardingPin = .bottom
+    var guideHeight: CGFloat = 0
     @Environment(\.selectedScreen) private var selectedScreen
 
     func makeUIViewController(context _: Context) -> HostResultsController {
@@ -82,6 +85,8 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     private var storeSubscription: AnyCancellable?
     private var subscribedModels: [String: ObjectIdentifier] = [:]
     private var refreshScheduled = false
+    private var guideSection: String?
+    private var pendingGuideScroll = false
 
     override func loadView() {
         view = UIView()
@@ -117,6 +122,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
 
     func update(_ configuration: HostResultsList, selectedScreen: Binding<ScreenId>) {
         loadViewIfNeeded()
+        if self.configuration?.guideStep != configuration.guideStep { pendingGuideScroll = true }
         self.configuration = configuration
         // SwiftUI manages the controller's root view. Keep the table and its scroll
         // position, but detach it so covered cells cannot receive accessibility focus.
@@ -183,6 +189,25 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         var nextStates: [String: SectionState] = [:]
         var reconfigure = changedItems
         changedItems.removeAll()
+        let target = configuration.guideStep?.resultSection(in: configuration.sections)?.id
+        if guideSection != target {
+            if let guideSection { reconfigure.insert(.header(guideSection)) }
+            if let target { reconfigure.insert(.header(target)) }
+            guideSection = target
+            pendingGuideScroll = true
+        }
+        // Leave room even for the first and last result when the card changes edges.
+        var insets = UIEdgeInsets.zero
+        if target != nil, configuration.guideHeight > 0 {
+            let clearance = configuration.guideHeight + 16
+            insets.top = configuration.guidePin == .top ? clearance : 8
+            insets.bottom = configuration.guidePin == .bottom ? clearance : 0
+        }
+        if table.contentInset != insets {
+            table.contentInset = insets
+            pendingGuideScroll = true
+        }
+        if pendingGuideScroll { view.setNeedsLayout() }
         let defaults = HostToolPreferences.load(from: .standard)
         rows.removeAll(keepingCapacity: true)
         #if DEBUG
@@ -261,6 +286,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         HostScrollDiagnostics.recordCellConfiguration()
         cell.selectionStyle = .none
         cell.accessoryType = .none
+        cell.accessibilityIdentifier = nil
         cell.backgroundColor = .secondarySystemGroupedBackground
         var content: AnyView
         switch item {
@@ -274,7 +300,18 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 .accessibilityIdentifier(item == .start ? "host-scroll-start" : "host-scroll-end"))
         case let .header(id):
             guard let section = sections[id] else { return }
-            content = configuration.header(section)
+            if id == guideSection {
+                cell.accessibilityIdentifier = "host-guide-highlight"
+                content = AnyView(configuration.header(section).overlay {
+                    RoundedRectangle(cornerRadius: 23)
+                        .fill(Color.accentColor.opacity(0.09))
+                        .strokeBorder(Color.accentColor.opacity(0.8), lineWidth: 1.5)
+                        .padding(3)
+                        .allowsHitTesting(false)
+                })
+            } else {
+                content = configuration.header(section)
+            }
         case let .purchase(id):
             guard let section = sections[id], let feed = section.sectionModel.dataFeed as? DataFeedPurchaseProtocol else { return }
             let model = section.sectionModel
@@ -379,6 +416,25 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         if measuredWidth != table.bounds.width {
             measuredWidth = table.bounds.width
             measuredHeights.removeAll()
+        }
+        // Navigate once after the snapshot and safe-area changes, then leave manual scrolling alone.
+        if pendingGuideScroll, !table.bounds.isEmpty {
+            pendingGuideScroll = false
+            if let guideSection, let path = dataSource.indexPath(for: .header(guideSection)) {
+                let distance = abs(table.rectForRow(at: path).minY - table.contentOffset.y)
+                if UIAccessibility.isReduceMotionEnabled {
+                    table.scrollToRow(at: path, at: .top, animated: false)
+                } else if distance > table.bounds.height * 3 {
+                    // A long scroll through estimated row heights can overshoot after rotation.
+                    // Lay out the destination directly and fade between the two sections.
+                    UIView.transition(with: table, duration: 0.22, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                        self.table.scrollToRow(at: path, at: .top, animated: false)
+                        self.table.layoutIfNeeded()
+                    }
+                } else {
+                    table.scrollToRow(at: path, at: .top, animated: true)
+                }
+            }
         }
         HostScrollDiagnostics.record(table)
     }

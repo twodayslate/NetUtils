@@ -8,6 +8,7 @@ struct HostLookupBarView: View {
     var isServerCached = false
     var usesOnlyFreeTools = false
     var isOnboardingDemo = false
+    var companionStep: HostOnboardingStep?
     var welcomeFlow: HostOnboardingFlow?
     @Binding var queryButtonIsReady: Bool
     @Binding var focusRequest: UUID?
@@ -63,6 +64,9 @@ struct HostLookupBarView: View {
             } else {
                 queryControls
             }
+        }
+        .onChange(of: companionStep) { _, step in
+            if step?.topic != nil { isFocused = false }
         }
         .animation(welcomeAnimation, value: welcomeFlow != nil)
         .onChange(of: welcomeFlow != nil, initial: true) { _, showsWelcome in

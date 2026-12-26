@@ -36,6 +36,8 @@ struct HostView: View {
     @State private var showCreditPlans = false
     @State private var scheduledQuery: ScheduledQuery?
     @State private var queryBarHeight: CGFloat = 0
+    @State private var companionHeight: CGFloat = 0
+    @State private var companionColumnWidth: CGFloat = 0
     @State private var queryEdgeInteraction = UIScrollEdgeElementContainerInteraction()
     @AppStorage(HostToolPreferences.defaultsKey) private var toolDefaults = HostToolPreferences()
     @AppStorage(HostOnboardingPreferences.showFullKey) private var showFullOnboarding = false
@@ -69,6 +71,10 @@ struct HostView: View {
 
     private var showsStart: Bool {
         showFullOnboarding || (!hasLookupContent && draft.mode == .guided && !model.sections.isEmpty)
+    }
+
+    private var companionStep: HostOnboardingStep? {
+        hasLookupContent && draft.mode != .dismissed && !showsStart ? draft.onboarding.step : nil
     }
 
     private var listPreamble: AnyView? {
@@ -123,6 +129,7 @@ struct HostView: View {
                                          creditBalance: store.creditBalance,
                                          isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: requestOptions),
                                          usesOnlyFreeTools: usesOnlyFreeTools, isOnboardingDemo: isOnboardingDemo,
+                                         companionStep: companionStep,
                                          welcomeFlow: showsStart && draft.onboarding.step == .welcome ? draft.onboarding : nil,
                                          queryButtonIsReady: $queryButtonIsReady,
                                          focusRequest: $focusDomainRequest,
@@ -159,9 +166,12 @@ struct HostView: View {
                                         .onDrop(of: ["com.twodayslate.netutils.hostview.header"], delegate: HostDragRelocateDelegate(item: section, listData: $model.sections, current: $dragging)))
                                 }, lookupURL: lookupURL, toolOverrides: requestOptions, demoSheet: demoSheetModel,
                                 bottomOverlayHeight: queryBarHeight, bottomEdgeInteraction: queryEdgeInteraction,
-                                isCoveredByOnboarding: showsStart)
+                                isCoveredByOnboarding: showsStart,
+                                guideStep: model.isQuerying ? nil : companionStep,
+                                guidePin: draft.onboardingPin, guideHeight: companionColumnWidth > 0 ? 0 : companionHeight)
                     // Keep the indicator at the outer edge, including beside a tab sidebar.
                     .ignoresSafeArea(.container)
+                    .padding(.trailing, companionStep != nil && companionColumnWidth > 0 ? companionColumnWidth + 16 : 0)
                     .allowsHitTesting(!showsStart)
                     .accessibilityHidden(showsStart)
                     .transition(.identity)
@@ -198,25 +208,26 @@ struct HostView: View {
                 .transition(.opacity)
                 .zIndex(1)
             }
-            if hasLookupContent, draft.mode != .dismissed, !showsStart {
-                HostOnboardingOverlay(pinnedEdge: $draft.onboardingPin,
+            if companionStep != nil {
+                HostOnboardingOverlay(pinnedEdge: $draft.onboardingPin, cardHeight: $companionHeight,
+                                      columnWidth: companionColumnWidth,
                                       transitionNamespace: onboardingTransition,
-                                      step: draft.onboarding.step,
-                                      stepNumber: draft.onboarding.stepNumber,
-                                      stepCount: draft.onboarding.steps.count,
+                                      flow: draft.onboarding,
                                       usesOnlyFreeTools: usesOnlyFreeTools,
                                       hasExampleResults: hasExampleResults,
                                       isQuerying: model.isQuerying,
                                       selectExample: selectExample,
                                       expand: { showFullOnboarding = true },
-                                      continueGuide: {
-                                          showFullOnboarding = true
-                                      },
                                       finish: skipOnboarding)
                     .transition(.opacity)
                     .zIndex(1)
             }
         }
+        // In landscape the card and a result heading may not fit vertically above Lookup.
+        .onGeometryChange(for: CGFloat.self) { geometry in
+            let size = geometry.size
+            return size.width >= 600 && size.height < 240 ? min(380, size.width / 2) : 0
+        } action: { companionColumnWidth = $0 }
         .animation(reduceMotion ? .easeInOut(duration: 0.18) : .spring(response: 0.46, dampingFraction: 0.88),
                    value: showsStart)
         .safeAreaBar(edge: .bottom, spacing: 0) {

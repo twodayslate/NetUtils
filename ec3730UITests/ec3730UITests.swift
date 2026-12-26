@@ -219,12 +219,25 @@ class EC3730UITests: XCTestCase {
         app.buttons["host-query-submit"].tap()
         let example = app.buttons["host-use-example"]
         XCTAssertTrue(example.waitForExistence(timeout: 5))
+        let next = app.buttons["host-companion-next"]
+        XCTAssertFalse(next.exists, "A personal lookup cannot bypass the demo")
         example.tap()
         XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
         XCTAssertTrue(example.waitForNonExistence(timeout: 5))
+        let guide = app.buttons["host-companion-guide"]
+        XCTAssertTrue(guide.label.contains("Email"))
+        app.buttons["host-companion-back"].tap()
+        XCTAssertTrue(guide.label.contains("A Case Study"))
+        XCTAssertFalse(example.exists)
+        next.tap()
+        XCTAssertTrue(guide.label.contains("Email"))
+        next.tap()
+        XCTAssertTrue(guide.label.contains("Certificates"))
         app.buttons["host-expand-onboarding"].tap()
         let step = app.staticTexts["host-onboarding-progress"]
         XCTAssertTrue(step.waitForExistence(timeout: 5))
+        XCTAssertTrue(step.label.contains("4 of 7"))
+        app.buttons["host-onboarding-back"].tap()
         XCTAssertTrue(step.label.contains("3 of 7"))
         XCTAssertEqual(app.staticTexts["host-start-title"].label, "Would you trust an email from this domain?")
     }
@@ -368,7 +381,8 @@ class EC3730UITests: XCTestCase {
         let visibleBottom = fieldExists ? field.frame.minY - (scrollsHeader ? 12 : 0)
             : (hasGoalActions ? goalActions.frame.minY : app.frame.maxY - 90)
         let bottom = fieldExists ? field.frame.minY - (scrollsHeader ? 20 : 80) : visibleBottom - 32
-        let distance = min(240, (bottom - top) * 0.6)
+        let maxDistance = min(240, (bottom - top) * 0.6)
+        let visibleTop = top - (scrollsHeader ? 0 : 32)
         let origin = app.coordinate(withNormalizedOffset: .zero)
         for _ in 0 ..< 30 {
             if hasGoalActions, element.isHittable, goalActions.frame.contains(element.frame) { return }
@@ -376,11 +390,14 @@ class EC3730UITests: XCTestCase {
             let frame = element.frame
             let fitsInViewport = frame.height <= visibleBottom - top
             // Oversized controls need their tap center clear of both pinned surfaces.
-            let isVisible = fitsInViewport ? frame.minY >= top - (scrollsHeader ? 0 : 32) && frame.maxY < visibleBottom
+            let isVisible = fitsInViewport ? frame.minY >= visibleTop && frame.maxY < visibleBottom
                 : frame.midY >= top && frame.midY < visibleBottom - 16
             if element.isHittable, !requiresFullVisibility || isVisible { return }
             let targetY = fitsInViewport ? frame.minY : frame.midY
-            let scrollDown = element.exists && !frame.isEmpty && targetY < top - 32
+            let scrollDown = element.exists && !frame.isEmpty && targetY < visibleTop
+            // A full drag can skip past the reading area in landscape at accessibility sizes.
+            let centerOffset = abs(frame.midY - (top + visibleBottom) / 2)
+            let distance = scrollsHeader && fitsInViewport ? min(maxDistance, max(20, centerOffset)) : maxDistance
             origin.withOffset(CGVector(dx: app.frame.midX, dy: scrollDown ? top : bottom))
                 .press(forDuration: 0.05,
                        thenDragTo: origin.withOffset(CGVector(dx: app.frame.midX, dy: scrollDown ? top + distance : bottom - distance)),
@@ -470,6 +487,11 @@ class EC3730UITests: XCTestCase {
         let start = app.staticTexts["host-start-title"]
         let field = app.textFields["URL"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertEqual(start.label, "A Case Study")
+        let domain = app.staticTexts["host-onboarding-demo-domain"]
+        XCTAssertEqual(domain.label, "example.com")
+        XCTAssertLessThanOrEqual(start.frame.maxY, domain.frame.minY)
+        XCTAssertLessThanOrEqual(domain.frame.maxY, app.staticTexts["host-onboarding-demo-introduction"].frame.minY)
         XCTAssertFalse(app.buttons["host-query-history"].isEnabled)
         XCTAssertFalse(app.buttons["host-tool-filter"].isEnabled)
         XCTAssertFalse(app.otherElements["host-tool-Simple IP Lookup"].exists)
@@ -813,7 +835,8 @@ class EC3730UITests: XCTestCase {
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         openVC("Host")
-        XCTAssertTrue(app.staticTexts["Try a demo lookup"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["host-start-title"].label, "A Case Study")
         let field = app.textFields["URL"]
         let content = app.tables["host-results-list"]
         XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 5))

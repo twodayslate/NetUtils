@@ -1,7 +1,71 @@
+import UIKit
 import XCTest
 
 /// Deterministic host scrolling and card interaction regressions.
 final class HostScrollReproductionUITests: XCTestCase {
+    func testFloatingGuideFollowsResultsInPersonalizedOrder() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["UI-Testing", "Host-Scroll-Repro", "Host-Scroll-All-Cards", "-host.onboarding.goal", "research"]
+        app.launch()
+        let guide = app.buttons["host-companion-guide"]
+        let next = app.buttons["host-companion-next"]
+        let back = app.buttons["host-companion-back"]
+        let highlight = app.tables["host-results-list"].cells["host-guide-highlight"]
+        XCTAssertTrue(guide.waitForExistence(timeout: 10))
+        XCTAssertFalse(back.exists)
+        next.tap()
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
+
+        func checkResult(_ tool: String, file: StaticString = #filePath, line: UInt = #line) {
+            let header = app.otherElements["host-tool-" + tool]
+            let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                header.isHittable && highlight.exists && highlight.frame.intersects(header.frame)
+                    && !guide.frame.intersects(header.frame)
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 6), .completed, tool, file: file, line: line)
+        }
+
+        checkResult("Parse URL")
+        next.tap()
+        checkResult("IP Netblocks")
+        capture(app, name: "Host - infrastructure in the floating guide")
+        guide.press(forDuration: 1)
+        app.buttons["Pin to Top"].tap()
+        next.tap()
+        checkResult("Domains & Subdomains Discovery")
+        XCTAssertGreaterThan(highlight.frame.minY, guide.frame.maxY)
+        capture(app, name: "Host - subdomains below the pinned guide")
+        next.tap()
+        checkResult("SSL Certificates")
+        next.tap()
+        checkResult("DNS")
+        next.tap()
+        XCTAssertTrue(guide.label.contains("Enter your domain"))
+        XCTAssertFalse(next.exists)
+        XCTAssertFalse(highlight.exists)
+        let field = app.textFields["URL"]
+        field.tap()
+        XCTAssertTrue(guide.label.contains("Enter your domain"))
+        XCTAssertTrue(back.isHittable)
+        XCTAssertLessThan(guide.frame.maxY, field.frame.minY)
+        capture(app, name: "Host - enter your domain with the keyboard open")
+        back.tap()
+        checkResult("DNS")
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in app.frame.width > app.frame.height }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
+            back.tap()
+            checkResult("SSL Certificates")
+            XCTAssertLessThan(highlight.frame.maxY, field.frame.minY)
+        }
+        app.buttons["host-finish-onboarding"].tap()
+        XCTAssertFalse(highlight.exists)
+    }
+
     func testResultsScrollBehindBottomBars() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -18,7 +18,9 @@ enum HostScrollReproduction {
             guard isEnabled else { return }
             let host = HostViewModel.shared
             let parsed = UrlParsedModel()
-            _ = try? parsed.configure(url: URL(string: "https://google.com/")!)
+            let url = URL(string: includesAllCards ? "https://example.com/" : "https://google.com/")!
+            _ = try? parsed.configure(url: url)
+            parsed.latestQueriedUrl = url
             let discovery = WhoisXMLLookupSectionModel(api: .discovery)
             let domains = (1 ... 500).map { index in
                 let labels = index.isMultiple(of: 5)

@@ -5,6 +5,27 @@ import XCTest
 
 final class HostResultRowsTests: XCTestCase {
     @MainActor
+    func testGuideMatchesPopulatedVisibleSectionsWithoutEnablingTools() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = HostViewModel(defaults: defaults)
+        let basic = try XCTUnwrap(host.sections.first { $0.sectionModel.service.hostTool == .localDNS })
+        let detailed = try XCTUnwrap(host.sections.first { $0.sectionModel.service.hostTool == .ipNetblocks })
+        let step = HostOnboardingStep.infrastructure
+        XCTAssertNil(step.resultSection(in: host.visibleResultSections))
+        basic.sectionModel.content = [.row(title: "Address", content: "192.0.2.1")]
+        XCTAssertEqual(step.resultSection(in: host.visibleResultSections), basic)
+        detailed.sectionModel.content = [.row(title: "Network", content: "192.0.2.0/24")]
+        XCTAssertEqual(step.resultSection(in: host.visibleResultSections), detailed)
+        host.setToolVisibility(HostTool.ipNetblocks.serviceName, isVisible: false)
+        XCTAssertEqual(step.resultSection(in: host.visibleResultSections), basic)
+        XCTAssertNil(HostOnboardingStep.certificates.resultSection(in: host.visibleResultSections))
+        XCTAssertNil(HostOnboardingStep.personalize.resultSection(in: host.visibleResultSections))
+        XCTAssertEqual(host.hiddenTools, [HostTool.ipNetblocks.serviceName])
+    }
+
+    @MainActor
     func testExpandingOnboardingRemovesResultsAndRestoresTheSameTable() throws {
         var configuration = HostResultsList(sections: [], preamble: nil, header: { _ in AnyView(EmptyView()) },
                                             lookupURL: nil, toolOverrides: .init(), demoSheet: DemoSheet(),

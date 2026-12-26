@@ -14,12 +14,12 @@ enum HostOnboardingStep: Int, CaseIterable {
     var title: LocalizedStringResource {
         switch self {
         case .welcome: "Your goal"
-        case .explore: "Explore"
+        case .explore: "A Case Study"
         case .email: "Email"
         case .certificates: "Certificates"
         case .infrastructure: "Infrastructure"
         case .connections: "Subdomains"
-        case .personalize: "Your domain"
+        case .personalize: "Enter your domain"
         }
     }
 
@@ -31,6 +31,26 @@ enum HostOnboardingStep: Int, CaseIterable {
         case .connections: .connections
         case .welcome, .explore, .personalize: nil
         }
+    }
+
+    /// Prefer the investigation's detailed result, then the basic comparison if available.
+    @MainActor
+    func resultSection(in sections: [HostViewSection]) -> HostViewSection? {
+        let tools: [HostTool] = switch self {
+        case .welcome, .personalize: []
+        case .explore: [.urlParse]
+        case .email: [.dns, .localDNS]
+        case .certificates: [.sslCertificates, .familyDNS]
+        case .infrastructure: [.ipNetblocks, .localDNS]
+        case .connections: [.discovery, .subdomains, .freeWhois]
+        }
+        for tool in tools {
+            let name = tool.serviceName
+            if let section = sections.first(where: {
+                $0.sectionModel.service.name == name && !$0.sectionModel.content.isEmpty
+            }) { return section }
+        }
+        return nil
     }
 }
 
@@ -237,8 +257,8 @@ final class HostOnboardingFlow {
         if let nextStep { step = nextStep }
     }
 
-    func advance() {
-        guard step != .explore, let next = nextStep else { return }
+    func advance(reusingExampleResults: Bool = false) {
+        guard step != .explore || reusingExampleResults, let next = nextStep else { return }
         step = next
     }
 
@@ -642,16 +662,19 @@ private struct HostExploreStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Try a demo lookup")
-                .font(.largeTitle.bold())
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("host-start-title")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("A Case Study")
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("host-start-title")
+                Text(verbatim: CachedLookupPolicy.exampleInput)
+                    .font(.title3.monospaced().weight(.medium))
+                    .foregroundStyle(.tint)
+                    .accessibilityIdentifier("host-onboarding-demo-domain")
+            }
             Text(goal?.demoIntroduction ?? LocalizedStringResource("Start with example.com to see how Host works. Then compare basic results with the extra intelligence paid tools provide."))
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("host-onboarding-demo-introduction")
-            Label("example.com", systemImage: "globe")
-                .font(.title2.bold())
-                .accessibilityIdentifier("host-onboarding-demo-domain")
             Text("This demo costs no credits. Hosted results use a shared cache up to 90 days old. Paid lookups for your own domain use credits.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -939,32 +962,30 @@ enum HostOnboardingPin: Equatable {
 /// Drags independently of the results and snaps inside the navigation and query bars.
 struct HostOnboardingOverlay: View {
     @Binding var pinnedEdge: HostOnboardingPin
+    @Binding var cardHeight: CGFloat
+    let columnWidth: CGFloat
     let transitionNamespace: Namespace.ID
-    let step: HostOnboardingStep
-    let stepNumber: Int
-    let stepCount: Int
+    let flow: HostOnboardingFlow
     let usesOnlyFreeTools: Bool
     let hasExampleResults: Bool
     let isQuerying: Bool
     let selectExample: (String) -> Void
     let expand: () -> Void
-    let continueGuide: () -> Void
     let finish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var cardHeight: CGFloat = 0
 
     var body: some View {
         GeometryReader { geometry in
             // Host's layout already ends inside its navigation and lookup bars.
             let availableHeight = max(0, geometry.size.height - 16)
 
-            HostOnboardingCompanion(pinnedEdge: $pinnedEdge, step: step, stepNumber: stepNumber, stepCount: stepCount,
+            HostOnboardingCompanion(pinnedEdge: $pinnedEdge, flow: flow,
                                     usesOnlyFreeTools: usesOnlyFreeTools,
                                     hasExampleResults: hasExampleResults,
-                                    compactControls: availableHeight < 280,
+                                    compactControls: availableHeight < 360,
                                     isQuerying: isQuerying, selectExample: selectExample,
-                                    expand: expand, continueGuide: continueGuide, finish: finish)
-                .frame(maxWidth: 380, alignment: .leading)
+                                    expand: expand, finish: finish)
+                .frame(maxWidth: columnWidth > 0 ? columnWidth : 380, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
                 .matchedGeometryEffect(id: "host-onboarding", in: transitionNamespace,
                                        properties: reduceMotion ? [] : .frame)
@@ -1028,20 +1049,37 @@ private struct HostOnboardingDragPosition: ViewModifier {
 /// Keeps the next onboarding step available while exploring and comparing results.
 struct HostOnboardingCompanion: View {
     @Binding var pinnedEdge: HostOnboardingPin
-    let step: HostOnboardingStep
-    let stepNumber: Int
-    let stepCount: Int
+    let flow: HostOnboardingFlow
     let usesOnlyFreeTools: Bool
     let hasExampleResults: Bool
     var compactControls = false
     let isQuerying: Bool
     let selectExample: (String) -> Void
     let expand: () -> Void
-    let continueGuide: () -> Void
     let finish: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var usesCompactControls: Bool { compactControls || dynamicTypeSize.isAccessibilitySize }
+    private var step: HostOnboardingStep { flow.step }
+    private var showsExample: Bool { !hasExampleResults && step != .welcome }
+    private var showsDetails: Bool { step != .personalize || usesOnlyFreeTools }
+
+    private var message: LocalizedStringResource {
+        switch step {
+        case .welcome: "Tell us what brings you here so we can tailor your guide."
+        case .explore: hasExampleResults ? "Explore the results for example.com." : "Run the free example.com lookup to start the case study."
+        default: step.topic?.question ?? "Review your tools and credit estimate before Lookup."
+        }
+    }
+
+    private var detailsTitle: LocalizedStringResource {
+        switch step {
+        case .welcome: "Personalize My Guide"
+        case .explore: "View Case Study"
+        case .personalize: "Review Paid Tools"
+        default: "Compare Free & Paid"
+        }
+    }
 
     private var actionLayout: AnyLayout {
         usesCompactControls ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
@@ -1049,19 +1087,32 @@ struct HostOnboardingCompanion: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Button(action: expand) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "pip")
-                            .font(.system(size: 20, weight: .semibold))
-                        if !usesCompactControls { Text("Host Guide") }
+            HStack(spacing: 0) {
+                if step != .welcome {
+                    Button(action: flow.goBack) {
+                        Image(systemName: "chevron.backward")
+                            .frame(width: 44, height: 44)
                     }
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .accessibilityLabel("Previous page")
+                    .accessibilityIdentifier("host-companion-back")
+                }
+
+                Button(action: expand) {
+                    VStack(spacing: 2) {
+                        Text("Step \(flow.stepNumber) of \(flow.steps.count)")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color(uiColor: .secondaryLabel))
+                        Text(step.title)
+                            .font(.headline)
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Host Guide")
+                .accessibilityLabel(Text("Host Guide, \(Text(step.title)), step \(flow.stepNumber) of \(flow.steps.count)"))
                 .accessibilityValue(Text(pinnedEdge.title))
                 .accessibilityHint("Expand the full onboarding, or drag to pin it to the top or bottom")
                 .accessibilityIdentifier("host-companion-guide")
@@ -1071,6 +1122,20 @@ struct HostOnboardingCompanion: View {
                     Button("Pin to Top", systemImage: "arrow.up.to.line") { pinnedEdge = .top }
                     Button("Pin to Bottom", systemImage: "arrow.down.to.line") { pinnedEdge = .bottom }
                 }
+
+                if let next = flow.nextStep, step != .explore || hasExampleResults {
+                    Button {
+                        flow.advance(reusingExampleResults: hasExampleResults)
+                    } label: {
+                        Image(systemName: "chevron.forward")
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Next page")
+                    .accessibilityHint(Text(next.title))
+                    .accessibilityIdentifier("host-companion-next")
+                }
+
+                Divider().frame(height: 22).padding(.horizontal, 4)
 
                 Button(action: expand) {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -1088,34 +1153,36 @@ struct HostOnboardingCompanion: View {
                 .accessibilityLabel("Finish onboarding")
                 .accessibilityIdentifier("host-finish-onboarding")
             }
+            .font(.system(size: 18, weight: .semibold))
 
             if !usesCompactControls {
-                Text("Step \(stepNumber) of \(stepCount) · Host Guide")
-                    .font(.subheadline.bold())
-                Text(step == .welcome ? LocalizedStringResource("Tell us what brings you here so we can tailor your guide.")
-                    : step.topic?.question ?? LocalizedStringResource("Try these checks on your domain. Review tools and credits before Lookup."))
+                Text(message)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
             }
-            actionLayout {
-                if step != .personalize || usesOnlyFreeTools {
-                    Button(action: continueGuide) {
-                        Label {
-                            Text(step == .welcome ? LocalizedStringResource("Personalize My Guide")
-                                : step.topic != nil ? LocalizedStringResource("Continue Investigation") : LocalizedStringResource("Check My Domain"))
-                        } icon: { Image(systemName: "sparkles") }
+            if showsDetails || showsExample {
+                actionLayout {
+                    if showsDetails {
+                        Button(action: expand) {
+                            Label {
+                                Text(detailsTitle)
+                            } icon: { Image(systemName: "sparkles") }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .frame(minHeight: 44)
+                        .accessibilityLabel(Text(detailsTitle))
+                        .accessibilityIdentifier("host-companion-paid-tools")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("host-companion-paid-tools")
+                    if showsExample {
+                        HostFreeExampleButton(isQuerying: isQuerying, selectExample: selectExample)
+                            .buttonStyle(.bordered)
+                            .accessibilityHint("Runs example.com for free with standard tool options and keeps your enabled tools")
+                    }
                 }
-                if !hasExampleResults, step != .welcome {
-                    HostFreeExampleButton(isQuerying: isQuerying, selectExample: selectExample)
-                        .buttonStyle(.bordered)
-                        .accessibilityHint("Runs example.com for free with standard tool options and keeps your enabled tools")
-                }
+                .labelStyle(HostCompanionLabelStyle())
             }
-            .labelStyle(HostCompanionLabelStyle(iconOnly: usesCompactControls))
         }
         .padding(12)
         .background(.regularMaterial, in: .rect(cornerRadius: 24))
@@ -1129,14 +1196,15 @@ struct HostOnboardingCompanion: View {
 }
 
 private struct HostCompanionLabelStyle: LabelStyle {
-    let iconOnly: Bool
-
     func makeBody(configuration: Configuration) -> some View {
-        if iconOnly {
+        ViewThatFits(in: .horizontal) {
+            Label(configuration)
+                .labelStyle(.titleAndIcon)
+                .fixedSize()
             configuration.icon.font(.system(size: 20, weight: .semibold))
-        } else {
-            Label(configuration).labelStyle(.titleAndIcon)
         }
+        .frame(maxWidth: .infinity)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -1313,7 +1381,7 @@ private struct HostHowItWorks: View {
                           detail: "Tap a tool’s heading to expand its results. Touch and hold the heading for copy, share, and focus. Open History to revisit saved lookups.")
 
             HostGuideStep(title: "Compare the free example", systemImage: "pip",
-                          detail: "Drag the floating Host Guide to pin it to the top or bottom. Try example.com with standard tool options at no credit cost. Hosted results may be up to 90 days old. Tap Expand Onboarding to continue the guide, or close it when you’re ready.")
+                          detail: "Use the arrows in the floating guide to jump between results. Drag the guide to the top or bottom, or expand it to compare free and paid data.")
 
             Text("Filter Tools changes which cards you see. Hidden tools still run. Use Manage Tools to disable tools you don’t need.")
                 .font(.footnote)
