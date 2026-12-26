@@ -166,7 +166,8 @@ final class ScheduledQueryTests: XCTestCase {
             XCTFail("Invalid schedule ran")
             return .failed
         }
-        for input in ["htps://example.com", "https://example.com%20/", "https://example.com:99999"] {
+        for input in ["htps://example.com", "https://example.com%20/", "https://example.com:99999",
+                      "https://[fe80::1%25en0%20]/"] {
             query.url = try XCTUnwrap(URL(string: input))
             XCTAssertFalse(store.save(query), input)
             let result = await ScheduledQueryRunner.run(query, loadBalance: {
@@ -179,6 +180,23 @@ final class ScheduledQueryTests: XCTestCase {
             XCTAssertEqual(result, .invalidURL, input)
         }
         XCTAssertTrue(store.queries.isEmpty)
+    }
+
+    func testReloadOnlyPausesMalformedIPv6Scopes() throws {
+        var valid = makeQuery()
+        valid.url = try XCTUnwrap(URL(string: "http://[fe80::1%25en0]:8080/status"))
+        var invalid = makeQuery()
+        invalid.url = try XCTUnwrap(URL(string: "https://[fe80::1%25en0%20]/"))
+        try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try JSONEncoder().encode([valid, invalid]).write(to: storageURL)
+
+        let store = makeStore { _ in .completed }
+        var paused = invalid
+        paused.isEnabled = false
+        XCTAssertEqual(store.queries, [valid, paused])
+        XCTAssertFalse(store.save(invalid))
+        XCTAssertTrue(store.save(valid))
     }
 
     func testLegacyInvalidSchedulePausesBeforeWakeAndClearsOverdueReminders() async throws {

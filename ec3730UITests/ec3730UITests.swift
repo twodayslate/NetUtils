@@ -382,6 +382,7 @@ class EC3730UITests: XCTestCase {
         let cases = [
             ("https://", "invalid domain"), ("htps://example.com", "unsupported scheme"),
             ("https://example.com%20/", "encoded space"), ("https://example.com:99999", "invalid port"),
+            ("https://[fe80::1%25en0%20]/", "malformed IPv6 scope"),
         ]
         for (input, reason) in cases {
             if app.buttons["Clear URL"].exists { app.buttons["Clear URL"].tap() }

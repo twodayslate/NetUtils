@@ -28,8 +28,11 @@ enum CachedLookupPolicy {
               let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let host = address.host, !host.isEmpty, hasValidPort(parts) else { return nil }
         if parts.encodedHost?.first == "[" {
-            let literal = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-            guard literal.contains(":"), WhoisXMLHostAPI.isAddress(literal) else { return nil }
+            // Darwin's inet_pton ignores the scope after %. Check the decoded interface name
+            // or numeric index here, then pass only the address to the IP parser.
+            let literal = #/\[(?<address>[0-9A-Fa-f:.]+)(?:%[A-Za-z0-9._~-]+)?\]/#
+            guard let match = parts.host?.wholeMatch(of: literal), match.address.contains(":"),
+                  WhoisXMLHostAPI.isAddress(String(match.address)) else { return nil }
         } else {
             // URL.host decodes escapes such as %20 and %2F. Allow DNS service labels and a final root dot.
             let name = host.hasSuffix(".") ? host.dropLast() : host[...]

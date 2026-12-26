@@ -429,3 +429,14 @@ An older daily schedule for `htps://example.com` stayed enabled after every skip
 | --- | --- |
 | <img src="review-paused-url.png" alt="The skipped daily query still shows the next run date" width="320"> | <img src="after-paused-url.png" alt="The daily query is paused and marked Invalid URL" width="320"> |
 | <img src="review-paused-url-editor.png" alt="The invalid schedule still has Enabled switched on" width="320"> | <img src="after-paused-url-editor.png" alt="The editor explains how to replace the schedule and disables Enabled and Save" width="320"> |
+
+### IPv6 interface names
+
+In `8c3b917`, the encoded space after `en0` in `https://[fe80::1%25en0%20]/` reached paid DNS. The mock wallet lost 20 credits while Free WHOIS reported an invalid address. The same input now stops before either tool runs. A saved schedule with the malformed address pauses, while one with `%25en0` stays enabled.
+
+The iPhone 17 screenshots show Lookup and Schedule Query when the credit balance is unavailable.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-ipv6-scope-lookup.png" alt="Lookup is disabled with a 780-credit estimate for the malformed IPv6 address" width="320"> | <img src="after-ipv6-scope-lookup.png" alt="Lookup shows the invalid address alert and keeps the input available to edit" width="320"> |
+| <img src="review-ipv6-scope-schedule.png" alt="Schedule Query allows saving the malformed IPv6 address" width="320"> | <img src="after-ipv6-scope-schedule.png" alt="Schedule Query flags the invalid address before opening the editor" width="320"> |

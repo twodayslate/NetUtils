@@ -666,7 +666,7 @@ final class CachedLookupTests: XCTestCase {
             XCTAssertEqual(model.sections.count, 3)
             let draft = HostPageState(defaults: defaults)
             for input in ["htps://example.com", "https://example.com%20/", "https://example.com:99999",
-                          "https://example.com:9999999999999999999999"] {
+                          "https://example.com:9999999999999999999999", "https://[fe80::1%25en0%20]/"] {
                 draft.text = input
                 XCTAssertNil(draft.lookupRequest(demo: false, preferences: .init()).url, input)
 
@@ -689,6 +689,21 @@ final class CachedLookupTests: XCTestCase {
             XCTAssertEqual(ledger.calls, 0)
             XCTAssertTrue(CacheTestProtocol.requests.isEmpty)
         }
+    }
+
+    func testIPv6ScopeIsValidatedAfterDecoding() throws {
+        for suffix in ["", "en0%20", "en%09", "en%0A", "en%00", "en%2F0", "en%5D", "en0%25en1"] {
+            let input = "https://[fe80::1%25\(suffix)]/"
+            XCTAssertNil(CachedLookupPolicy.inputURL(input), input)
+            XCTAssertNil(CachedLookupPolicy.supportedHost(for: URL(string: input)), input)
+        }
+        for scope in ["en0", "12", "bridge-1.2", "%65n0"] {
+            let input = "https://[fe80::1%25\(scope)]:8080/a%20b"
+            let address = try XCTUnwrap(CachedLookupPolicy.inputURL(input), input)
+            XCTAssertEqual(CachedLookupPolicy.supportedHost(for: address), address.host, input)
+            XCTAssertEqual(address.port, 8080)
+        }
+        XCTAssertNotNil(CachedLookupPolicy.inputURL("http://[::ffff:192.0.2.1]/"))
     }
 
     func testExactAllowlistAndInputNormalization() {
