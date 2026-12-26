@@ -1,0 +1,121 @@
+import Foundation
+import Observation
+
+/// Remember the interval, never the host. A manual visit or a swipe dismissal
+/// gets the same three subsequent lookups as tapping Not now.
+struct HostCheckPrompts {
+    private static let remainingKey = "host.moreChecks.lookupsRemaining"
+    let defaults: UserDefaults
+
+    func recordEligibleLookup() -> Bool {
+        let remaining = defaults.integer(forKey: Self.remainingKey)
+        guard remaining > 1 else { return true }
+        defaults.set(remaining - 1, forKey: Self.remainingKey)
+        return false
+    }
+
+    func didPresent() {
+        defaults.set(3, forKey: Self.remainingKey)
+    }
+}
+
+/// A one-off selection is independent of the user's saved and next-query tools.
+struct HostExtraCheck: Identifiable {
+    let topic: HostOnboardingStep
+    let model: HostSectionModel
+    let configuration: HostToolConfiguration
+    var id: HostOnboardingStep {
+        topic
+    }
+
+    init(topic: HostOnboardingStep, model: HostSectionModel, tool: HostTool,
+         preferences: HostToolPreferences) {
+        self.topic = topic
+        self.model = model
+        var options = preferences
+        options.includeAllTools()
+        // A saved DNS filter such as A-only cannot answer the email question.
+        if tool == .dns, let type = tool.options.first(where: { $0.id == "type" }) {
+            options.set("MX,TXT", for: tool, option: type)
+        }
+        configuration = options.configuration(for: tool)
+    }
+}
+
+/// Only a completed, visible, non-example basic result can own extra results.
+/// Holding the exact URL and settings here keeps checkout separate from the editor.
+@MainActor @Observable
+final class HostBasicLookup: Identifiable {
+    let address: URL
+    let host: String
+    let checks: [HostExtraCheck]
+    private(set) var results: [HostSectionModel] = []
+    private(set) var isRunning = false
+
+    init?(url address: URL, tools: [HostSectionModel], visible: [HostViewSection],
+          preferences: HostToolPreferences) {
+        guard let host = CachedLookupPolicy.supportedHost(for: address),
+              CachedLookupPolicy.target(for: address) == nil,
+              !tools.contains(where: { tool in
+                  tool.service.creditServiceID != nil && tool.querySettings?.isEnabled != false
+              }),
+              tools.contains(where: { tool in
+                  tool.service.hostTool != .urlParse && tool.latestQueriedUrl == address
+                      && tool.latestData != nil && !tool.content.isEmpty
+                      && visible.contains { $0.sectionModel === tool }
+              }) else { return nil }
+        self.address = address
+        self.host = host
+        let network = HostExtraCheck(topic: .infrastructure,
+                                     model: WhoisXMLLookupSectionModel(api: .ipNetblocks),
+                                     tool: .ipNetblocks, preferences: preferences)
+        if WhoisXMLHostAPI.isAddress(host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))) {
+            checks = [network]
+        } else {
+            checks = [
+                HostExtraCheck(topic: .certificates, model: WhoisXMLLookupSectionModel(api: .sslCertificates),
+                               tool: .sslCertificates, preferences: preferences),
+                HostExtraCheck(topic: .email, model: WhoisXmlDnsSectionModel(),
+                               tool: .dns, preferences: preferences),
+                network,
+            ]
+        }
+    }
+
+    var remaining: [HostExtraCheck] {
+        checks.filter { check in !results.contains(check.model) }
+    }
+
+    func recommendation(for goal: HostOnboardingGoal?) -> HostExtraCheck? {
+        if remaining.count == 1 { return remaining.first }
+        guard let goal, goal != .learn else { return nil }
+        return remaining.first { $0.topic == goal.investigations.first }
+    }
+
+    func cost(_ check: HostExtraCheck) -> Int {
+        check.model.creditCost(for: address, configuration: check.configuration)
+    }
+
+    /// The normal service and wallet still perform reservation, settlement and caching.
+    /// A purchase never calls this method. Only a separate, explicitly priced tap does.
+    func run(_ check: HostExtraCheck, quotedCost: Int) async throws {
+        guard !isRunning, let check = remaining.first(where: { $0.model === check.model }) else {
+            throw CreditError.invalidOperation
+        }
+        isRunning = true
+        defer { isRunning = false }
+        let store = StoreKitModel.shared
+        if quotedCost > 0 { await store.wallet.refresh() }
+        try Task.checkCancellation()
+        guard cost(check) == quotedCost else { throw CreditError.invalidOperation }
+        if quotedCost > 0 {
+            guard let balance = store.creditBalance else { throw CreditError.unavailable }
+            guard balance >= quotedCost else {
+                throw CreditError.insufficientBalance(required: quotedCost, available: balance)
+            }
+        }
+        check.model.querySettings = check.configuration
+        try await check.model.query(url: address)
+        results.insert(check.model, at: 0)
+    }
+}

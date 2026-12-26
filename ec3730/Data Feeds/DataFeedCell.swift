@@ -31,7 +31,7 @@ final class DataFeedCell: UITableViewCell {
                 buy(product)
             })
             button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-            button.isEnabled = store.hasCheckedEntitlements && !store.isProcessing && store.wallet.accountToken != nil
+            button.isEnabled = store.canPurchase(product)
             stack.addArrangedSubview(button)
         }
 

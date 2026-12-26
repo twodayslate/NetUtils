@@ -1323,6 +1323,78 @@ class EC3730UITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "example.com")
     }
 
+    func testHostMoreChecksRepeatsAfterThreeBasicLookups() {
+        app.launchArguments += ["-host.onboarding.completed", "YES", "-host.onboarding.goal", "troubleshoot"]
+        launchHostWithURLParsing(dnsOnly: true)
+        let field = app.textFields["URL"]
+        let query = app.buttons["host-query-submit"]
+        let more = app.buttons["host-limited-data-warning"]
+        let question = app.staticTexts["host-check-question"]
+        let close = app.buttons["host-check-close"]
+        XCTAssertEqual(more.label, "More checks")
+        field.tap()
+        field.typeText("localhost")
+        query.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 6))
+        XCTAssertTrue(question.label.contains("certificate"))
+        attachScreenshot("Host - certificate offer after basic lookup")
+        close.tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 3))
+        for _ in 0 ..< 2 {
+            query.tap()
+            XCTAssertFalse(question.waitForExistence(timeout: 2))
+        }
+        query.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 6))
+        close.tap()
+        more.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 3))
+        app.buttons["host-other-checks"].tap()
+        app.buttons["host-check-dns"].tap()
+        XCTAssertTrue(question.label.contains("email"))
+        close.tap()
+        XCTAssertTrue(query.isEnabled)
+        XCTAssertEqual(field.value as? String, "localhost")
+        XCTAssertTrue(more.exists)
+    }
+
+    func testHostOneTimeBasicLookupKeepsMoreChecksAndNextPaidEstimate() {
+        app.launchArguments += ["-host.onboarding.completed", "YES", "-host.onboarding.goal", "troubleshoot"]
+        launchHostWithURLParsing(includeReputation: true, dnsOnly: true)
+        let field = app.textFields["URL"]
+        let query = app.buttons["host-query-submit"]
+        let more = app.buttons["host-limited-data-warning"]
+        let question = app.staticTexts["host-check-question"]
+        let estimate = app.buttons["host-credit-estimate"]
+        field.tap()
+        field.typeText("localhost")
+        XCTAssertEqual(estimate.label, "780 credits")
+        app.buttons["host-query-tools"].tap()
+        toggleSwitch(app.switches["host-query-tool-enabled-Reputation"])
+        app.buttons["close-host-query-tools"].tap()
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        XCTAssertTrue(query.isEnabled)
+        query.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 6))
+        app.buttons["host-check-close"].tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(estimate.label, "780 credits")
+        XCTAssertTrue(more.isHittable)
+        more.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 3))
+        app.buttons["host-check-close"].tap()
+        field.clearAndEnterText("example.net")
+        XCTAssertFalse(more.exists)
+    }
+
+    private func checkHostPlansEstimate() {
+        XCTAssertTrue(app.navigationBars["NetUtils Credits"].waitForExistence(timeout: 5))
+        let header = app.tables.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "Up to 4,160 credits")
+        ).firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+    }
+
     func testHostFreeOnboardingExplainsMissingDataAndRestoresAllTools() {
         openVC("Host")
         browseHostTools()
@@ -1342,7 +1414,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue((warning.value as? String)?.contains("Free now") == true)
         XCTAssertFalse(app.buttons["host-credit-estimate"].exists)
         XCTAssertTrue(app.staticTexts["host-start-title"].exists, "Selecting tools must not run a lookup")
-        attachScreenshot("Host - missing data replaces credit indicator")
+        attachScreenshot("Host - more checks replaces credit indicator")
 
         app.terminate()
         app.launchArguments.removeAll { $0 == "UI-Testing" }
@@ -1351,6 +1423,9 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(warning.waitForExistence(timeout: 5), "The free selection must persist")
         warning.tap()
         XCTAssertTrue(app.navigationBars["Choose Host Tools"].waitForExistence(timeout: 5))
+        app.buttons["host-onboarding-plans"].tap()
+        checkHostPlansEstimate()
+        app.buttons["close-host-onboarding-plans"].tap()
         let all = app.buttons["host-use-all-tools"]
         for _ in 0 ..< 6 where !all.isHittable { app.swipeUp() }
         all.tap()
@@ -1372,14 +1447,14 @@ class EC3730UITests: XCTestCase {
         scrollHostOnboardingTo(plans)
         attachScreenshot("Host - paid data benefits and purchase action")
         plans.tap()
-        XCTAssertTrue(app.navigationBars["NetUtils Credits"].waitForExistence(timeout: 5))
+        checkHostPlansEstimate()
         XCTAssertTrue(app.cells["credits.tier1"].waitForExistence(timeout: 10))
         let monthly = app.cells["credits.monthly"]
         for _ in 0 ..< 4 where !monthly.isHittable { app.tables.firstMatch.swipeUp() }
         XCTAssertTrue(monthly.exists)
         attachScreenshot("Host - credit packs and subscriptions from onboarding")
         app.buttons["close-host-onboarding-plans"].tap()
-        XCTAssertTrue(app.buttons["host-limited-data-warning"].exists, "Opening plans must preserve the free choice until a purchase succeeds")
+        XCTAssertTrue(app.buttons["host-limited-data-warning"].exists, "Viewing plans must preserve the free choice")
         let enable = app.buttons["host-enable-paid-tools"]
         scrollHostOnboardingTo(enable)
         enable.tap()

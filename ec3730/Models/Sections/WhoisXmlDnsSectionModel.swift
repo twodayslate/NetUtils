@@ -84,10 +84,8 @@ class WhoisXmlDnsSectionModel: HostSectionModel {
 
         let response: DnsCoordinate = try await WhoisXml.dnsService.query(queryParameters(["domain": host, "url": url]))
 
-        guard let record = response.dnsData.dnsRecords else {
-            throw URLError(URLError.badServerResponse)
-        }
-
-        return try configure(with: record)
+        // A valid, already settled DNS response can omit the collection when
+        // no records match the filter. Save it like an explicit empty array.
+        return try configure(with: response.dnsData.dnsRecords ?? [])
     }
 }

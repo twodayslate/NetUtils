@@ -65,6 +65,11 @@ enum CreditCatalog {
         packs.first { $0.id == productID }
     }
 
+    static func packCovering(cost: Int, balance: Int) -> Pack? {
+        guard cost > 0, balance < cost else { return nil }
+        return packs.first { balance >= cost - $0.credits }
+    }
+
     enum Schedule { case weekly, monthly, annual }
 
     struct Subscription {
