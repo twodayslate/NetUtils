@@ -9,13 +9,15 @@ struct PurchaseCellView: View {
     let group: PurchaseGroup
     @ObservedObject private var model = StoreKitModel.shared
     @ObservedObject var sectionModel: HostSectionModel
+    var lookupCost: Int?
     @State private var showMessage = false
     @State private var message = ""
 
     private var creditCost: Int { quotedCreditCost ?? sectionModel.creditCost }
 
     private var pack: CreditCatalog.Pack? {
-        CreditCatalog.packs.first { $0.credits >= creditCost }
+        guard let balance = model.creditBalance else { return nil }
+        return CreditCatalog.packCovering(cost: lookupCost ?? creditCost, balance: balance)
     }
 
     var body: some View {
@@ -26,6 +28,10 @@ struct PurchaseCellView: View {
                 .font(.subheadline)
             Text("This tool uses \(creditCost.formatted()) credits per hosted lookup.")
                 .font(.subheadline)
+            if let lookupCost, lookupCost > creditCost {
+                Text("All selected tools need up to \(lookupCost.formatted()) credits for this lookup.")
+                    .font(.subheadline.bold())
+            }
             if let balance = model.creditBalance {
                 Text("Available balance: \(max(0, balance).formatted()) credits")
                     .font(.subheadline)
@@ -45,9 +51,15 @@ struct PurchaseCellView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(model.isProcessing || !model.hasCheckedEntitlements || model.wallet.accountToken == nil)
-            } else {
+            } else if pack != nil {
                 Button("Load credit packs") { Task { await model.loadProducts() } }
                     .disabled(model.isLoadingProducts)
+            } else if model.creditBalance == nil {
+                Button("Refresh balance") { Task { await model.refreshEntitlements() } }
+                    .disabled(model.wallet.isRefreshing)
+            } else {
+                Text("Choose fewer tools to reduce the lookup cost.")
+                    .font(.footnote)
             }
             Button("Credit packs and subscriptions in Settings") { selectedScreen.wrappedValue = .settings }
             Button("See an example query result") { demoSheet.model = sectionModel }

@@ -15,7 +15,8 @@ struct HostLookupBarView: View {
     @Binding var focusRequest: UUID?
     var creditTools: [HostCreditToolCost] = []
     var configureTools: () -> Void = {}
-    var explainMissingData: () -> Void = {}
+    var moreChecks: () -> Void = {}
+    var editingChanged: (Bool) -> Void = { _ in }
     var scheduleQuery: () -> Void = {}
     var lookup: () -> Void
     @FocusState private var isFocused: Bool
@@ -102,6 +103,7 @@ struct HostLookupBarView: View {
                     .disableAutocorrection(true)
                     .submitLabel(.go)
                     .focused($isFocused)
+                    .onChange(of: isFocused) { _, focused in editingChanged(focused) }
                     .task(id: focusRequest) {
                         guard focusRequest != nil, !isOnboardingDemo else { return }
                         // The onboarding page can be replaced during this handoff.
@@ -134,23 +136,23 @@ struct HostLookupBarView: View {
                 if usesOnlyFreeTools {
                     Button {
                         isFocused = false
-                        explainMissingData()
+                        moreChecks()
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             if showsDemoCreditOffer {
                                 HostDemoCreditOffer(normalCost: normalCreditCost)
                             }
-                            Label("Missing data", systemImage: "exclamationmark.triangle.fill")
+                            Label("More checks", systemImage: "plus.circle")
                                 .font(.caption)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(.tint)
                         }
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Free tools only. Missing important data.")
+                    .accessibilityLabel("More checks")
                     .accessibilityValue(showsDemoCreditOffer ? Text("Free now. No credits used for the example.com demo.") : Text(""))
-                    .accessibilityHint("See which data is missing and choose additional tools")
+                    .accessibilityHint("Review additional checks and their credit costs")
                     .accessibilityIdentifier("host-limited-data-warning")
                 } else {
                     Button {
@@ -471,7 +473,7 @@ private struct HostCreditSummaryView: View {
 
                 Section {
                     NavigationLink {
-                        UIViewControllerView(DataFeedSubscriptionTableViewController())
+                        UIViewControllerView(DataFeedSubscriptionTableViewController(lookupCost: maximumCost))
                     } label: {
                         Label("Credit packs and plans", systemImage: "creditcard")
                     }

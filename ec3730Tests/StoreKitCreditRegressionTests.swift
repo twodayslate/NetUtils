@@ -40,7 +40,7 @@ final class StoreKitCreditRegressionTests: XCTestCase {
     }
 
     @MainActor
-    func testOnboardingPurchaseEnablesPaidToolsAfterCreditsAreGranted() async throws {
+    func testOnboardingPurchaseFundsASingleCheckAndPreservesBasicTools() async throws {
         let store = try makeStore()
         let previous = StoreKitModel.shared
         StoreKitModel.shared = store
@@ -48,19 +48,22 @@ final class StoreKitCreditRegressionTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
         let model = HostViewModel(defaults: defaults)
         model.applyToolPreset(freeOnly: true)
+        let disabled = model.disabledTools
+        let host = try XCTUnwrap(CachedLookupPolicy.inputURL("example.net"))
         XCTAssertFalse(model.hasPaidTools())
         await store.loadProducts()
         let product = try XCTUnwrap(store.products["credits.tier1"])
-        let enabled = expectation(description: "Confirmed purchase enables paid tools")
+        let purchased = expectation(description: "Purchase confirmation follows the grant")
         let controller = DataFeedSubscriptionTableViewController(onPurchase: {
             XCTAssertEqual(store.creditBalance, 500)
-            model.applyToolPreset(freeOnly: false)
-            enabled.fulfill()
+            purchased.fulfill()
         })
         controller.buy(product)
-        await fulfillment(of: [enabled], timeout: 15)
-        XCTAssertTrue(model.hasPaidTools())
-        XCTAssertTrue(model.disabledTools.isEmpty)
+        await fulfillment(of: [purchased], timeout: 15)
+        XCTAssertFalse(model.hasPaidTools())
+        XCTAssertEqual(model.disabledTools, disabled)
+        XCTAssertEqual(model.estimatedCreditCost(for: host), 0)
+        XCTAssertTrue(WhoisXMLLookupSectionModel(api: .sslCertificates).canQuery(url: host))
         XCTAssertFalse(model.hasStartedLookup)
     }
 
@@ -81,8 +84,7 @@ final class StoreKitCreditRegressionTests: XCTestCase {
         await store.loadProducts()
         let product = try XCTUnwrap(store.products["credits.tier1"])
         let controller = DataFeedSubscriptionTableViewController(onPurchase: {
-            XCTFail("A cancelled purchase must not enable paid tools")
-            model.applyToolPreset(freeOnly: false)
+            XCTFail("A cancelled purchase must not report a grant")
         })
         controller.buy(product)
         await fulfillment(of: [attempted], timeout: 15)

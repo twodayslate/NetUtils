@@ -8,6 +8,7 @@ struct HostResultsList: UIViewControllerRepresentable {
     var preamble: AnyView?
     var header: (HostViewSection) -> AnyView
     var lookupURL: URL?
+    var lookupCost: Int = 0
     var toolOverrides: HostToolPreferences
     var demoSheet: DemoSheet
     var bottomOverlayHeight: CGFloat
@@ -65,6 +66,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         var expanded: Bool
         var canQuery: Bool
         var creditCost: Int
+        var lookupCost: Int
     }
 
     private let table = UITableView(frame: .zero, style: .insetGrouped)
@@ -227,7 +229,8 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
             }
             let canQuery = model.usesFreeCache(for: configuration.lookupURL, configuration: settings) || model.canQuery
             let state = SectionState(resultID: section.resultID, expanded: expanded, canQuery: canQuery,
-                                     creditCost: model.creditCost(for: configuration.lookupURL, configuration: settings))
+                                     creditCost: model.creditCost(for: configuration.lookupURL, configuration: settings),
+                                     lookupCost: configuration.lookupCost)
             nextStates[section.id] = state
             if let previous = sectionStates[section.id], previous != state {
                 reconfigure.insert(.header(section.id))
@@ -240,7 +243,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 }
             }
             guard expanded, model.lookupFailure == nil, !model.hasNoRecords else { continue }
-            if !canQuery, model.content.isEmpty, model.dataFeed is DataFeedPurchaseProtocol {
+            if !canQuery, state.creditCost > 0, model.content.isEmpty, model.dataFeed is DataFeedPurchaseProtocol {
                 snapshot.appendItems([.purchase(section.id)])
             } else {
                 let flattened: [HostResultRow]
@@ -314,7 +317,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
             let settings = model.service.hostTool.map {
                 configuration.toolOverrides.configuration(for: $0, inheriting: HostToolPreferences.load(from: .standard))
             }
-            content = AnyView(PurchaseCellView(group: feed.purchaseGroup, sectionModel: model)
+            content = AnyView(PurchaseCellView(group: feed.purchaseGroup, sectionModel: model, lookupCost: configuration.lookupCost)
                 .environment(\.hostToolCreditCost, model.creditCost(for: configuration.lookupURL, configuration: settings))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("host-purchase-\(model.service.name)"))

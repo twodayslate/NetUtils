@@ -1323,6 +1323,41 @@ class EC3730UITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "example.com")
     }
 
+    func testHostMoreChecksRepeatsAfterThreeBasicLookups() {
+        app.launchArguments += ["-host.onboarding.completed", "YES", "-host.onboarding.goal", "troubleshoot"]
+        launchHostWithURLParsing(dnsOnly: true)
+        let field = app.textFields["URL"]
+        let query = app.buttons["host-query-submit"]
+        let more = app.buttons["host-limited-data-warning"]
+        let question = app.staticTexts["host-check-question"]
+        let close = app.buttons["host-check-close"]
+        XCTAssertEqual(more.label, "More checks")
+        field.tap()
+        field.typeText("localhost")
+        query.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 6))
+        XCTAssertTrue(question.label.contains("certificate"))
+        attachScreenshot("Host - certificate offer after basic lookup")
+        close.tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 3))
+        for _ in 0 ..< 2 {
+            query.tap()
+            XCTAssertFalse(question.waitForExistence(timeout: 2))
+        }
+        query.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 6))
+        close.tap()
+        more.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 3))
+        app.buttons["host-other-checks"].tap()
+        app.buttons["host-check-dns"].tap()
+        XCTAssertTrue(question.label.contains("email"))
+        close.tap()
+        XCTAssertTrue(query.isEnabled)
+        XCTAssertEqual(field.value as? String, "localhost")
+        XCTAssertTrue(more.exists)
+    }
+
     func testHostFreeOnboardingExplainsMissingDataAndRestoresAllTools() {
         openVC("Host")
         browseHostTools()
@@ -1342,7 +1377,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue((warning.value as? String)?.contains("Free now") == true)
         XCTAssertFalse(app.buttons["host-credit-estimate"].exists)
         XCTAssertTrue(app.staticTexts["host-start-title"].exists, "Selecting tools must not run a lookup")
-        attachScreenshot("Host - missing data replaces credit indicator")
+        attachScreenshot("Host - more checks replaces credit indicator")
 
         app.terminate()
         app.launchArguments.removeAll { $0 == "UI-Testing" }
@@ -1379,7 +1414,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(monthly.exists)
         attachScreenshot("Host - credit packs and subscriptions from onboarding")
         app.buttons["close-host-onboarding-plans"].tap()
-        XCTAssertTrue(app.buttons["host-limited-data-warning"].exists, "Opening plans must preserve the free choice until a purchase succeeds")
+        XCTAssertTrue(app.buttons["host-limited-data-warning"].exists, "Viewing plans must preserve the free choice")
         let enable = app.buttons["host-enable-paid-tools"]
         scrollHostOnboardingTo(enable)
         enable.tap()

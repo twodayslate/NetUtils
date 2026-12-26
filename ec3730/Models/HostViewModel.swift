@@ -56,6 +56,7 @@ class HostViewModel: ObservableObject {
     // Keep an explicit demo separate from personal requests, even when both
     // target example.com. Each new demo replaces its entire set of rows.
     private(set) var hasPersonalLookup = false
+    @Published private(set) var basicLookup: HostBasicLookup?
     private(set) var hasRunDemo = false
     private(set) var lastLookupWasDemo = false
     @Published var replaySections: [HostViewSection]?
@@ -139,6 +140,12 @@ class HostViewModel: ObservableObject {
     /// Until the first personal lookup, keep the latest example data on screen
     /// using the user's enabled tools, order, visibility and header actions.
     var personalResults: [HostViewSection] {
+        if let extra = basicLookup?.results, !extra.isEmpty {
+            // One-off results are visible until the next personal lookup, but never
+            // become scheduled, enabled or part of the next estimate.
+            let added = extra.map { HostViewSection(model: self, sectionModel: $0, isAdditional: true) }
+            return added + visibleSections.filter { !extra.contains($0.sectionModel) }
+        }
         guard !hasPersonalLookup, !previewingTools, let replaySections else { return visibleSections }
         let results = Dictionary(uniqueKeysWithValues: replaySections.map { ($0.sectionModel.service.name, $0.sectionModel) })
         return visibleSections.map { section in
@@ -387,6 +394,7 @@ class HostViewModel: ObservableObject {
             }
         } else {
             hasPersonalLookup = true
+            basicLookup = nil
         }
         hasStartedLookup = true
         let querySections = isDemo ? resultSections : personalSections
@@ -429,6 +437,10 @@ class HostViewModel: ObservableObject {
         }
         latestRequestID = nil
         queryTasks.removeAll()
+        if !isDemo, let address = url {
+            basicLookup = HostBasicLookup(url: address, tools: querySections.map(\.sectionModel),
+                                          visible: visibleSections, preferences: savedDefaults)
+        }
         isQuerying = false
         block(.completed(errors), querySections.map(\.sectionModel))
     }

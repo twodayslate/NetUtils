@@ -84,6 +84,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
     @Environment(\.hostUsesFreeCache) private var usesFreeCache
     private var rendersContent = true
     let isReplay: Bool
+    let isAdditional: Bool
 
     /// A tool keeps its position across lookups, but its actions belong to one result.
     struct ResultID: Hashable {
@@ -110,8 +111,10 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
         usesFreeCache || sectionModel.canQuery
     }
 
-    init(model: HostViewModel, sectionModel: HostSectionModel, isReplay: Bool = false) {
+    init(model: HostViewModel, sectionModel: HostSectionModel,
+         isReplay: Bool = false, isAdditional: Bool = false) {
         self.isReplay = isReplay
+        self.isAdditional = isAdditional
         self.model = model
         self.sectionModel = sectionModel
         _storedExpansion = AppStorage(wrappedValue: true, Self.expansionKey(sectionModel))
@@ -154,7 +157,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                               }
 
                               let visible = isReplay ? model.visibleReplaySections : model.visibleSections
-                              if let index = visible.firstIndex(of: self) {
+                              if !isAdditional, let index = visible.firstIndex(of: self) {
                                   if index > 0 {
                                       Button(action: {
                                           withAnimation {
@@ -174,21 +177,23 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                                       })
                                   }
                               }
-                              Button(action: {
-                                  withAnimation {
-                                      model.setToolVisibility(sectionModel.service.name, isVisible: false, inReplay: isReplay)
-                                  }
-                              }, label: {
-                                  Label("Hide Tool", systemImage: "eye.slash")
-                              })
-                              if !isReplay {
+                              if !isAdditional {
+                                  Button(action: {
+                                      withAnimation {
+                                          model.setToolVisibility(sectionModel.service.name, isVisible: false, inReplay: isReplay)
+                                      }
+                                  }, label: {
+                                      Label("Hide Tool", systemImage: "eye.slash")
+                                  })
+                              }
+                              if !isReplay, !isAdditional {
                                   Button(role: .destructive, action: {
                                       showDisableConfirmation = true
                                   }, label: {
                                       Label("Disable Tool", systemImage: "power")
                                   })
                               }
-                              if !sectionModel.content.isEmpty, canQuery {
+                              if !sectionModel.content.isEmpty, canQuery || isAdditional {
                                   Button(action: {
                                       withAnimation {
                                           focused.toggle()

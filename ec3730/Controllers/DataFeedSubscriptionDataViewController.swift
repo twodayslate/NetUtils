@@ -9,12 +9,14 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
     }
 
     private let subscriber: DataFeedPurchaseProtocol?
+    private let lookupCost: Int
     private let onPurchase: (() -> Void)?
     private var sections = [Section]()
     override var purchaseGroup: PurchaseGroup? { .credits }
 
-    init(subscriber: DataFeedPurchaseProtocol? = nil, onPurchase: (() -> Void)? = nil) {
+    init(subscriber: DataFeedPurchaseProtocol? = nil, lookupCost: Int = 0, onPurchase: (() -> Void)? = nil) {
         self.subscriber = subscriber
+        self.lookupCost = lookupCost
         self.onPurchase = onPurchase
         super.init(style: .insetGrouped)
         title = "NetUtils Credits"
@@ -73,6 +75,14 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
             let product = products[indexPath.row]
             cell.textLabel?.text = product.creditPurchaseTitle
             cell.detailTextLabel?.text = product.creditAllowanceDescription
+            if lookupCost > 0, let balance = store.creditBalance, balance < lookupCost,
+               let grant = CreditCatalog.pack(for: product.id)?.credits ?? CreditCatalog.subscription(for: product.id)?.creditsPerGrant {
+                if balance < lookupCost - grant {
+                    cell.detailTextLabel?.text = String(localized: "\(product.creditAllowanceDescription) · Not enough for this lookup")
+                } else if product.id == CreditCatalog.packCovering(cost: lookupCost, balance: balance)?.id {
+                    cell.detailTextLabel?.text = String(localized: "\(product.creditAllowanceDescription) · Covers this lookup")
+                }
+            }
             cell.isUserInteractionEnabled = !store.isProcessing && store.hasCheckedEntitlements && store.wallet.accountToken != nil
             if store.purchasedIdentifiers.contains(product.id) { cell.accessoryType = .checkmark }
             cell.accessibilityIdentifier = product.id
