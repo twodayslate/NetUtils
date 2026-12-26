@@ -1,4 +1,5 @@
 import CloudKit
+import Combine
 import StoreKit
 import StoreKitTest
 import XCTest
@@ -37,6 +38,33 @@ final class StoreKitCreditRegressionTests: XCTestCase {
                                  try await AppStore.sync()
                                  return .success(.verified(transaction))
                              })
+    }
+
+    @MainActor
+    func testPurchaseHistoryStaysUnknownUntilConsumablePacksHaveBeenChecked() async throws {
+        let first = try makeStore()
+        await first.refreshEntitlements()
+        XCTAssertEqual(first.hasPurchaseHistory, false)
+        _ = try await session.buyProduct(identifier: "credits.tier1")
+        try await AppStore.sync()
+
+        let reopened = try makeStore()
+        XCTAssertNil(reopened.hasPurchaseHistory)
+        // The wallet refresh runs between current entitlements and Transaction.all.
+        let scanning = expectation(description: "History still unknown while loading the wallet")
+        let observation = reopened.wallet.$isRefreshing.first(where: { $0 }).sink { _ in
+            XCTAssertTrue(reopened.hasCheckedEntitlements)
+            XCTAssertFalse(reopened.owns(.credits))
+            XCTAssertNil(reopened.hasPurchaseHistory)
+            scanning.fulfill()
+        }
+        defer { observation.cancel() }
+        let refresh = Task { await reopened.refreshEntitlements() }
+        await fulfillment(of: [scanning], timeout: 5)
+        await reopened.waitForPurchaseHistory()
+        XCTAssertEqual(reopened.hasPurchaseHistory, true)
+        await refresh.value
+        XCTAssertEqual(reopened.creditBalance, 500)
     }
 
     @MainActor
@@ -190,7 +218,7 @@ final class StoreKitCreditRegressionTests: XCTestCase {
         } catch {
             XCTAssertEqual(error.localizedDescription, CreditError.message(for: failure))
         }
-        XCTAssertFalse(store.hasPurchaseHistory)
+        XCTAssertEqual(store.hasPurchaseHistory, false)
         XCTAssertEqual(store.creditError, store.wallet.message)
         XCTAssertNil(store.creditBalance)
     }

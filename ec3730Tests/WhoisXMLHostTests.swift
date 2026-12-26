@@ -1,5 +1,7 @@
 import AppServices
 import CoreData
+import StoreKit
+import StoreKitTest
 import UIKit
 import XCTest
 @testable import ec3730
@@ -379,13 +381,15 @@ final class WhoisXMLHostTests: XCTestCase {
         }
     }
 
-    @MainActor
-    func testBasicLookupAddsOnlyConfirmedCertificateWithoutChangingDefaults() async throws {
+    private func mockCertificateLookup(
+        onFirstBalance: @escaping () throws -> Void = {}
+    ) -> WhoisXMLRequestRecorder {
         let recorder = WhoisXMLRequestRecorder()
         let service = WhoisXMLHostAPI.sslCertificates
         WhoisXMLTestProtocol.setHandler { request in
             recorder.append(request)
             if request.url?.path == "/user-service/account-balance" {
+                if recorder.requests.count == 1 { try onFirstBalance() }
                 return try (200, JSONSerialization.data(withJSONObject: ["data": [[
                     "product": ["name": service.balanceProducts[0]], "credits": 1000,
                 ]]]))
@@ -393,6 +397,12 @@ final class WhoisXMLHostTests: XCTestCase {
             XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-service-host"), service.host)
             return (200, Data(service.demoJSON.utf8))
         }
+        return recorder
+    }
+
+    @MainActor
+    func testBasicLookupAddsOnlyConfirmedCertificateWithoutChangingDefaults() async throws {
+        let recorder = mockCertificateLookup()
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -407,7 +417,7 @@ final class WhoisXMLHostTests: XCTestCase {
         do {
             try await lookup.run(certificate, quotedCost: 0)
             XCTFail("A stale zero-credit quote must not reach the provider")
-        } catch { XCTAssertEqual(error as? CreditError, .invalidOperation) }
+        } catch { XCTAssertEqual(error as? CreditError, .priceChanged) }
         XCTAssertTrue(recorder.requests.isEmpty)
         try await lookup.run(certificate, quotedCost: 40)
         XCTAssertEqual(recorder.requests.count, 2, "One balance check and one certificate request")
@@ -424,6 +434,62 @@ final class WhoisXMLHostTests: XCTestCase {
         await model.query(url: address)
         XCTAssertEqual(model.personalResults.count, 1)
         XCTAssertEqual(recorder.requests.count, 2)
+    }
+
+    @MainActor
+    func testLegacyConversionDuringPreflightRequiresANewQuote() async throws {
+        let catalog = Bundle(for: Self.self).url(forResource: "Store", withExtension: "storekit")
+        let session = try SKTestSession(contentsOf: XCTUnwrap(catalog))
+        session.resetToDefaultState()
+        session.clearTransactions()
+        session.disableDialogs = true
+        defer {
+            session.clearTransactions()
+            session.resetToDefaultState()
+        }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let storage = UnavailableCreditStorage()
+        let store = StoreKitModel(wallet: CreditWallet(storage: storage), defaults: defaults)
+        StoreKitModel.shared = store
+        _ = try await session.buyProduct(identifier: "whois.onetime")
+        try await AppStore.sync()
+        await store.refreshEntitlements()
+        XCTAssertTrue(store.hasLegacyAccessAwaitingConversion(.whois))
+
+        let model = HostViewModel(defaults: defaults)
+        model.sections = [HostViewSection(model: model, sectionModel: LocalDnsModel())]
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("localhost"))
+        await model.query(url: address)
+        let lookup = try XCTUnwrap(model.basicLookup)
+        let certificate = try XCTUnwrap(lookup.recommendation(for: .troubleshoot))
+        let quote = lookup.cost(certificate)
+        XCTAssertEqual(quote, 0)
+
+        let started = expectation(description: "Provider balance check started")
+        let resume = DispatchSemaphore(value: 0)
+        let recorder = mockCertificateLookup {
+            started.fulfill()
+            guard resume.wait(timeout: .now() + 10) == .success else { throw URLError(.timedOut) }
+        }
+        let task = Task { try await lookup.run(certificate, quotedCost: quote) }
+        await fulfillment(of: [started], timeout: 5)
+        await storage.setAvailable()
+        await store.refreshEntitlements()
+        let before = store.creditBalance
+        resume.signal()
+        do {
+            try await task.value
+            XCTFail("Conversion must not turn a zero-credit confirmation into a paid check")
+        } catch { XCTAssertEqual(error as? CreditError, .priceChanged) }
+        XCTAssertEqual(recorder.requests.count, 1)
+        XCTAssertTrue(lookup.results.isEmpty)
+        XCTAssertEqual(store.creditBalance, before)
+        XCTAssertEqual(lookup.cost(certificate), 40)
+        try await lookup.run(certificate, quotedCost: 40)
+        XCTAssertEqual(store.creditBalance, try XCTUnwrap(before) - 40)
+        XCTAssertEqual(lookup.results.count, 1)
     }
 
     @MainActor

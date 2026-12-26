@@ -107,14 +107,16 @@ final class HostBasicLookup: Identifiable {
         let store = StoreKitModel.shared
         if quotedCost > 0 { await store.wallet.refresh() }
         try Task.checkCancellation()
-        guard cost(check) == quotedCost else { throw CreditError.invalidOperation }
+        guard cost(check) == quotedCost else { throw CreditError.priceChanged }
         if quotedCost > 0 {
             guard let balance = store.creditBalance else { throw CreditError.unavailable }
             guard balance >= quotedCost else {
                 throw CreditError.insufficientBalance(required: quotedCost, available: balance)
             }
         }
-        check.model.querySettings = check.configuration
+        check.model.querySettings = HostToolConfiguration(
+            tool: check.configuration.tool, values: check.configuration.values, maximumCharge: quotedCost
+        )
         try await check.model.query(url: address)
         results.insert(check.model, at: 0)
     }

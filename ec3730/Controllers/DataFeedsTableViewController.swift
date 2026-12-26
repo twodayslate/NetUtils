@@ -36,7 +36,8 @@ class PurchaseTableViewController: UITableViewController {
 
     func restorePurchases() async throws -> String? {
         try await store.restore()
-        return store.hasPurchaseHistory ? nil : String(localized: "No previous purchases were found.")
+        guard store.hasPurchaseHistory == false else { return nil }
+        return String(localized: "No previous purchases were found.")
     }
 
     func buy(_ product: Product) {

@@ -118,6 +118,7 @@ enum CreditError: LocalizedError, Equatable {
     case insufficientBalance(required: Int, available: Int)
     case unavailable
     case accountChanged
+    case priceChanged
     case invalidOperation
     case operationClosed
     case unknownService
@@ -130,6 +131,8 @@ enum CreditError: LocalizedError, Equatable {
             return String(localized: "Your credit balance is unavailable. Try again when your account has finished syncing.")
         case .accountChanged:
             return String(localized: "Your account changed. Refresh your credit balance before continuing.")
+        case .priceChanged:
+            return String(localized: "No credits were used. Review the new price and try again.")
         case .invalidOperation, .operationClosed:
             return String(localized: "This credit operation could not be completed. Refresh your balance and try the lookup again.")
         case .unknownService:

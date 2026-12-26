@@ -394,7 +394,8 @@ struct HostView: View {
             // Leave the results visible before presenting. Drop stale prompts
             // when the user starts editing, leaves Host or opens another sheet.
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
-            guard pendingPrompt === lookup else { return }
+            await store.waitForPurchaseHistory()
+            guard !Task.isCancelled, pendingPrompt === lookup else { return }
             pendingPrompt = nil
             guard currentBasicLookup === lookup, canPromptForChecks else { return }
             moreChecks = lookup
@@ -464,7 +465,7 @@ struct HostView: View {
             && !showHistory && !showToolSettings && !showQueryTools && !showToolOnboarding
             && !showCreditPlans && scheduledQuery == nil && demoSheetModel.model == nil && moreChecks == nil
             && !store.isProcessing && !store.hasPendingPurchase
-            && !store.hasPurchaseHistory && !store.owns(.credits)
+            && store.hasPurchaseHistory == false && !store.owns(.credits)
             && WhoisXml.current.userKey == nil
     }
 

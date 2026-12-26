@@ -48,7 +48,8 @@ final class StoreKitModel: ObservableObject {
     @Published private(set) var isLoadingProducts = false
     @Published private(set) var isProcessing = false
     @Published private(set) var hasCheckedEntitlements = false
-    @Published private(set) var hasPurchaseHistory = false
+    /// Consumable packs only appear in transaction history. Nil means the first scan is incomplete.
+    @Published private(set) var hasPurchaseHistory: Bool?
     @Published private(set) var creditError: String?
     @Published private(set) var convertedLegacyProducts: Set<String>
 
@@ -295,6 +296,10 @@ final class StoreKitModel: ObservableObject {
             convertedLegacyProducts.insert(transaction.productID)
             defaults.set(Array(convertedLegacyProducts), forKey: "credits.convertedLegacyProducts")
         }
+    }
+
+    func waitForPurchaseHistory() async {
+        if hasPurchaseHistory == nil { await refresh?.value }
     }
 
     func refreshEntitlements() async {

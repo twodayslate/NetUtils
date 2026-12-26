@@ -258,7 +258,7 @@ final class StoreKitModelTests: XCTestCase {
         for _ in 0 ..< 2 {
             let message = try await controller.restorePurchases()
             XCTAssertNil(message)
-            XCTAssertTrue(restored.hasPurchaseHistory)
+            XCTAssertEqual(restored.hasPurchaseHistory, true)
             XCTAssertEqual(restored.creditBalance, 0)
             XCTAssertTrue(restored.purchasedIdentifiers.isEmpty)
         }
@@ -272,7 +272,7 @@ final class StoreKitModelTests: XCTestCase {
         let message = try await controller.restorePurchases()
 
         XCTAssertEqual(message, String(localized: "No previous purchases were found."))
-        XCTAssertFalse(store.hasPurchaseHistory)
+        XCTAssertEqual(store.hasPurchaseHistory, false)
         XCTAssertEqual(store.creditBalance, 0)
     }
 

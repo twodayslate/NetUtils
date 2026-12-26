@@ -204,6 +204,15 @@ struct HostToolPreferences: RawRepresentable, Equatable {
 struct HostToolConfiguration: Equatable {
     let tool: HostTool
     let values: [String: String]
+    /// Applies only to this request. Never part of saved options or provider parameters.
+    let maximumCharge: Int?
+
+    init(tool: HostTool, values: [String: String], maximumCharge: Int? = nil) {
+        self.tool = tool
+        self.values = values
+        self.maximumCharge = maximumCharge
+    }
+
     var isEnabled: Bool { values["enabled"] != "0" }
 
     /// Shared cache entries cover the built-in request options, not user-saved defaults.
