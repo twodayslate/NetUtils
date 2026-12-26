@@ -490,9 +490,9 @@ struct HostView: View {
                           useDemoFallback: request.isDemo) { outcome, tools in
             if case .completed = outcome {
                 if request.isDemo {
-                    let hasResults = tools.contains(where: \.isExampleResult)
+                    // Filters may have changed while the tools ran. Advance only for a visible result.
                     let stayedOnPage = draft.onboarding.completeDemoLookup(
-                        url: url, hasResults: hasResults, from: origin
+                        url: url, hasResults: canContinueDemo, from: origin
                     )
                     // Even if every tool failed, show the cards so the user can see why and retry.
                     let hasFailures = tools.contains { $0.lookupFailure != nil }

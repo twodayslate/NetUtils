@@ -477,3 +477,30 @@ At the largest accessibility text size, the first version of the new button wrap
 | Initial layout | Adaptive label |
 | --- | --- |
 | <img src="initial-continue-large-text.png" alt="The full Infrastructure button wraps and extends behind the query bar" width="320"> | <img src="after-continue-large-text.png" alt="The shorter Continue button fits on one line above the query bar" width="320"> |
+
+### Filter changes during a demo rerun
+
+On the iPhone 17 simulator, hide Parse URL while Simple IP Lookup is running, then let the IP lookup time out. In `0b64174`, the hidden success moved PiP to Email. The guide now stays on **A Case Study** with the failed card visible. Showing Parse URL again restores Next without another lookup.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-filtered-rerun.png" alt="PiP moved to Email and highlighted a failed IP lookup" width="320"> | <img src="after-filtered-rerun.png" alt="PiP stays on A Case Study with the timeout visible and Next unavailable" width="320"> |
+
+### Invalid IPv4 addresses and missing colons
+
+In `0b64174`, Lookup required a credit balance for `192.168.1.999` and Schedule Query interpreted `https//example.com` as a lookup for a host named `https`. Both actions now show the invalid-address alert and keep the input available to edit. Existing schedules for these targets open paused.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-ipv4-lookup.png" alt="Lookup is disabled for 192.168.1.999 with an unavailable balance" width="320"> | <img src="after-ipv4-lookup.png" alt="Lookup shows a validation alert and keeps 192.168.1.999 editable" width="320"> |
+| <img src="review-missing-colon-schedule.png" alt="Schedule Query offers to save https://https//example.com" width="320"> | <img src="after-missing-colon-schedule.png" alt="Schedule Query flags the missing colon and keeps https//example.com available to edit" width="320"> |
+
+<details>
+<summary>Lookup with a missing colon and Schedule Query with an invalid IPv4 address</summary>
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-missing-colon-lookup.png" alt="Lookup is disabled for https//example.com with an unavailable balance" width="320"> | <img src="after-missing-colon-lookup.png" alt="Lookup flags https//example.com before checking credits" width="320"> |
+| <img src="review-ipv4-schedule.png" alt="Schedule Query offers to save https://192.168.1.999" width="320"> | <img src="after-ipv4-schedule.png" alt="Schedule Query flags the invalid IPv4 address before opening the editor" width="320"> |
+
+</details>

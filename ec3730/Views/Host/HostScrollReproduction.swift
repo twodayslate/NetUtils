@@ -9,6 +9,15 @@ import SwiftUI
             if ProcessInfo.processInfo.arguments.contains("Host-Demo-Offline") {
                 throw URLError(.notConnectedToInternet)
             }
+            if ProcessInfo.processInfo.arguments.contains("Host-Demo-Fail-After-Hide") {
+                // Keep the rerun in flight until the UI test changes the filter.
+                let parser = HostTool.urlParse.serviceName
+                for await hidden in HostViewModel.shared.$hiddenReplayTools.values
+                    where hidden.contains(parser) {
+                    throw DNSResolverError.timeout
+                }
+                throw CancellationError()
+            }
             if ProcessInfo.processInfo.arguments.contains("Host-Demo-DNS-Failure") {
                 throw DNSResolverError.timeout
             }

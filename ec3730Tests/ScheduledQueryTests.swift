@@ -167,6 +167,7 @@ final class ScheduledQueryTests: XCTestCase {
             return .failed
         }
         for input in ["htps://example.com", "https://example.com%20/", "https://example.com:99999",
+                      "https://192.168.1.999", "https://https//example.com", "https://HTTP//example.org",
                       "https://[fe80::1%25en0%20]/"] {
             query.url = try XCTUnwrap(URL(string: input))
             XCTAssertFalse(store.save(query), input)
@@ -182,20 +183,25 @@ final class ScheduledQueryTests: XCTestCase {
         XCTAssertTrue(store.queries.isEmpty)
     }
 
-    func testReloadOnlyPausesMalformedIPv6Scopes() throws {
+    func testReloadOnlyPausesMalformedTargets() throws {
         var valid = makeQuery()
         valid.url = try XCTUnwrap(URL(string: "http://[fe80::1%25en0]:8080/status"))
-        var invalid = makeQuery()
-        invalid.url = try XCTUnwrap(URL(string: "https://[fe80::1%25en0%20]/"))
+        let inputs = ["https://[fe80::1%25en0%20]/", "https://192.168.1.999", "https://https//example.com"]
+        let invalid = try inputs.map { input in
+            var query = makeQuery(tools: [.dns])
+            query.url = try XCTUnwrap(URL(string: input))
+            return query
+        }
         try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
-        try JSONEncoder().encode([valid, invalid]).write(to: storageURL)
+        try JSONEncoder().encode([valid] + invalid).write(to: storageURL)
 
         let store = makeStore { _ in .completed }
-        var paused = invalid
-        paused.isEnabled = false
-        XCTAssertEqual(store.queries, [valid, paused])
-        XCTAssertFalse(store.save(invalid))
+        XCTAssertEqual(store.queries.map(\.id), ([valid] + invalid).map(\.id))
+        XCTAssertEqual(store.queries.filter(\.isEnabled), [valid])
+        for query in invalid {
+            XCTAssertFalse(store.save(query))
+        }
         XCTAssertTrue(store.save(valid))
     }
 

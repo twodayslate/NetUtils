@@ -374,6 +374,39 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(saved.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Lookup failed")).firstMatch.exists)
     }
 
+    func testHostOnboardingWaitsForVisibleSuccessAfterFilteringDuringRerun() {
+        app.launchArguments += ["Host-Demo-Fail-After-Hide"]
+        launchHostWithURLParsing()
+        let submit = app.buttons["host-query-submit"]
+        let guide = app.buttons["host-companion-guide"]
+        submit.tap()
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        app.buttons["host-companion-back"].tap()
+        XCTAssertTrue(guide.label.contains("A Case Study"))
+        submit.tap()
+
+        let table = app.tables["host-results-list"]
+        let result = table.staticTexts["example.com"]
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        let next = app.buttons["host-companion-next"]
+        XCTAssertFalse(next.exists)
+        toggleParserUsingFilterMenu()
+        XCTAssertTrue(result.waitForNonExistence(timeout: 5))
+        let failure = table.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Lookup failed")).firstMatch
+        XCTAssertTrue(failure.waitForExistence(timeout: 5))
+        XCTAssertTrue(guide.label.contains("A Case Study"))
+        XCTAssertFalse(next.exists)
+        attachScreenshot("Host - hidden success on rerun")
+
+        toggleParserUsingFilterMenu()
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
+        next.tap()
+        XCTAssertTrue(guide.label.contains("Email"))
+    }
+
     func testHostOnboardingOfflineAlertKeepsTheFailedTool() {
         app.launchArguments += ["Host-Demo-Offline"]
         launchHostWithURLParsing(dnsOnly: true)
@@ -398,6 +431,7 @@ class EC3730UITests: XCTestCase {
             ("https://", "invalid domain"), ("htps://example.com", "unsupported scheme"),
             ("https://example.com%20/", "encoded space"), ("https://example.com:99999", "invalid port"),
             ("https://[fe80::1%25en0%20]/", "malformed IPv6 scope"),
+            ("192.168.1.999", "invalid IPv4"), ("https//example.com", "missing colon"),
         ]
         for (input, reason) in cases {
             if app.buttons["Clear URL"].exists { app.buttons["Clear URL"].tap() }
@@ -450,12 +484,16 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.tables["host-results-list"].staticTexts[domain].waitForExistence(timeout: 5))
     }
 
-    private func hideParserUsingFilterMenu() {
+    private func toggleParserUsingFilterMenu() {
         app.buttons["host-tool-filter"].tap()
         let parser = app.collectionViews.buttons["Parse URL"].firstMatch
         XCTAssertTrue(parser.waitForExistence(timeout: 5))
         parser.tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.55)).tap()
+    }
+
+    private func hideParserUsingFilterMenu() {
+        toggleParserUsingFilterMenu()
         XCTAssertTrue(app.staticTexts["All Tools Hidden"].waitForExistence(timeout: 5))
     }
 

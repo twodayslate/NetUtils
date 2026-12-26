@@ -673,6 +673,8 @@ final class CachedLookupTests: XCTestCase {
             XCTAssertEqual(model.sections.count, 3)
             let draft = HostPageState(defaults: defaults)
             for input in ["htps://example.com", "https://example.com%20/", "https://example.com:99999",
+                          "https://192.168.1.999", "http://999.0.0.1:80/path", "https://https//example.com",
+                          "https://HTTP//example.org", "https://192.168.1.%39%39%39",
                           "https://example.com:9999999999999999999999", "https://[fe80::1%25en0%20]/"] {
                 draft.text = input
                 XCTAssertNil(draft.lookupRequest(demo: false, preferences: .init()).url, input)
@@ -695,6 +697,19 @@ final class CachedLookupTests: XCTestCase {
             XCTAssertFalse(StoreKitModel.shared.hasCheckedEntitlements)
             XCTAssertEqual(ledger.calls, 0)
             XCTAssertTrue(CacheTestProtocol.requests.isEmpty)
+        }
+    }
+
+    func testNumericHostsAndMissingSchemeColons() {
+        for input in ["192.168.1.999", "256.0.0.1", "10.0.256.1", "10.256.0.1", "192.168.1.999.",
+                      "192.168.1", "192.168.1.1.2", "127.0.00.1", "https//example.com", "HTTP//example.org",
+                      "  HtTpS//example.com/path?q=1  ", "https//example.org/../../path",
+                      "https://http/foo/..//example.com"] {
+            XCTAssertNil(CachedLookupPolicy.inputURL(input), input)
+        }
+        for input in ["0.0.0.0", "255.255.255.255", "https://192.0.2.1:8080/path", "192.0.2.1.example.org",
+                      "http://localhost//status", "https://https/status", "example.org/https//example.com"] {
+            XCTAssertNotNil(CachedLookupPolicy.inputURL(input), input)
         }
     }
 

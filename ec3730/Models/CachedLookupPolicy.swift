@@ -17,9 +17,9 @@ enum CachedLookupPolicy {
         if value.isEmpty { value = defaultText }
         guard let components = URLComponents(string: value) else { return nil }
         if components.scheme == nil, !value.contains("://") { value = "https://" + value }
-        guard let target = URL(string: value)?.standardized,
+        guard let target = URL(string: value),
               supportedHost(for: target) != nil else { return nil }
-        return target
+        return target.standardized
     }
 
     /// Check the scheme, decoded host and port before a domain-only tool can spend credits.
@@ -34,13 +34,26 @@ enum CachedLookupPolicy {
             guard let match = parts.host?.wholeMatch(of: literal), match.address.contains(":"),
                   WhoisXMLHostAPI.isAddress(String(match.address)) else { return nil }
         } else {
+            // A missing colon in https//example.com becomes https://https//example.com.
+            // Check the stored form too, before a schedule can bill for the host "https".
+            if ["http", "https"].contains(host.lowercased()) {
+                let normalized = address.standardized.path(percentEncoded: true)
+                if parts.percentEncodedPath.hasPrefix("//") || normalized.hasPrefix("//") { return nil }
+            }
             // URL.host decodes escapes such as %20 and %2F. Allow DNS service labels and a final root dot.
             let name = host.hasSuffix(".") ? host.dropLast() : host[...]
             guard !name.isEmpty, name.utf8.count <= 253,
-                  name.unicodeScalars.allSatisfy(hostCharacters.contains),
-                  name.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({
-                      !$0.isEmpty && $0.utf8.count <= 63 && $0.first != "-" && $0.last != "-"
-                  }) else { return nil }
+                  name.unicodeScalars.allSatisfy(hostCharacters.contains) else { return nil }
+            let labels = name.split(separator: ".", omittingEmptySubsequences: false)
+            guard labels.allSatisfy({
+                !$0.isEmpty && $0.utf8.count <= 63 && $0.first != "-" && $0.last != "-"
+            }) else { return nil }
+            // Dotted numeric input must be four unambiguous decimal octets.
+            if labels.count > 1, labels.allSatisfy({ $0.allSatisfy(\.isNumber) }) {
+                guard labels.count == 4, labels.allSatisfy({
+                    UInt8($0) != nil && ($0.count == 1 || $0.first != "0")
+                }) else { return nil }
+            }
         }
         return host
     }
