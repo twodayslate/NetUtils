@@ -10,9 +10,13 @@ Empty tool cards omit purchase prompts while a free cached URL is selected.
 
 After the guide, **More checks** on a successful basic lookup offers a single additional check for the displayed host. The guide goal suggests a certificate, mail DNS records or network details. Exploration and unanswered goals open the list of checks. IP addresses only offer network details. The demo, URL parsing alone and failed or empty lookups do not trigger the prompt.
 
-For users without purchase history or a personal WhoisXML key, the sheet opens after the first eligible lookup. Closing it with **Not now** or a swipe defers it for three more eligible lookups. Reopening it manually starts the same interval. The countdown is stored locally across launches.
+For users without purchase history, a pending purchase or a personal WhoisXML key, the sheet opens after the first eligible lookup. Closing it with **Not now** or a swipe defers it for three more eligible lookups. Reopening it manually starts the same interval. The countdown is stored locally across launches.
+
+Turning off paid tools for one lookup also qualifies. When paid defaults return, the plus button beside the domain reopens **More checks** for the completed lookup. The credit indicator continues to show the next lookup’s estimate.
 
 Purchasing credits keeps the selected tools and domain intact. Only a separate confirmation runs the selected check at the displayed maximum credit cost. It uses the same billing rules as a normal hosted lookup. The extra result appears with the basic results and in history. It stays out of future lookups and schedules unless the user enables that tool.
+
+Both onboarding plan pickers use the advertised all-tools estimate for a non-example host. The plan picker for a single extra check uses that check’s quote. Each picker flags products that would still leave the user short after applying the current balance.
 
 Onboarding starts with an optional goal question: fix a website or connection, check a domain or email, research domains, or learn and explore. The query bar stays hidden on this page; Continue and Just show me around stay pinned above the tab bar in the same floating glass surface used by the query controls. Advancing morphs that surface into the query bar and Continue into Lookup; Back reverses the transition. Reduce Motion uses a brief materializing transition. The selected answer is stored only in local preferences and tailors the demo introduction, investigation context, and final paid-tools message. Back and Settings replay let the user change their answer; Just show me around continues with the general guide.
 

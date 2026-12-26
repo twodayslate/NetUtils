@@ -62,6 +62,10 @@ struct HostView: View {
 
     private var usesOnlyFreeTools: Bool { !model.hasPaidTools(toolOverrides: draft.toolOverrides) }
 
+    private var estimatedPaidCost: Int? {
+        draft.onboarding.allToolsEstimate(preferences: toolDefaults, overrides: draft.toolOverrides)
+    }
+
     private var showingReplay: Bool {
         isOnboardingDemo && draft.usesReplay(in: model)
     }
@@ -108,7 +112,7 @@ struct HostView: View {
         VStack(alignment: .leading, spacing: 16) {
             if showsStart {
                 HostStartView(flow: draft.onboarding, usesOnlyFreeTools: usesOnlyFreeTools, creditBalance: store.creditBalance,
-                              estimatedPaidCost: draft.onboarding.allToolsEstimate(preferences: toolDefaults, overrides: draft.toolOverrides),
+                              estimatedPaidCost: estimatedPaidCost,
                               hasSubscription: store.owns(.credits), isQuerying: model.isQuerying,
                               hasExampleResults: canContinueDemo,
                               enablePaidTools: enablePaidTools, viewPlans: { showCreditPlans = true },
@@ -178,7 +182,9 @@ struct HostView: View {
                                          creditBalance: store.creditBalance,
                                          hasValidURL: lookupURL != nil,
                                          isServerCached: rerun || model.usesFreeCache(for: lookupURL, toolOverrides: requestOptions),
-                                         usesOnlyFreeTools: usesOnlyFreeTools && !includesHostedResults, isOnboardingDemo: isOnboardingDemo,
+                                         usesOnlyFreeTools: usesOnlyFreeTools && !includesHostedResults,
+                                         hasBasicResult: currentBasicLookup != nil,
+                                         isOnboardingDemo: isOnboardingDemo,
                                          sharesRowWithGuide: sharesQueryRow,
                                          welcomeFlow: showsStart && draft.onboarding.step == .welcome ? draft.onboarding : nil,
                                          queryButtonIsReady: $queryButtonIsReady,
@@ -370,14 +376,14 @@ struct HostView: View {
         .sheet(isPresented: $showToolOnboarding) {
             HostToolOnboardingView(isQuerying: model.isQuerying, usesOnlyFreeTools: usesOnlyFreeTools,
                                    creditBalance: store.creditBalance,
-                                   estimatedPaidCost: draft.onboarding.allToolsEstimate(preferences: toolDefaults, overrides: draft.toolOverrides),
+                                   estimatedPaidCost: estimatedPaidCost,
                                    hasSubscription: store.owns(.credits)) { freeOnly in
                 model.applyToolPreset(freeOnly: freeOnly)
                 draft.toolOverrides.includeAllTools()
             }
         }
         .sheet(isPresented: $showCreditPlans) {
-            HostOnboardingPlansView(lookupCost: lookupCost)
+            HostOnboardingPlansView(lookupCost: estimatedPaidCost ?? 0)
         }
         .sheet(item: $moreChecks) { lookup in
             HostMoreChecksView(lookup: lookup, goal: draft.onboarding.goal)
@@ -454,10 +460,11 @@ struct HostView: View {
 
     private var canPromptForChecks: Bool {
         hostVisible && UIApplication.shared.applicationState == .active
-            && usesOnlyFreeTools && !editingDomain && !showErrors
+            && !editingDomain && !showErrors
             && !showHistory && !showToolSettings && !showQueryTools && !showToolOnboarding
             && !showCreditPlans && scheduledQuery == nil && demoSheetModel.model == nil && moreChecks == nil
-            && !store.isProcessing && !store.hasPurchaseHistory && !store.owns(.credits)
+            && !store.isProcessing && !store.hasPendingPurchase
+            && !store.hasPurchaseHistory && !store.owns(.credits)
             && WhoisXml.current.userKey == nil
     }
 
@@ -560,7 +567,7 @@ struct HostView: View {
             if let message = model.alertMessage(for: outcome, queried: tools, showing: shown) {
                 showError(message)
             } else if !request.isDemo, case .completed = outcome, outcome.errors.isEmpty,
-                      let lookup = currentBasicLookup, usesOnlyFreeTools,
+                      let lookup = currentBasicLookup,
                       draft.checkPrompts.recordEligibleLookup() {
                 pendingPrompt = lookup
             }

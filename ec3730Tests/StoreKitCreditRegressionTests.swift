@@ -40,6 +40,53 @@ final class StoreKitCreditRegressionTests: XCTestCase {
     }
 
     @MainActor
+    func testPendingPackSurvivesRelaunchOnlyForTheSameWalletAndProduct() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let storage = MemoryCreditLedgerStorage()
+        let store = StoreKitModel(wallet: CreditWallet(storage: storage), defaults: defaults,
+                                  purchaseProduct: { _, _ in .pending })
+        await store.loadProducts()
+        let pack = try XCTUnwrap(store.products["credits.tier1"])
+        let other = try XCTUnwrap(store.products["credits.tier2"])
+        let outcome = try await store.purchase(pack)
+        XCTAssertEqual(outcome, .pending)
+
+        let reopened = try makeStore(storage: storage, defaults: defaults)
+        await reopened.refreshEntitlements()
+        XCTAssertFalse(reopened.canPurchase(pack))
+        XCTAssertTrue(reopened.canPurchase(other))
+        let retry = try await reopened.purchase(pack)
+        XCTAssertEqual(retry, .pending)
+        XCTAssertTrue(session.allTransactions().isEmpty)
+        XCTAssertFalse(reopened.isPurchasePending(pack.id, at: Date.now.addingTimeInterval(24 * 60 * 60)))
+
+        let switched = try makeStore(defaults: defaults)
+        await switched.refreshEntitlements()
+        XCTAssertTrue(switched.canPurchase(pack))
+    }
+
+    @MainActor
+    func testOnboardingPlansFlagPacksAgainstTheDisplayedEstimate() async throws {
+        let store = try makeStore()
+        let previous = StoreKitModel.shared
+        StoreKitModel.shared = store
+        defer { StoreKitModel.shared = previous }
+        await store.loadProducts()
+        await store.refreshEntitlements()
+        let controller = DataFeedSubscriptionTableViewController(lookupCost: 4160)
+        controller.loadViewIfNeeded()
+        let table = try XCTUnwrap(controller.tableView)
+        let first = controller.tableView(table, cellForRowAt: IndexPath(row: 0, section: 1))
+        let second = controller.tableView(table, cellForRowAt: IndexPath(row: 1, section: 1))
+        XCTAssertEqual(first.accessibilityIdentifier, "credits.tier1")
+        XCTAssertTrue(first.detailTextLabel?.text?.contains("Not enough for this lookup") == true)
+        XCTAssertEqual(second.accessibilityIdentifier, "credits.tier2")
+        XCTAssertTrue(second.detailTextLabel?.text?.contains("Covers this lookup") == true)
+    }
+
+    @MainActor
     func testOnboardingPurchaseFundsASingleCheckAndPreservesBasicTools() async throws {
         let store = try makeStore()
         let previous = StoreKitModel.shared

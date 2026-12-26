@@ -39,7 +39,10 @@ struct PurchaseCellView: View {
                 Text(model.creditError ?? model.wallet.message ?? CreditError.unavailable.localizedDescription)
                     .font(.footnote)
             }
-            if let pack, let product = model.products[pack.id] {
+            if let pack, model.isPurchasePending(pack.id) {
+                Label("Purchase requested. Credits will appear here after approval.", systemImage: "clock")
+                    .font(.subheadline)
+            } else if let pack, let product = model.products[pack.id] {
                 Button("Get \(pack.credits.formatted()) credits for \(product.displayPrice)") {
                     Task {
                         do {
@@ -50,7 +53,7 @@ struct PurchaseCellView: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.isProcessing || !model.hasCheckedEntitlements || model.wallet.accountToken == nil)
+                .disabled(!model.canPurchase(product))
             } else if pack != nil {
                 Button("Load credit packs") { Task { await model.loadProducts() } }
                     .disabled(model.isLoadingProducts)

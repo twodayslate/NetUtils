@@ -16,6 +16,8 @@ When a subscription duration change is deferred, StoreKit returns the current pl
 
 The app includes finished consumables in StoreKit history using `SKIncludeConsumableInAppPurchaseHistory`. A transaction is finished only after its grant is durably stored. Pending purchases receive no credits. Unverified transactions receive no credits. Failed saves leave transactions unfinished for later reconciliation.
 
+When StoreKit returns a pending purchase, all purchase screens on that device block repeat requests for the same product and wallet across launches. A verified purchase for that request clears the block after the grant succeeds. StoreKit does not notify the app of a declined Ask to Buy request, so the block expires after [24 hours](https://support.apple.com/en-us/105055).
+
 Restore checks verified purchase history independently of the remaining balance. Fully spent credit packs are still recognized as previous purchases without replenishing their spent credits.
 
 Existing access remains available until the conversion grant is durable. The app records completion locally for this access transition; that marker is not the balance or the source of grant deduplication. Existing WHOIS and monapi subscriptions remain honored with affordable allowances at their existing prices; new purchase screens only offer the shared subscriptions. Customers can manage old plans from the credit screen.

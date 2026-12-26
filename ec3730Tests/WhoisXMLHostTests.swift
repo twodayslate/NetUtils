@@ -427,6 +427,41 @@ final class WhoisXMLHostTests: XCTestCase {
     }
 
     @MainActor
+    func testEmailCheckWithOmittedRecordsSavesAnEmptyResultAndChargesOnce() async throws {
+        WhoisXMLTestProtocol.setHandler { request in
+            if request.url?.path == "/service/account-balance" {
+                return (200, Data(#"{"data":[{"credits":1000}]}"#.utf8))
+            }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-service-id"), "26")
+            let endpoint = try XCTUnwrap(request.url)
+            let items = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)?.queryItems
+            XCTAssertEqual(items?.first { $0.name == "type" }?.value, "MX,TXT")
+            let payload = #"""
+            {"DNSData":{"domainName":"example.net","types":[15,16],"dnsTypes":"MX,TXT",
+            "audit":{"createdDate":"2026-01-01","updatedDate":"2026-01-01"}}}
+            """#
+            return (200, Data(payload.utf8))
+        }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let model = HostViewModel(defaults: defaults)
+        let resolver = LocalDnsModel()
+        model.sections = [HostViewSection(model: model, sectionModel: resolver)]
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("example.net"))
+        resolver.latestQueriedUrl = address
+        _ = try resolver.configure(addresses: ["192.0.2.1"])
+        let lookup = try XCTUnwrap(HostBasicLookup(url: address, tools: [resolver],
+                                                   visible: model.visibleSections, preferences: .init()))
+        let email = try XCTUnwrap(lookup.recommendation(for: .investigate))
+        let before = try XCTUnwrap(StoreKitModel.shared.creditBalance)
+        try await lookup.run(email, quotedCost: 20)
+        XCTAssertEqual(StoreKitModel.shared.creditBalance, before - 20)
+        XCTAssertTrue(email.model.hasNoRecords)
+        XCTAssertEqual(email.model.latestData, Data("[]".utf8))
+        XCTAssertEqual(lookup.results, [email.model])
+        XCTAssertFalse(lookup.remaining.contains { $0.topic == .email })
+    }
+
+    @MainActor
     func testInsufficientBalanceForExtraCheckPreservesTheBasicResult() async throws {
         let ledger = MemoryCreditLedgerStorage()
         _ = try await ledger.apply(.grant(id: "fixture", amount: 39, revoked: false, date: .now))

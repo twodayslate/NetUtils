@@ -1405,7 +1405,7 @@ private struct HostPaidToolBenefit: View {
 }
 
 struct HostOnboardingPlansView: View {
-    var lookupCost: Int = 0
+    let lookupCost: Int
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -1545,7 +1545,7 @@ struct HostToolOnboardingView: View {
             }
         }
         .sheet(isPresented: $showsPlans) {
-            HostOnboardingPlansView()
+            HostOnboardingPlansView(lookupCost: estimatedPaidCost ?? 0)
         }
     }
 

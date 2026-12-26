@@ -8,6 +8,7 @@ struct HostLookupBarView: View {
     var hasValidURL = true
     var isServerCached = false
     var usesOnlyFreeTools = false
+    var hasBasicResult = false
     var isOnboardingDemo = false
     var sharesRowWithGuide = false
     var welcomeFlow: HostOnboardingFlow?
@@ -129,15 +130,22 @@ struct HostLookupBarView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear URL")
                 }
+
+                // A one-time basic lookup can restore paid defaults. Keep the
+                // next estimate visible alongside access to the current result.
+                if hasBasicResult, !usesOnlyFreeTools {
+                    Button("More checks", systemImage: "plus.circle", action: openMoreChecks)
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityIdentifier("host-limited-data-warning")
+                        .accessibilityHint("Review additional checks and their credit costs")
+                }
             }
             .padding(.leading, 14)
 
             actionLayout {
                 if usesOnlyFreeTools {
-                    Button {
-                        isFocused = false
-                        moreChecks()
-                    } label: {
+                    Button(action: openMoreChecks) {
                         VStack(alignment: .leading, spacing: 2) {
                             if showsDemoCreditOffer {
                                 HostDemoCreditOffer(normalCost: normalCreditCost)
@@ -250,6 +258,11 @@ struct HostLookupBarView: View {
             welcomeTransitionID = nil
             if welcomeFlow.step == .explore { queryButtonIsReady = true }
         }
+    }
+
+    private func openMoreChecks() {
+        isFocused = false
+        moreChecks()
     }
 
     private func submit() {

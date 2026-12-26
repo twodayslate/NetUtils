@@ -138,7 +138,10 @@ private final class HostToolLookupSpy: LocalDnsModel {
     var queryCount = 0
     var cost = 0
     var failure: Error?
-    override var creditCost: Int { cost }
+
+    override func creditCost(configuration: HostToolConfiguration?) -> Int {
+        configuration?.isEnabled == false ? 0 : cost
+    }
 
     override func query(url: URL? = nil) async throws -> Data {
         queryCount += 1
@@ -288,6 +291,7 @@ final class StoreKitModelTests: XCTestCase {
         let previousURL = try XCTUnwrap(URL(string: "https://previous.example"))
         lookup.latestQueriedUrl = previousURL
         model.sections = [HostViewSection(model: model, sectionModel: lookup)]
+        XCTAssertEqual(model.estimatedCreditCost, 60)
         XCTAssertEqual(store.creditBalance, 100)
         // Simulate another device spending after the query bar showed sufficient funds.
         _ = try await ledger.apply(.reserve(id: "other-device", amount: 60, date: .now))
@@ -320,6 +324,7 @@ final class StoreKitModelTests: XCTestCase {
         lookup.cost = 60
         let previousData = try lookup.configure(addresses: ["192.0.2.1"])
         model.sections = [HostViewSection(model: model, sectionModel: lookup)]
+        XCTAssertEqual(model.estimatedCreditCost, 60)
         var result: HostViewModel.QueryOutcome?
 
         await model.query(url: URL(string: "https://next.example")) { result = $0 }
@@ -411,12 +416,21 @@ final class StoreKitModelTests: XCTestCase {
         store.start()
         await store.refreshEntitlements()
         session.askToBuyEnabled = true
-        let outcome = try await store.purchase(XCTUnwrap(store.products["credits.tier1"]))
+        let pack = try XCTUnwrap(store.products["credits.tier1"])
+        let outcome = try await store.purchase(pack)
         XCTAssertEqual(outcome, .pending)
+        XCTAssertTrue(store.hasPendingPurchase)
+        XCTAssertFalse(store.canPurchase(pack))
+        let retry = try await store.purchase(pack)
+        XCTAssertEqual(retry, .pending)
+        XCTAssertEqual(session.allTransactions().filter(\.pendingAskToBuyConfirmation).count, 1)
         XCTAssertEqual(store.creditBalance, 0)
         let pending = try XCTUnwrap(session.allTransactions().first(where: \.pendingAskToBuyConfirmation))
         try session.approveAskToBuyTransaction(identifier: pending.identifier)
         await waitForBalance(500, in: store)
+        await store.refreshEntitlements()
+        XCTAssertFalse(store.hasPendingPurchase)
+        XCTAssertTrue(store.canPurchase(pack))
     }
 
     @MainActor

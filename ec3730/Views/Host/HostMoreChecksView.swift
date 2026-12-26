@@ -138,6 +138,10 @@ private struct HostCheckOfferView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .accessibilityIdentifier("host-check-run")
+            } else if let pack, store.isPurchasePending(pack.id) {
+                Label("Purchase requested. Credits will appear here after approval.", systemImage: "clock")
+                    .font(.subheadline)
+                    .accessibilityIdentifier("host-check-requested")
             } else if let balance, let pack, let product {
                 if reviewingPack {
                     let left = (balance + pack.credits - cost).formatted()
@@ -152,7 +156,7 @@ private struct HostCheckOfferView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                    .disabled(!store.hasCheckedEntitlements || store.wallet.accountToken == nil)
+                    .disabled(!store.canPurchase(product))
                     .accessibilityIdentifier("host-check-buy")
                 } else {
                     Button {
@@ -189,11 +193,8 @@ private struct HostCheckOfferView: View {
 
     private func buy(_ product: Product) async {
         do {
-            switch try await store.purchase(product) {
-            case .purchased: reviewingPack = false
-            case .pending: message = String(localized: "Your purchase is pending approval.")
-            case .cancelled: reviewingPack = false
-            }
+            _ = try await store.purchase(product)
+            reviewingPack = false
         } catch { message = error.localizedDescription }
     }
 

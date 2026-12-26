@@ -83,7 +83,12 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
                     cell.detailTextLabel?.text = String(localized: "\(product.creditAllowanceDescription) · Covers this lookup")
                 }
             }
-            cell.isUserInteractionEnabled = !store.isProcessing && store.hasCheckedEntitlements && store.wallet.accountToken != nil
+            if store.isPurchasePending(product.id) {
+                cell.detailTextLabel?.text = String(
+                    localized: "Purchase requested. Credits will appear here after approval."
+                )
+            }
+            cell.isUserInteractionEnabled = store.canPurchase(product)
             if store.purchasedIdentifiers.contains(product.id) { cell.accessoryType = .checkmark }
             cell.accessibilityIdentifier = product.id
         case .unavailable:
@@ -123,6 +128,8 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
 
     override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch sections[section] {
+        case .balance where lookupCost > 0:
+            return String(localized: "Lookup estimate · Up to \(lookupCost.formatted()) credits")
         case .packs: return String(localized: "Credit Packs")
         case .subscriptions: return String(localized: "Credit Subscriptions")
         case .usage: return String(localized: "Tool Usage")
