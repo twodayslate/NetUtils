@@ -45,14 +45,17 @@ enum HostOnboardingStep: Int, CaseIterable {
         case .infrastructure: [.ipNetblocks, .localDNS]
         case .connections: [.discovery, .subdomains, .freeWhois]
         }
-        var failed: HostViewSection?
+        var fallback: HostViewSection?
         for tool in tools {
             let name = tool.serviceName
             guard let section = sections.first(where: { $0.sectionModel.service.name == name }) else { continue }
             if !section.sectionModel.content.isEmpty { return section }
-            if failed == nil, section.sectionModel.lookupFailure != nil { failed = section }
+            if fallback == nil,
+               section.sectionModel.hasNoRecords || section.sectionModel.lookupFailure != nil {
+                fallback = section
+            }
         }
-        return failed
+        return fallback
     }
 }
 

@@ -179,6 +179,9 @@ class HostViewModel: ObservableObject {
         #if DEBUG
             let arguments = ProcessInfo.processInfo.arguments
             if arguments.contains("UI-Testing"), arguments.contains("Host-Local-Demo") {
+                if arguments.contains("Host-Demo-Empty-Discovery") {
+                    return HostViewModel(demoCatalog: { [HostDemoFixtureDiscovery()] })
+                }
                 return HostViewModel(demoCatalog: { [UrlParsedModel(), HostDemoFixtureDNS()] })
             }
         #endif

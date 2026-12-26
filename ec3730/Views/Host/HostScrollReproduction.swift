@@ -1,6 +1,17 @@
 import SwiftUI
 
 #if DEBUG
+    final class HostDemoFixtureDiscovery: WhoisXMLLookupSectionModel {
+        required init() { super.init(api: .discovery) }
+
+        override func query(url address: URL? = nil) async throws -> Data {
+            latestQueriedUrl = address
+            latestQueryDate = .now
+            let data = Data(#"{"domainsCount":0,"domainsList":[]}"#.utf8)
+            return try configure(with: data) ?? data
+        }
+    }
+
     /// Local-only second section for the guide's rerun UI test.
     final class HostDemoFixtureDNS: LocalDnsModel {
         override func query(url: URL? = nil) async throws -> Data {

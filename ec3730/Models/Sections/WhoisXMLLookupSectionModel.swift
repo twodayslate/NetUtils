@@ -44,7 +44,7 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
                 Image(uiImage: image).resizable().scaledToFit()
                     .accessibilityLabel("Website screenshot")
             ))]
-        } else if Self.hasValues(object) {
+        } else if hasRecords(object) {
             content = Self.rows(object)
         }
         let saved = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
@@ -101,7 +101,22 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
         }.value
     }
 
-    /// An envelope of empty arrays or objects would otherwise produce only placeholder rows.
+    /// Counts and query metadata do not turn an empty record collection into a result.
+    private func hasRecords(_ object: Any) -> Bool {
+        guard let payload = object as? [String: Any] else { return Self.hasValues(object) }
+        let result = payload["result"] as? [String: Any]
+        let records: Any? = switch api {
+        case .discovery, .reverseWhois: payload["domainsList"]
+        case .subdomains: result?["records"]
+        case .reverseIP, .reverseMX, .reverseNS, .reverseDNS: payload["result"]
+        case .sslCertificates: payload["certificates"]
+        case .ipNetblocks: result?["inetnums"] ?? result?["records"]
+        default: nil
+        }
+        return Self.hasValues(records ?? object)
+    }
+
+    /// Empty containers and null values have no records to display.
     private static func hasValues(_ value: Any) -> Bool {
         if let object = value as? [String: Any] { return object.values.contains(where: hasValues) }
         if let array = value as? [Any] { return array.contains(where: hasValues) }

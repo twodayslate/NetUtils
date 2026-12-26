@@ -364,6 +364,67 @@ final class CachedLookupTests: XCTestCase {
         }
     }
 
+    func testEmptyProviderCollectionsWaitForRecordsAndSurviveHistory() async throws {
+        try await withFixture {
+            let persistence = PersistenceController(inMemory: true)
+            let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+            let fixtures: [(WhoisXMLHostAPI, String)] = [
+                (.discovery, #"{"domainsCount":0,"domainsList":[]}"#),
+                (.reverseWhois, #"{"domainsCount":0,"domainsList":[]}"#),
+                (.subdomains, #"{"result":{"count":0,"records":[]}}"#),
+                (.reverseIP, #"{"query":"example.com","result":[],"size":0}"#),
+                (.reverseMX, #"{"query":"example.com","result":[],"size":0}"#),
+                (.reverseNS, #"{"query":"example.com","result":[],"size":0}"#),
+                (.reverseDNS, #"{"query":"example.com","result":[],"size":0}"#),
+                (.sslCertificates, #"{"domain":"example.com","certificates":[],"count":0}"#),
+                (.ipNetblocks, #"{"result":{"count":0,"inetnums":[]}}"#),
+                (.ipNetblocks, #"{"result":{"count":0,"records":[]}}"#),
+            ]
+            for (serviceAPI, response) in fixtures {
+                let suite = UUID().uuidString
+                let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+                defer { defaults.removePersistentDomain(forName: suite) }
+                let host = HostViewModel(defaults: defaults, demoCatalog: {
+                    [WhoisXMLLookupSectionModel(api: serviceAPI)]
+                })
+                let draft = HostPageState(defaults: defaults)
+                draft.onboarding.step = .explore
+                for empty in [true, false] {
+                    let json = empty ? response : serviceAPI.demoJSON
+                    CacheTestProtocol.responseOverrides = [serviceAPI.serviceID: Data(json.utf8)]
+                    let origin = draft.onboarding.navigationID
+                    await host.query(url: example, useDemoFallback: true)
+                    let card = try XCTUnwrap(host.visibleReplaySections.first?.sectionModel)
+                    XCTAssertNil(card.lookupFailure, serviceAPI.name)
+                    XCTAssertEqual(card.hasNoRecords, empty, serviceAPI.name)
+                    XCTAssertEqual(draft.hasExampleResults(in: host), !empty, serviceAPI.name)
+                    draft.onboarding.completeDemoLookup(
+                        url: example, hasResults: draft.hasExampleResults(in: host), from: origin
+                    )
+                    XCTAssertEqual(draft.onboarding.step, empty ? .explore : .email, serviceAPI.name)
+                    try assertProviderHistory(card, original: json, empty: empty, in: persistence)
+                }
+            }
+        }
+    }
+
+    private func assertProviderHistory(_ card: HostSectionModel, original json: String, empty: Bool,
+                                       in persistence: PersistenceController) throws {
+        let context = persistence.container.viewContext
+        let address = try XCTUnwrap(card.latestQueriedUrl)
+        let group = try XCTUnwrap(HostDataGroup(context: context, url: address, sections: [card]))
+        try context.save()
+        XCTAssertEqual(group.resultCounts?.failed, 0)
+        let result = try XCTUnwrap(group.results.first)
+        let restored = try XCTUnwrap(HostSectionModel.configure(with: result, group: group))
+        XCTAssertEqual(restored.hasNoRecords, empty)
+        XCTAssertEqual(restored.isExampleResult, !empty)
+        XCTAssertEqual(restored.latestData, card.latestData)
+        let copied = try XCTUnwrap(card.dataToCopy?.data(using: .utf8))
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: copied) as? NSDictionary,
+                       try JSONSerialization.jsonObject(with: Data(json.utf8)) as? NSDictionary)
+    }
+
     func testFirstDemoReordersFailuresAndSkipsExcludedToolsWithoutChangingPreferences() async throws {
         try await withFixture {
             let suite = UUID().uuidString

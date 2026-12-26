@@ -403,3 +403,38 @@ final class HostResultRowsTests: XCTestCase {
         await fulfillment(of: [updated], timeout: 2)
     }
 }
+
+extension HostResultRowsTests {
+    @MainActor
+    func testGuideHighlightsEmptyResponsesAfterPopulatedResultsAndBeforePendingTools() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = HostViewModel(defaults: defaults)
+        let cases: [(HostOnboardingStep, (detailed: HostTool, basic: HostTool))] = [
+            (.email, (.dns, .localDNS)), (.certificates, (.sslCertificates, .familyDNS)),
+            (.infrastructure, (.ipNetblocks, .localDNS)), (.connections, (.discovery, .freeWhois)),
+        ]
+        for (step, tools) in cases {
+            let detailed = try XCTUnwrap(host.sections.first {
+                $0.sectionModel.service.hostTool == tools.detailed
+            })
+            let basic = try XCTUnwrap(host.sections.first { $0.sectionModel.service.hostTool == tools.basic })
+            detailed.sectionModel.reset()
+            basic.sectionModel.reset()
+            XCTAssertNil(step.resultSection(in: [detailed, basic]))
+            detailed.sectionModel.latestData = Data("[]".utf8)
+            XCTAssertEqual(step.resultSection(in: [detailed, basic]), detailed)
+            basic.sectionModel.content = [.row(title: "Result", content: "Available")]
+            XCTAssertEqual(step.resultSection(in: [detailed, basic]), basic)
+            detailed.sectionModel.recordFailure(URLError(.timedOut), for: nil)
+            XCTAssertEqual(step.resultSection(in: [detailed, basic]), basic)
+            basic.sectionModel.reset()
+            basic.sectionModel.latestData = Data("[]".utf8)
+            XCTAssertEqual(step.resultSection(in: [detailed, basic]), detailed)
+            XCTAssertEqual(step.resultSection(in: [basic]), basic, "Hidden tools cannot be highlighted")
+            detailed.sectionModel.reset()
+            XCTAssertEqual(step.resultSection(in: [detailed, basic]), basic)
+        }
+    }
+}

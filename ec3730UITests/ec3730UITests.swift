@@ -480,6 +480,67 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(table.staticTexts["No records found"].exists)
     }
 
+    func testHostOnboardingProviderMetadataKeepsTheCaseStudyOpen() {
+        app.launchArguments += ["Host-Demo-Empty-Discovery"]
+        launchHostWithURLParsing(discoveryOnly: true)
+        app.buttons["host-query-submit"].tap()
+        let guide = app.buttons["host-companion-guide"]
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        attachScreenshot("Host - empty discovery in PiP")
+        XCTAssertTrue(guide.label.contains("A Case Study"))
+        XCTAssertTrue(app.buttons["host-use-example"].exists)
+        XCTAssertFalse(app.buttons["host-companion-next"].exists)
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["No records found"].exists)
+        app.buttons["host-expand-onboarding"].tap()
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Demo results ready"].exists)
+        XCTAssertFalse(app.buttons["host-onboarding-next"].exists)
+        attachScreenshot("Host - empty discovery in the expanded guide")
+        app.buttons["host-return-to-results"].tap()
+        app.buttons["host-query-history"].tap()
+        XCTAssertTrue(app.staticTexts["1 result"].waitForExistence(timeout: 5))
+        app.staticTexts["https://example.com"].firstMatch.tap()
+        let saved = app.scrollViews["savedLookupResults"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        attachScreenshot("Host - empty discovery in History")
+        XCTAssertTrue(saved.staticTexts["No records found"].exists)
+        XCTAssertFalse(saved.staticTexts["Lookup failed"].exists)
+    }
+
+    func testHostOnboardingHighlightsEmptyMatchingToolAlongsideSuccessfulParser() {
+        app.launchArguments += ["Host-Demo-Empty-DNS"]
+        launchHostWithURLParsing()
+        let guide = app.buttons["host-companion-guide"]
+        let submit = app.buttons["host-query-submit"]
+        let table = app.tables["host-results-list"]
+        submit.tap()
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        app.buttons["host-companion-back"].tap()
+        XCTAssertTrue(guide.label.contains("A Case Study"))
+        submit.tap()
+        let empty = table.staticTexts["No records found"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+        XCTAssertTrue(guide.label.contains("Email"))
+        let highlight = table.cells["host-guide-highlight"]
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            highlight.exists && empty.isHittable && highlight.frame.contains(empty.frame)
+                && !guide.frame.intersects(highlight.frame)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 5), .completed)
+        attachScreenshot("Host - empty matching tool highlighted in PiP")
+        guide.press(forDuration: 1)
+        app.buttons["Pin to Top"].tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            highlight.exists && empty.isHittable && !guide.frame.intersects(highlight.frame)
+                && highlight.frame.minY > guide.frame.maxY
+        }, object: nil)], timeout: 5), .completed)
+        app.buttons["host-companion-next"].tap()
+        XCTAssertTrue(guide.label.contains("Certificates"))
+        app.buttons["host-companion-back"].tap()
+        XCTAssertTrue(guide.label.contains("Email"))
+        XCTAssertTrue(highlight.waitForExistence(timeout: 5))
+    }
+
     func testHostOnboardingEmptyResponseInHistory() {
         app.launchArguments += ["Host-Demo-Empty-DNS"]
         launchHostWithURLParsing(dnsOnly: true)
@@ -1063,7 +1124,8 @@ class EC3730UITests: XCTestCase {
         XCTAssertEqual(estimate.label, "2,340 credits")
     }
 
-    private func launchHostWithURLParsing(includeReputation: Bool = false, dnsOnly: Bool = false) {
+    private func launchHostWithURLParsing(includeReputation: Bool = false, dnsOnly: Bool = false,
+                                          discoveryOnly: Bool = false) {
         app.terminate()
         // Most flows need only local URL parsing. The pricing test adds one hosted tool.
         var excludedTools = ["Simple IP Lookup", "Free WHOIS", "WHOIS", "DNS", "Reputation", "Contacts", "Geolocation",
@@ -1074,6 +1136,10 @@ class EC3730UITests: XCTestCase {
         if includeReputation { excludedTools.removeAll { $0 == "Reputation" } }
         if dnsOnly {
             excludedTools.removeAll { $0 == "Simple IP Lookup" }
+            excludedTools.append("Parse URL")
+        }
+        if discoveryOnly {
+            excludedTools.removeAll { $0 == "Domains & Subdomains Discovery" }
             excludedTools.append("Parse URL")
         }
         let disabled = "(" + excludedTools.map { "\"" + $0 + "\"" }.joined(separator: ",") + ")"

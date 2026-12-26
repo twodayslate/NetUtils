@@ -514,3 +514,18 @@ On the iPhone 17 simulator, Simple IP Lookup was the only enabled tool and retur
 | <img src="review-empty-demo-pip.png" alt="PiP advances to Email above an empty Simple IP Lookup card" width="320"> | <img src="after-empty-demo-pip.png" alt="PiP stays on A Case Study and Simple IP Lookup says No records found" width="320"> |
 | <img src="review-empty-demo-guide.png" alt="The expanded guide says Demo results ready and offers Continue to Email" width="320"> | <img src="after-empty-demo-guide.png" alt="The expanded guide points to Lookup so the user can retry" width="320"> |
 | <img src="review-empty-demo-history.png" alt="The saved lookup opens with a blank Simple IP Lookup card" width="320"> | <img src="after-empty-demo-history.png" alt="The saved lookup shows No records found under Simple IP Lookup" width="320"> |
+
+### Empty provider collections and PiP focus
+
+Provider responses with zero records now show **No records found** and keep the guide on **A Case Study**, even when the response includes a count or the queried domain. A retry advances once records arrive. The complete response remains available through Copy, Share and History.
+
+When another tool returns data, the guide can continue. Each investigation prefers a populated matching tool, then an empty or failed matching tool. PiP scrolls to that card and highlights it clear of either pin.
+
+The iPhone 17 comparisons use simulated provider responses.
+
+| Before | After |
+| --- | --- |
+| <img src="review-provider-empty-pip.png" alt="The guide advances to Email with only a zero count and an empty list" width="320"> | <img src="after-provider-empty-pip.png" alt="The case study offers a retry and the tool shows No records found" width="320"> |
+| <img src="review-provider-empty-guide.png" alt="The guide says Demo results ready for the empty provider response" width="320"> | <img src="after-provider-empty-guide.png" alt="The guide points to Lookup to retry the empty provider response" width="320"> |
+| <img src="review-provider-empty-history.png" alt="History shows a zero count and an expandable empty collection" width="320"> | <img src="after-provider-empty-history.png" alt="History shows No records found" width="320"> |
+| <img src="review-empty-tool-highlight.png" alt="The empty Simple IP Lookup card sits behind PiP on the Email page" width="320"> | <img src="after-empty-tool-highlight.png" alt="The Email page scrolls to and highlights No records found" width="320"> |
