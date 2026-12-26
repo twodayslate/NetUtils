@@ -107,6 +107,12 @@ class EC3730UITests: XCTestCase {
         attachScreenshot("Host - demo tailored to domain research")
 
         advanceHostOnboarding()
+        back.tap()
+        let resume = app.buttons["host-onboarding-next"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        XCTAssertEqual(resume.label, "Continue to Infrastructure")
+        XCTAssertFalse(app.staticTexts["host-onboarding-query-instruction"].exists)
+        resume.tap()
         let questions = ["Who provides the infrastructure?", "What else exists under this domain?",
                          "What can HTTPS tell you?", "Would you trust an email from this domain?"]
         for (index, question) in questions.enumerated() {
@@ -125,10 +131,8 @@ class EC3730UITests: XCTestCase {
     }
 
     func testHostOnboardingGoalSupportsLargeTextAndAnOptionalAnswer() {
-        app.terminate()
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-        app.launch()
-        openVC("Host")
+        launchHostWithURLParsing()
         XCTAssertEqual(app.staticTexts["host-start-title"].label, "What brings you here?")
         XCTAssertFalse(app.buttons["host-onboarding-skip"].exists)
         XCTAssertFalse(app.buttons["host-query-submit"].exists)
@@ -145,6 +149,17 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["host-onboarding-query-instruction"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["host-query-submit"].isHittable)
         XCTAssertFalse(app.buttons["host-companion-guide"].exists)
+
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(app.buttons["host-companion-guide"].waitForExistence(timeout: 5))
+        app.buttons["host-companion-back"].tap()
+        app.buttons["host-expand-onboarding"].tap()
+        let resume = app.buttons["host-onboarding-next"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        XCTAssertEqual(resume.label, "Continue to Email")
+        scrollHostOnboardingTo(resume)
+        XCTAssertLessThanOrEqual(resume.frame.maxY, app.textFields["URL"].frame.minY)
+        attachScreenshot("Host - continue with accessibility text")
     }
 
     func testHostOnboardingCompletedPersonalizeSurvivesRelaunch() {
@@ -409,6 +424,10 @@ class EC3730UITests: XCTestCase {
         app.buttons["host-query-submit"].tap()
         XCTAssertTrue(app.buttons["host-companion-guide"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["host-companion-next"].exists)
+        app.buttons["host-expand-onboarding"].tap()
+        XCTAssertTrue(app.staticTexts["host-onboarding-query-instruction"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-onboarding-next"].exists)
+        app.buttons["host-return-to-results"].tap()
         app.buttons["host-query-history"].tap()
         XCTAssertTrue(app.staticTexts["Lookup failed"].waitForExistence(timeout: 5))
         attachScreenshot("Host - failed lookup in history")
@@ -672,6 +691,14 @@ class EC3730UITests: XCTestCase {
         app.buttons["host-onboarding-back"].tap()
         XCTAssertTrue(step.label.contains("3 of 7"))
         XCTAssertEqual(app.staticTexts["host-start-title"].label, "Would you trust an email from this domain?")
+        app.buttons["host-onboarding-back"].tap()
+        let resume = app.buttons["host-onboarding-next"]
+        XCTAssertEqual(resume.label, "Continue to Email")
+        XCTAssertFalse(app.staticTexts["host-onboarding-query-instruction"].exists)
+        XCTAssertFalse(app.staticTexts["host-guide-run-demo"].exists)
+        resume.tap()
+        XCTAssertTrue(step.label.contains("3 of 7"))
+        XCTAssertFalse(guide.exists, "Continuing with existing results keeps the guide full screen")
         app.buttons["host-return-to-results"].tap()
         app.buttons["host-finish-onboarding"].tap()
         XCTAssertEqual(field.value as? String, "example.com/other")
@@ -1251,10 +1278,10 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("2 of 7"))
         attachScreenshot("Host - full onboarding replayed from Settings")
 
-        XCTAssertEqual(field.value as? String, "example.com")
         XCTAssertFalse(field.isEnabled)
-        XCTAssertFalse(app.buttons["host-onboarding-next"].exists)
-        XCTAssertTrue(start.exists, "Replaying the introduction must wait for Lookup before querying the demo")
+        XCTAssertEqual(app.buttons["host-onboarding-next"].label, "Continue to Email")
+        XCTAssertFalse(app.staticTexts["host-onboarding-query-instruction"].exists)
+        XCTAssertTrue(start.exists, "Reopening the guide must not submit another lookup")
         XCTAssertTrue(app.staticTexts["host-how-it-works-title"].exists)
         app.buttons["host-query-submit"].tap()
         XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))

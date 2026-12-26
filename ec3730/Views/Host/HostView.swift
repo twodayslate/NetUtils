@@ -66,6 +66,10 @@ struct HostView: View {
         isOnboardingDemo && model.isQuerying && !showingReplay
     }
 
+    private var canContinueDemo: Bool {
+        !model.isQuerying && draft.hasExampleResults(in: model)
+    }
+
     private var displayedTools: Binding<[HostViewSection]> {
         if isOnboardingDemo {
             return Binding(get: { model.replaySections ?? [] }, set: { model.replaySections = $0 })
@@ -102,6 +106,7 @@ struct HostView: View {
                 HostStartView(flow: draft.onboarding, usesOnlyFreeTools: usesOnlyFreeTools, creditBalance: store.creditBalance,
                               estimatedPaidCost: draft.onboarding.allToolsEstimate(preferences: toolDefaults, overrides: draft.toolOverrides),
                               hasSubscription: store.owns(.credits), isQuerying: model.isQuerying,
+                              hasExampleResults: canContinueDemo,
                               enablePaidTools: enablePaidTools, viewPlans: { showCreditPlans = true },
                               focusDomain: enterOwnDomain, continueWithFreeTools: continueWithFreeTools)
             } else if waitingForExample {
@@ -263,7 +268,7 @@ struct HostView: View {
                                       transitionNamespace: onboardingTransition,
                                       flow: draft.onboarding,
                                       usesOnlyFreeTools: usesOnlyFreeTools,
-                                      hasExampleResults: !model.isQuerying && draft.hasExampleResults(in: model),
+                                      hasExampleResults: canContinueDemo,
                                       isQuerying: model.isQuerying,
                                       selectExample: selectExample,
                                       enterDomain: enterOwnDomain,
@@ -280,7 +285,8 @@ struct HostView: View {
                    value: showsStart)
         .overlayPreferenceValue(HostDemoLookupBounds.self) { anchors in
             GeometryReader { geometry in
-                if showsStart, draft.onboarding.step == .explore, !model.isQuerying, queryButtonIsReady,
+                if showsStart, draft.onboarding.step == .explore, !model.isQuerying, !canContinueDemo,
+                   queryButtonIsReady,
                    let button = anchors[.button], let bar = anchors[.bar] {
                     HostDemoLookupPrompt(buttonFrame: geometry[button], barFrame: geometry[bar],
                                          containerSize: geometry.size)

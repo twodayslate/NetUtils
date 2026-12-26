@@ -461,3 +461,19 @@ Both pairs show the iPhone 17 after a simulated DNS response arrived six seconds
 | --- | --- |
 | <img src="review-back-during-rerun.png" alt="PiP jumped back to Email after the rerun" width="320"> | <img src="after-back-during-rerun.png" alt="PiP stays on A Case Study with Parse URL highlighted" width="320"> |
 | <img src="review-back-during-lookup.png" alt="The welcome page collapsed into PiP when the lookup finished" width="320"> | <img src="after-back-during-lookup.png" alt="The welcome page remains full screen with all four goal choices available" width="320"> |
+
+### Continue from a completed case study
+
+Expand PiP while a demo rerun is loading. In `4b1a1d3`, **Query for insights** still pointed to Lookup after the results arrived. The guide now offers **Continue to Email** or the first investigation for the selected goal.
+
+On the iPhone 17 simulator with a six-second delay in the local DNS response, Continue kept the guide full screen. History showed only the original demo and the rerun.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-continue-case-study.png" alt="The guide prompts another lookup after the demo finishes" width="320"> | <img src="after-continue-case-study.png" alt="The guide shows Demo results ready and a Continue to Email button" width="320"> |
+
+At the largest accessibility text size, the first version of the new button wrapped under the query bar. The button now shortens to **Continue** when space is limited. Its accessibility label still names the destination, **Continue to Infrastructure** in this example.
+
+| Initial layout | Adaptive label |
+| --- | --- |
+| <img src="initial-continue-large-text.png" alt="The full Infrastructure button wraps and extends behind the query bar" width="320"> | <img src="after-continue-large-text.png" alt="The shorter Continue button fits on one line above the query bar" width="320"> |

@@ -216,7 +216,9 @@ struct HostLookupBarView: View {
                                            properties: reduceMotion ? [] : .frame)
                     .disabled(!canSubmit)
                     .accessibilityIdentifier("host-query-submit")
-                    .accessibilityHint(isOnboardingDemo ? Text("Run the free example.com demo to continue onboarding") : Text("Run the selected tools for this URL"))
+                    .accessibilityHint(isOnboardingDemo
+                        ? Text("Run the free example.com demo")
+                        : Text("Run the selected tools for this URL"))
                     .anchorPreference(key: HostDemoLookupBounds.self, value: .bounds) { [.button: $0] }
                 }
                 .frame(maxWidth: stacksActions ? .infinity : nil, alignment: .trailing)

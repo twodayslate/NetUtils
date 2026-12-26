@@ -476,6 +476,7 @@ struct HostStartView: View {
     var estimatedPaidCost: Int?
     var hasSubscription = false
     var isQuerying = false
+    var hasExampleResults = false
     var enablePaidTools: () -> Void = {}
     var viewPlans: () -> Void = {}
     var focusDomain: () -> Void = {}
@@ -487,7 +488,7 @@ struct HostStartView: View {
             case .welcome:
                 HostWelcomeStep(flow: flow)
             case .explore:
-                HostExploreStep(goal: flow.goal)
+                HostExploreStep(flow: flow, hasExampleResults: hasExampleResults)
             case .email, .certificates, .infrastructure, .connections:
                 HostCompareStep(flow: flow)
                 Button {
@@ -686,7 +687,8 @@ private struct HostOnboardingGoalButton: View {
 }
 
 private struct HostExploreStep: View {
-    let goal: HostOnboardingGoal?
+    let flow: HostOnboardingFlow
+    let hasExampleResults: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -700,17 +702,46 @@ private struct HostExploreStep: View {
                     .foregroundStyle(.tint)
                     .accessibilityIdentifier("host-onboarding-demo-domain")
             }
-            Text(goal?.demoIntroduction ?? LocalizedStringResource("Start with example.com to see how Host works. Then compare basic results with the extra intelligence paid tools provide."))
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("host-onboarding-demo-introduction")
+            if hasExampleResults, let next = flow.nextStep {
+                let continueLabel = Text("Continue to \(Text(next.title))")
+                Label {
+                    Text("Demo results ready")
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+                Button {
+                    flow.advance(reusingExampleResults: hasExampleResults)
+                } label: {
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            continueLabel
+                            Image(systemName: "arrow.right")
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        Text("Continue")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .accessibilityLabel(continueLabel)
+                .accessibilityIdentifier("host-onboarding-next")
+            } else {
+                let introduction: LocalizedStringResource = flow.goal?.demoIntroduction ?? """
+                Start with example.com to see how Host works. Then compare basic results with \
+                the extra intelligence paid tools provide.
+                """
+                Text(introduction)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("host-onboarding-demo-introduction")
+            }
             Text("This demo costs no credits. Hosted results use a shared cache up to 90 days old. Paid lookups for your own domain use credits.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Divider()
-            HostHowItWorks()
+            HostHowItWorks(hasExampleResults: hasExampleResults)
         }
         // Let the last explanation scroll clear of the floating demo prompt.
-        .padding(.bottom, 180)
+        .padding(.bottom, hasExampleResults ? 16 : 180)
     }
 }
 
@@ -1399,6 +1430,8 @@ struct HostOnboardingPlansView: View {
 }
 
 private struct HostHowItWorks: View {
+    let hasExampleResults: Bool
+
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             Text("How Host Works")
@@ -1406,11 +1439,13 @@ private struct HostHowItWorks: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("host-how-it-works-title")
 
-            HostGuideStep(title: "Run the free demo", systemImage: "paperplane",
-                          detail: "Tap Lookup to check example.com. Repeat to try all tools for free. Enter your domain on the last page.")
-                .accessibilityIdentifier("host-guide-run-demo")
+            if !hasExampleResults {
+                HostGuideStep(title: "Run the free demo", systemImage: "paperplane",
+                              detail: "Tap Lookup to check example.com. Repeat to try all tools for free. Enter your domain on the last page.")
+                    .accessibilityIdentifier("host-guide-run-demo")
+            }
             HostGuideStep(title: "Review tools and credits", systemImage: "slider.horizontal.3",
-                          detail: "Tap Tools beside Lookup to choose what runs next. Some tools use credits; tap the estimate to review the cost.")
+                          detail: "On the last page, choose tools and check the cost for your domain.")
             HostGuideStep(title: "Explore and revisit", systemImage: "clock.arrow.circlepath",
                           detail: "Tap a tool’s heading to expand its results. Touch and hold the heading for copy, share, and focus. Open History to revisit saved lookups.")
 
