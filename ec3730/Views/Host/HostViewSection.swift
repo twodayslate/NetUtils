@@ -70,27 +70,45 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
     }
 
     var shouldDisable: Bool {
-        sectionModel.content.isEmpty && canQuery
+        sectionModel.content.isEmpty && sectionModel.lookupFailure == nil && canQuery
     }
 
     var body: some View {
         FSDisclosureGroup(isExpanded: Binding(get: { isExpanded }, set: { isExpanded = $0 }),
                           content: {
                               VStack(spacing: 0) {
-                                  Divider()
-                                      .padding(.horizontal)
-                                  if rendersContent {
+                                  if sectionModel.lookupFailure == nil {
+                                      Divider().padding(.horizontal)
+                                  }
+                                  if rendersContent, sectionModel.lookupFailure == nil {
                                       HostViewSectionContent(sectionModel: sectionModel, canQuery: canQuery)
                                   }
                               }
                           },
                           label: {
                               HStack(alignment: .center) {
-                                  HostServiceTitle(serviceName: sectionModel.title,
-                                                   sourceName: sectionModel.sourceLabel)
-                                      .font(.headline)
-                                      .foregroundStyle(Color(uiColor: .label))
-                                      .padding()
+                                  VStack(alignment: .leading, spacing: 6) {
+                                      HostServiceTitle(serviceName: sectionModel.title,
+                                                       sourceName: sectionModel.sourceLabel)
+                                          .font(.headline)
+                                          .foregroundStyle(Color(uiColor: .label))
+                                      if let message = sectionModel.failureMessage {
+                                          Label {
+                                              Text("Lookup failed").foregroundStyle(Color(uiColor: .label))
+                                          } icon: {
+                                              Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                                          }
+                                          .font(.subheadline.weight(.semibold))
+                                          if isExpanded {
+                                              Text(verbatim: message)
+                                                  .font(.subheadline)
+                                                  .foregroundStyle(Color(uiColor: .secondaryLabel))
+                                                  .fixedSize(horizontal: false, vertical: true)
+                                          }
+                                      }
+                                  }
+                                  .multilineTextAlignment(.leading)
+                                  .padding()
                                   Spacer()
                               }
                           })

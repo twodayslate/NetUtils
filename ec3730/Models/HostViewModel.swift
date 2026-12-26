@@ -69,6 +69,13 @@ class HostViewModel: ObservableObject {
         (replaySections ?? []).filter { !hiddenReplayTools.contains($0.sectionModel.service.name) }
     }
 
+    /// A new guide session can reuse data, never the previous session's filters or order.
+    func presentDemo(_ tools: [HostSectionModel], hidden: [String] = []) {
+        replaySections = orderedTools(tools).map { HostViewSection(model: self, sectionModel: $0, isReplay: true) }
+        hiddenReplayTools = hidden
+        collapsedReplayTools.removeAll()
+    }
+
     var resultSections: [HostViewSection] {
         if lastLookupWasDemo, let replaySections { return replaySections }
         return sections
@@ -243,24 +250,22 @@ class HostViewModel: ObservableObject {
         let isDemo = useDemoFallback && CachedLookupPolicy.target(for: url) != nil
         let replay = isDemo && willReplayDemo
         let options = replay ? HostToolPreferences.demoReplay : toolOverrides
-        // Isolate the first demo too when it may need to reveal hidden results.
-        let useDemoSections = isDemo && (replay || hasPersonalLookup || sections.contains {
-            hiddenTools.contains($0.sectionModel.service.name)
-        })
-        var querySections = sections
-        if useDemoSections {
-            let enabled = Set(sections.map(\.sectionModel.service.name))
-            querySections = orderedTools(demoCatalog())
-                .filter { replay || enabled.contains($0.service.name) }
-                .map { HostViewSection(model: self, sectionModel: $0, isReplay: true) }
+        // All demo controls are temporary, including when no personal tool is hidden.
+        let personalSections = sections
+        let tools: [HostSectionModel]
+        if isDemo {
+            let enabled = Set(personalSections.map(\.sectionModel.service.name))
+            tools = demoCatalog().filter { replay || enabled.contains($0.service.name) }
+        } else {
+            tools = personalSections.map(\.sectionModel)
         }
         // A blocked lookup must not relabel existing data with the attempted settings.
-        let requests = querySections.map { section in
-            let settings = section.sectionModel.service.hostTool.map {
+        let requests = tools.map { tool in
+            let settings = tool.service.hostTool.map {
                 options.configuration(for: $0, inheriting: savedDefaults)
             }
-            return (model: section.sectionModel, settings: settings)
-        }
+            return (model: tool, settings: settings)
+        }.filter { !isDemo || $0.settings?.isEnabled != false }
         func creditCost() -> Int {
             requests.reduce(0) { $0 + $1.model.creditCost(for: url, configuration: $1.settings) }
         }
@@ -296,18 +301,14 @@ class HostViewModel: ObservableObject {
         }
         // Even on the first run, an empty selection needs a demo-only parser.
         // Use the same temporary controls as a replay, including after Back.
-        let needsParser = isDemo && !requests.contains { $0.settings?.isEnabled != false }
-        if needsParser {
-            let local = UrlParsedModel()
-            local.querySettings = HostToolPreferences().configuration(for: .urlParse)
-            querySections = [HostViewSection(model: self, sectionModel: local, isReplay: true)]
-        }
         lastLookupWasDemo = isDemo
         if isDemo {
-            if useDemoSections || needsParser {
-                replaySections = querySections
-                hiddenReplayTools = replay || needsParser ? [] : hiddenTools
-                collapsedReplayTools.removeAll()
+            if requests.isEmpty {
+                let local = UrlParsedModel()
+                local.querySettings = HostToolPreferences().configuration(for: .urlParse)
+                presentDemo([local])
+            } else {
+                presentDemo(requests.map(\.model), hidden: replay ? [] : hiddenTools)
             }
             hasRunDemo = true
             defaults.set(true, forKey: HostOnboardingPreferences.ranDemoKey)
@@ -315,6 +316,7 @@ class HostViewModel: ObservableObject {
             hasPersonalLookup = true
         }
         hasStartedLookup = true
+        let querySections = isDemo ? resultSections : personalSections
         let tasks: [Task<Error?, Never>] = querySections.map { section in
             Task {
                 guard !Task.isCancelled, self.latestRequestID == requestID else { return nil }
@@ -326,6 +328,10 @@ class HostViewModel: ObservableObject {
                     _ = try await section.sectionModel.query(url: url)
                     return nil
                 } catch {
+                    guard !Task.isCancelled, self.latestRequestID == requestID else { return nil }
+                    if !(error is CancellationError), error as? MoreStoreKitError != .NotPurchased {
+                        section.sectionModel.recordFailure(error, for: url)
+                    }
                     return error
                 }
             }
@@ -342,10 +348,11 @@ class HostViewModel: ObservableObject {
         guard latestRequestID == requestID else { return }
         // If the visible tools failed or were excluded, the only usable example
         // may be hidden. Reveal it in this guide without changing saved filters.
-        if useDemoSections, !replay, !hiddenReplayTools.isEmpty, hiddenReplayTools == hiddenTools,
+        if isDemo, !replay, !hiddenReplayTools.isEmpty, hiddenReplayTools == hiddenTools,
            !visibleReplaySections.contains(where: \.sectionModel.isExampleResult) {
-            let successful = Set(querySections.filter(\.sectionModel.isExampleResult).map(\.sectionModel.service.name))
-            hiddenReplayTools.removeAll { successful.contains($0) }
+            let successes = querySections.filter(\.sectionModel.isExampleResult)
+            let reveal = Set((successes.isEmpty ? querySections : successes).map(\.sectionModel.service.name))
+            hiddenReplayTools.removeAll { reveal.contains($0) }
         }
         latestRequestID = nil
         queryTasks.removeAll()

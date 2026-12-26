@@ -121,11 +121,118 @@ final class CachedLookupTests: XCTestCase {
                 await host.query(url: example, useDemoFallback: true)
                 XCTAssertTrue(draft.hasExampleResults(in: host))
                 let visible = draft.results(in: host, demo: true)
-                XCTAssertEqual(visible.map(\.sectionModel.service.hostTool), [expires ? .urlParse : .dns])
+                XCTAssertEqual(visible.map(\.sectionModel.service.hostTool), expires ? [.dns, .urlParse] : [.dns])
+                XCTAssertEqual(visible.first?.sectionModel.failureMessage != nil, expires)
                 XCTAssertEqual(draft.results(in: host, demo: false).map(\.sectionModel.service.hostTool), [.dns])
                 XCTAssertEqual(host.hiddenTools, hidden)
                 XCTAssertEqual(defaults.stringArray(forKey: HostViewModel.hiddenToolsKey), hidden)
             }
+        }
+    }
+
+    func testFirstDemoReordersFailuresAndSkipsExcludedToolsWithoutChangingPreferences() async throws {
+        try await withFixture {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let host = HostViewModel(defaults: defaults, demoCatalog: {
+                let local = LocalDnsModel()
+                return [CachedLocalLookupSpy(local.dataFeed, service: local.service), WhoisXmlDnsSectionModel(),
+                        WhoisXmlReputationSectionModel(), UrlParsedModel()]
+            })
+            host.sections = host.sections.filter { [.localDNS, .dns, .reputation, .urlParse].contains($0.sectionModel.service.hostTool) }
+            let draft = HostPageState(defaults: defaults)
+            let order = host.order
+            var options = HostToolPreferences()
+            try options.set("0", for: .reputation, option: XCTUnwrap(HostTool.reputation.options.first { $0.id == "enabled" }))
+            CacheTestProtocol.mode = .expired
+            await host.query(url: CachedLookupPolicy.inputURL("example.com"), toolOverrides: options, useDemoFallback: true)
+            let initial = draft.results(in: host, demo: true)
+            XCTAssertEqual(initial.map(\.sectionModel.service.hostTool), [.localDNS, .dns, .urlParse])
+            XCTAssertTrue(initial.allSatisfy(\.isReplay))
+            let dns = try XCTUnwrap(initial.first { $0.sectionModel.service.hostTool == .dns })
+            XCTAssertNotNil(dns.sectionModel.failureMessage)
+            let basic = try XCTUnwrap(initial.first?.sectionModel)
+            basic.content = [.row(title: "Address", content: "192.0.2.1")]
+            XCTAssertTrue(HostOnboardingStep.email.resultSection(in: initial)?.sectionModel === basic)
+            host.moveVisibleTool(HostTool.urlParse.serviceName, by: -1, inReplay: true)
+            XCTAssertEqual(draft.results(in: host, demo: true).map(\.sectionModel.service.hostTool), [.localDNS, .urlParse, .dns])
+            dns.isExpanded = false
+            host.setToolVisibility(HostTool.dns.serviceName, isVisible: false, inReplay: true)
+            XCTAssertEqual(host.order, order)
+            XCTAssertTrue(host.hiddenTools.isEmpty)
+            XCTAssertTrue(host.sections.allSatisfy { $0.sectionModel.failureMessage == nil })
+            let requestCount = CacheTestProtocol.requests.count
+            draft.mode = .dismissed
+            draft.prepareGuide(in: host)
+            draft.mode = .browsing
+            let reopened = draft.results(in: host, demo: true)
+            XCTAssertEqual(reopened.map(\.sectionModel.service.hostTool), [.localDNS, .dns, .urlParse])
+            XCTAssertTrue(reopened.allSatisfy(\.isExpanded))
+            XCTAssertTrue(reopened.contains { $0.sectionModel === dns.sectionModel })
+            XCTAssertEqual(CacheTestProtocol.requests.count, requestCount)
+        }
+    }
+
+    func testFailedOnlyDemoStaysOnCaseStudyAndRecoversOnRetry() async throws {
+        try await withFixture {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let host = HostViewModel(defaults: defaults, demoCatalog: { [WhoisXmlDnsSectionModel()] })
+            host.sections = host.sections.filter { $0.sectionModel.service.hostTool == .dns }
+            host.hiddenTools = [HostTool.dns.serviceName]
+            let draft = HostPageState(defaults: defaults)
+            draft.onboarding.step = .explore
+            let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+            CacheTestProtocol.mode = .expired
+            await host.query(url: example, useDemoFallback: true)
+            let failed = try XCTUnwrap(draft.results(in: host, demo: true).first?.sectionModel)
+            XCTAssertTrue(failed.isExampleAttempt)
+            XCTAssertNotNil(failed.failureMessage)
+            XCTAssertFalse(draft.hasExampleResults(in: host))
+            draft.onboarding.completeDemoLookup(url: example, hasResults: draft.hasExampleResults(in: host))
+            XCTAssertEqual(draft.onboarding.step, .explore)
+            XCTAssertTrue(host.visibleSections.isEmpty)
+
+            CacheTestProtocol.mode = .hit
+            await host.query(url: example, useDemoFallback: true)
+            draft.onboarding.completeDemoLookup(url: example, hasResults: draft.hasExampleResults(in: host))
+            XCTAssertEqual(draft.onboarding.step, .email)
+            XCTAssertNil(host.visibleReplaySections.first?.sectionModel.failureMessage)
+            XCTAssertTrue(host.visibleSections.isEmpty)
+        }
+    }
+
+    func testPersonalFailureClearsDataAndRecoversInTheSameCard() async throws {
+        try await withFixture {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let host = HostViewModel(defaults: defaults)
+            host.sections = host.sections.filter { $0.sectionModel.service.hostTool == .dns }
+            let card = try XCTUnwrap(host.sections.first?.sectionModel)
+            let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+            await host.query(url: example)
+            XCTAssertNotNil(card.dataToCopy)
+            CacheTestProtocol.mode = .expired
+            await host.query(url: example)
+            XCTAssertNotNil(card.failureMessage)
+            XCTAssertTrue(card.content.isEmpty)
+            XCTAssertNil(card.dataToCopy)
+            XCTAssertNil(card.latestData)
+
+            let draft = HostPageState(defaults: defaults)
+            draft.prepareGuide(in: host)
+            let snapshot = try XCTUnwrap(draft.results(in: host, demo: true).first?.sectionModel)
+            XCTAssertFalse(snapshot === card)
+            XCTAssertEqual(snapshot.failureMessage, card.failureMessage)
+            CacheTestProtocol.mode = .hit
+            await host.query(url: example)
+            XCTAssertNil(card.failureMessage)
+            XCTAssertNotNil(card.latestData)
+            XCTAssertNotNil(snapshot.failureMessage)
+            XCTAssertFalse(snapshot.isExampleResult)
         }
     }
 
@@ -157,11 +264,21 @@ final class CachedLookupTests: XCTestCase {
                 XCTAssertFalse(outcome.errors.isEmpty)
             }
             let retried = draft.results(in: host, demo: true)
-            XCTAssertEqual(retried.map(\.sectionModel.service.hostTool), [.urlParse])
-            XCTAssertNil(HostOnboardingStep.email.resultSection(in: retried))
+            XCTAssertEqual(retried.map(\.sectionModel.service.hostTool), [.dns, .urlParse])
+            let failed = try XCTUnwrap(HostOnboardingStep.email.resultSection(in: retried)?.sectionModel)
+            XCTAssertNotNil(failed.failureMessage)
+            XCTAssertFalse(failed.isExampleResult)
+            XCTAssertNil(failed.dataToCopy)
+            XCTAssertNil(failed.latestData)
+            XCTAssertTrue(failed.content.isEmpty)
             draft.rememberExample(in: host)
             await host.query(url: personal, toolOverrides: excluded)
-            XCTAssertEqual(draft.results(in: host, demo: true).map(\.sectionModel.service.hostTool), [.urlParse])
+            XCTAssertTrue(draft.results(in: host, demo: true).first?.sectionModel === failed)
+            CacheTestProtocol.mode = .hit
+            await host.query(url: example, useDemoFallback: true)
+            let recovered = try XCTUnwrap(HostOnboardingStep.email.resultSection(in: draft.results(in: host, demo: true)))
+            XCTAssertNil(recovered.sectionModel.failureMessage)
+            XCTAssertTrue(recovered.sectionModel.isExampleResult)
         }
     }
 
@@ -195,15 +312,17 @@ final class CachedLookupTests: XCTestCase {
             draft.mode = .browsing
             XCTAssertFalse(draft.usesReplay(in: host))
             let reopened = draft.results(in: host, demo: true)
-            XCTAssertEqual(reopened.map(\.sectionModel.service.hostTool), [.urlParse])
-            XCTAssertTrue(reopened.first?.sectionModel === live.sectionModel)
-            XCTAssertNil(HostOnboardingStep.email.resultSection(in: reopened))
+            XCTAssertEqual(reopened.map(\.sectionModel.service.hostTool), [.dns, .urlParse])
+            XCTAssertTrue(reopened.last?.sectionModel === live.sectionModel)
+            XCTAssertNotNil(HostOnboardingStep.email.resultSection(in: reopened)?.sectionModel.failureMessage)
             await draft.onboarding.loadComparison()
             guard case .unavailable = draft.onboarding.paidResult else { return XCTFail("Expanded guide reused expired DNS") }
 
             draft.rememberExample(in: host)
             await host.query(url: example)
-            XCTAssertEqual(draft.results(in: host, demo: true).map(\.sectionModel.service.hostTool), [.urlParse])
+            let saved = draft.results(in: host, demo: true)
+            XCTAssertEqual(saved.map(\.sectionModel.service.hostTool), [.dns, .urlParse])
+            XCTAssertNotNil(saved.first?.sectionModel.failureMessage)
         }
     }
 

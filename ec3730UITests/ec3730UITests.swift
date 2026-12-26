@@ -280,6 +280,79 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(parser.waitForNonExistence(timeout: 5))
     }
 
+    func testHostOnboardingFirstDemoFilterStaysInGuide() {
+        launchHostWithURLParsing()
+        let submit = app.buttons["host-query-submit"]
+        submit.tap()
+        let table = app.tables["host-results-list"]
+        XCTAssertTrue(table.staticTexts["example.com"].waitForExistence(timeout: 5))
+        hideHostParser(inGuide: true)
+        XCTAssertTrue(app.staticTexts["All Tools Hidden"].waitForExistence(timeout: 5))
+        app.buttons["host-finish-onboarding"].tap()
+        app.textFields["URL"].clearAndEnterText("example.net")
+        submit.tap()
+        XCTAssertTrue(table.staticTexts["example.net"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["All Tools Hidden"].exists)
+        attachScreenshot("Host - personal result after first demo filter")
+    }
+
+    func testHostOnboardingReopeningResetsReplayFilters() {
+        replayHostDemo()
+        let address = app.tables["host-results-list"].staticTexts["192.0.2.1"]
+        app.otherElements["host-tool-Simple IP Lookup"].press(forDuration: 1)
+        app.buttons["Hide Tool"].firstMatch.tap()
+        XCTAssertTrue(address.waitForNonExistence(timeout: 5))
+        hideHostParser(inGuide: true)
+        app.buttons["host-finish-onboarding"].tap()
+        let example = app.tables["host-results-list"].staticTexts["example.com"]
+        XCTAssertTrue(example.waitForExistence(timeout: 5))
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["host-guide"].tap()
+        XCTAssertTrue(app.buttons["host-companion-guide"].waitForExistence(timeout: 5))
+        XCTAssertTrue(example.waitForExistence(timeout: 5))
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
+        XCTAssertFalse(app.staticTexts["All Tools Hidden"].exists)
+        attachScreenshot("Host - reopened after hiding replay tools")
+    }
+
+    func testHostOnboardingFailedToolStaysVisible() {
+        app.launchArguments += ["Host-Demo-DNS-Failure"]
+        launchHostWithURLParsing()
+        let submit = app.buttons["host-query-submit"]
+        submit.tap()
+        XCTAssertTrue(app.buttons["host-companion-guide"].waitForExistence(timeout: 5))
+        submit.tap()
+        let table = app.tables["host-results-list"]
+        let failed = app.otherElements["host-tool-Simple IP Lookup"]
+        let parser = app.otherElements["host-tool-Parse URL"]
+        let status = table.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Lookup failed")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        let reason = table.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "The request timed out. Try again.")).firstMatch
+        XCTAssertTrue(reason.exists)
+        XCTAssertFalse(app.alerts["Error"].exists)
+        XCTAssertTrue(table.staticTexts["example.com"].exists)
+        XCTAssertLessThan(parser.frame.minY, failed.frame.minY)
+        attachScreenshot("Host - inline failure beside successful parser")
+        failed.press(forDuration: 1)
+        XCTAssertFalse(app.buttons["Focus"].exists)
+        XCTAssertFalse(app.buttons["Copy"].firstMatch.isEnabled)
+        XCTAssertFalse(app.buttons["Share"].firstMatch.isEnabled)
+        app.buttons["Move Up"].firstMatch.tap()
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertLessThan(failed.frame.minY, parser.frame.minY)
+        XCTAssertTrue(table.staticTexts["example.com"].exists)
+        if !failed.isHittable { table.swipeDown() }
+        failed.tap()
+        XCTAssertTrue(status.exists, "Collapsed tools must still show the failure")
+        XCTAssertFalse(reason.exists)
+        failed.tap()
+        XCTAssertTrue(reason.exists)
+        app.buttons["host-companion-next"].tap()
+        XCTAssertTrue(status.exists)
+        attachScreenshot("Host - moved failed tool")
+    }
+
     func testHostOnboardingFilterAfterClosingReplayPersistsForPersonalLookups() {
         replayHostDemo()
         app.buttons["host-finish-onboarding"].tap()
@@ -824,7 +897,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(app.buttons["host-companion-guide"].exists)
         XCTAssertTrue(start.exists, "Showing the demo must not submit a lookup")
         XCTAssertTrue(app.staticTexts["host-how-it-works-title"].exists)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "enter your own domain on the last page")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["host-guide-run-demo"].label.contains("Enter your domain on the last page."))
         XCTAssertFalse(app.buttons["host-onboarding-more"].exists)
         XCTAssertTrue(app.navigationBars["Host Guide"].buttons["host-browse-tools"].exists)
         let prompt = app.staticTexts["host-onboarding-query-instruction"]

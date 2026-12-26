@@ -282,6 +282,7 @@ struct HostView: View {
             guard draft.onboardingReplay != replay else { return }
             draft.onboardingReplay = replay
             draft.restartOnboarding()
+            draft.prepareGuide(in: model)
         }
         .navigationTitle(showsStart ? Text("Host Guide") : Text("Host Information"))
         .navigationBarTitleDisplayMode(.inline)
@@ -308,7 +309,10 @@ struct HostView: View {
                 HostToolFilterMenu(showSettings: $showToolSettings, showToolOnboarding: $showToolOnboarding,
                                    sections: displayedTools.wrappedValue, hiddenTools: hiddenTools, inReplay: showingReplay) {
                     if hasLookupContent, !showFullOnboarding {
-                        if draft.mode == .dismissed { draft.mode = .browsing }
+                        if draft.mode == .dismissed {
+                            draft.prepareGuide(in: model)
+                            draft.mode = .browsing
+                        }
                     } else {
                         draft.restartOnboarding()
                         showFullOnboarding = true
@@ -454,7 +458,7 @@ struct HostView: View {
             }
         }
         await model.query(url: url, toolOverrides: request.options, useDemoFallback: request.isDemo) { outcome in
-            let actualErrors = outcome.errors.filter {
+            var actualErrors = outcome.errors.filter {
                 if let se = $0 as? MoreStoreKitError {
                     return se != .NotPurchased
                 }
@@ -464,9 +468,19 @@ struct HostView: View {
             if case .completed = outcome {
                 if request.isDemo {
                     draft.onboarding.completeDemoLookup(url: url, hasResults: model.resultSections.contains(where: \.sectionModel.isExampleResult))
-                    if startedInGuide, draft.onboarding.step != .explore { resumeFromOnboarding() }
+                    // Even if every tool failed, show the cards so the user can see why and retry.
+                    if startedInGuide, draft.onboarding.step != .explore || model.resultSections.contains(where: { $0.sectionModel.lookupFailure != nil }) {
+                        resumeFromOnboarding()
+                    }
                 } else {
                     draft.toolOverrides = .init()
+                }
+                // Keep alerts for blocked lookups and errors the current table cannot show.
+                if !actualErrors.isEmpty, !showsStart {
+                    let shown = Set(draft.results(in: model, demo: isOnboardingDemo).map { ObjectIdentifier($0.sectionModel) })
+                    actualErrors = model.resultSections.compactMap {
+                        shown.contains(ObjectIdentifier($0.sectionModel)) ? nil : $0.sectionModel.lookupFailure
+                    }
                 }
                 var datas = Set<HostData>()
                 for section in model.resultSections {
@@ -622,19 +636,14 @@ final class HostPageState {
         }
     }
 
-    private enum SavedExample {
-        case replay
-        case tools([String: HostViewSection])
-    }
-
     var text = ""
     var toolOverrides = HostToolPreferences()
-    private var savedExample: SavedExample?
+    private var hasSavedExample = false
     var mode: Mode {
         didSet {
             if mode != oldValue {
                 if mode == .dismissed {
-                    savedExample = nil
+                    hasSavedExample = false
                     onboarding.clearComparisons()
                 }
                 defaults.set(mode == .dismissed, forKey: HostOnboardingPreferences.dismissedKey)
@@ -665,45 +674,45 @@ final class HostPageState {
 
     @MainActor
     func restartOnboarding() {
-        savedExample = nil
+        hasSavedExample = false
         defaults.set(false, forKey: HostOnboardingPreferences.completedKey)
         defaults.set(false, forKey: HostOnboardingPreferences.dismissedKey)
         mode = .guided
         onboarding.step = .welcome
     }
 
-    /// A separate demo survives personal requests only while this guide keeps it for Back.
-    func usesReplay(in model: HostViewModel) -> Bool {
-        guard model.replaySections != nil else { return false }
-        if case .replay = savedExample { return true }
-        return model.lastLookupWasDemo
+    /// Opening a new session resets temporary controls without issuing another lookup.
+    func prepareGuide(in model: HostViewModel) {
+        hasSavedExample = false
+        if model.lastLookupWasDemo, let replay = model.replaySections {
+            model.presentDemo(replay.map(\.sectionModel))
+        } else if model.hasStartedLookup, !model.isQuerying {
+            rememberExample(in: model)
+        }
     }
 
-    /// A personal lookup replaces the live models in place. Keep one copy of the
-    /// example's rendered rows so Back can show it without querying or changing history.
+    func usesReplay(in model: HostViewModel) -> Bool {
+        model.replaySections != nil && (hasSavedExample || model.lastLookupWasDemo)
+    }
+
+    /// Snapshot eligible regular lookups before editing the guide or running a personal query.
     func rememberExample(in model: HostViewModel) {
         if usesReplay(in: model) {
-            savedExample = .replay
+            hasSavedExample = true
             return
         }
-        guard savedExample == nil else { return }
-        let sources = model.resultSections.filter(\.sectionModel.isExampleResult)
+        let sources = model.resultSections.filter(\.sectionModel.isExampleAttempt)
         guard !sources.isEmpty else { return }
         let copies = Dictionary(uniqueKeysWithValues: HostSectionModel.availableModels().map { ($0.service.name, $0) })
-        var rows = [String: HostViewSection]()
-        for section in sources {
+        let tools = sources.compactMap { section -> HostSectionModel? in
             let source = section.sectionModel
-            guard let copy = copies[source.service.name] else { continue }
-            copy.content = source.content
-            copy.collapsedGroups = source.collapsedGroups
-            copy.dataToCopy = source.dataToCopy
-            copy.latestData = source.latestData
-            copy.latestQueriedUrl = source.latestQueriedUrl
-            copy.latestQueryDate = source.latestQueryDate
-            copy.querySettings = source.querySettings
-            rows[section.id] = HostViewSection(model: model, sectionModel: copy)
+            guard let copy = copies[source.service.name] else { return nil }
+            copy.copyResult(from: source)
+            return copy
         }
-        if !rows.isEmpty { savedExample = .tools(rows) }
+        guard !tools.isEmpty else { return }
+        model.presentDemo(tools, hidden: model.hiddenTools)
+        hasSavedExample = true
     }
 
     func hasExampleResults(in model: HostViewModel) -> Bool {
@@ -715,14 +724,9 @@ final class HostPageState {
         guard model.hasStartedLookup else { return model.visibleResultSections }
         // A replay is authoritative, even if every tool failed. Never backfill
         // a missing result from an older demo or a personal example.com lookup.
-        if usesReplay(in: model) {
-            return model.visibleReplaySections.filter(\.sectionModel.isExampleResult)
-        }
-        if !model.lastLookupWasDemo, case let .tools(rows) = savedExample {
-            return model.visibleSections.compactMap { rows[$0.id] }
-        }
+        if usesReplay(in: model) { return model.visibleReplaySections }
         // A regular lookup can already be showing eligible example.com rows.
-        return model.visibleResultSections.filter(\.sectionModel.isExampleResult)
+        return model.visibleResultSections.filter(\.sectionModel.isExampleAttempt)
     }
 
     /// Capture the target and options together. A demo must never consume the user's next lookup.

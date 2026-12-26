@@ -229,3 +229,31 @@ Start with `https://example.com/` and leave Path Components expanded. Collapse P
 | Reviewed build | After |
 | --- | --- |
 | <img src="review-result-groups.png" alt="Path Components is collapsed for the saved example" width="320"> | <img src="after-result-groups.png" alt="The example's Path Components group stays expanded and shows the root path" width="320"> |
+
+## Tool failures and guide filters
+
+These iPhone 17 screenshots compare `99423f6` with this update. The same local DNS fixture simulates a timeout in both builds.
+
+### A failed tool stays in the list
+
+Simple IP Lookup times out while Parse URL succeeds. Previously the alert disappeared on dismissal, leaving no record of which tool failed. The card now shows **Lookup failed** and explains why. Collapsing it keeps the warning visible. You can still move it or hide it.
+
+| Reviewed build after dismissing the alert | After |
+| --- | --- |
+| <img src="review-tool-timeout.png" alt="Only Parse URL remains on the Email step after the DNS timeout" width="320"> | <img src="after-tool-timeout.png" alt="The Email step highlights Simple IP Lookup with a timeout message above the guide" width="320"> |
+
+### Hiding a tool on the first demo
+
+With only Parse URL enabled, hide it during the first demo, close the guide and look up `example.net`. The personal results still include Parse URL.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-first-filter.png" alt="The personal lookup shows All Tools Hidden" width="320"> | <img src="after-first-filter.png" alt="The personal result shows the parsed example.net URL" width="320"> |
+
+### Reopening a filtered replay
+
+Hide both demo cards, close the guide, then reopen it from Filter Tools. The existing results return without another lookup or history entry.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-reopen-filters.png" alt="The reopened guide shows All Tools Hidden and asks to run example.com again" width="320"> | <img src="after-reopen-filters.png" alt="The reopened Email step highlights the saved IP address and offers Compare Free and Paid" width="320"> |

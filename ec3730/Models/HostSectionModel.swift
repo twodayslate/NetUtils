@@ -11,9 +11,56 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
     /// Row paths are meaningful only within this result's current content.
     @MainActor var collapsedGroups = Set<HostResultRowID>()
 
+    @MainActor @Published private(set) var lookupFailure: Error?
+
+    @MainActor
+    var failureMessage: String? {
+        guard let lookupFailure else { return nil }
+        if let network = lookupFailure as? URLError {
+            switch network.code {
+            case .timedOut: return String(localized: "The request timed out. Try again.")
+            case .notConnectedToInternet, .networkConnectionLost:
+                return String(localized: "Check your internet connection and try again.")
+            case .cannotFindHost, .dnsLookupFailed: return String(localized: "The host couldn’t be found.")
+            case .cannotConnectToHost: return String(localized: "The server couldn’t be reached.")
+            default: break
+            }
+        }
+        if lookupFailure is DecodingError { return String(localized: "The response couldn’t be read.") }
+        return (lookupFailure as? LocalizedError)?.errorDescription
+            ?? (lookupFailure as NSError).userInfo[NSLocalizedDescriptionKey] as? String
+            ?? String(localized: "Try the lookup again later.")
+    }
+
     @MainActor
     var isExampleResult: Bool {
         latestData != nil && CachedLookupPolicy.target(for: latestQueriedUrl, configuration: querySettings) != nil
+    }
+
+    /// Failed attempts can be shown alongside the example, but cannot advance the guide.
+    @MainActor
+    var isExampleAttempt: Bool {
+        (latestData != nil || lookupFailure != nil) && CachedLookupPolicy.target(for: latestQueriedUrl, configuration: querySettings) != nil
+    }
+
+    @MainActor
+    func recordFailure(_ error: Error, for url: URL?) {
+        reset()
+        latestQueriedUrl = url
+        latestQueryDate = .now
+        lookupFailure = error
+    }
+
+    @MainActor
+    func copyResult(from source: HostSectionModel) {
+        content = source.content
+        collapsedGroups = source.collapsedGroups
+        dataToCopy = source.dataToCopy
+        latestData = source.latestData
+        latestQueriedUrl = source.latestQueriedUrl
+        latestQueryDate = source.latestQueryDate
+        querySettings = source.querySettings
+        lookupFailure = source.lookupFailure
     }
 
     @MainActor
@@ -182,6 +229,7 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
     /// this must be called in the main queue
     @MainActor
     func reset() {
+        if lookupFailure != nil { lookupFailure = nil }
         dataToCopy = nil
         content.removeAll()
         latestData = nil

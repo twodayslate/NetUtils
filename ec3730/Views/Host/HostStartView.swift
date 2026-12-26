@@ -45,13 +45,14 @@ enum HostOnboardingStep: Int, CaseIterable {
         case .infrastructure: [.ipNetblocks, .localDNS]
         case .connections: [.discovery, .subdomains, .freeWhois]
         }
+        var failed: HostViewSection?
         for tool in tools {
             let name = tool.serviceName
-            if let section = sections.first(where: {
-                $0.sectionModel.service.name == name && !$0.sectionModel.content.isEmpty
-            }) { return section }
+            guard let section = sections.first(where: { $0.sectionModel.service.name == name }) else { continue }
+            if !section.sectionModel.content.isEmpty { return section }
+            if failed == nil, section.sectionModel.lookupFailure != nil { failed = section }
         }
-        return nil
+        return failed
     }
 }
 
@@ -1393,6 +1394,7 @@ private struct HostHowItWorks: View {
 
             HostGuideStep(title: "Run the free demo", systemImage: "paperplane",
                           detail: "Tap Lookup to check example.com. Repeat to try all tools for free. Enter your domain on the last page.")
+                .accessibilityIdentifier("host-guide-run-demo")
             HostGuideStep(title: "Review tools and credits", systemImage: "slider.horizontal.3",
                           detail: "Tap Tools beside Lookup to choose what runs next. Some tools use credits; tap the estimate to review the cost.")
             HostGuideStep(title: "Explore and revisit", systemImage: "clock.arrow.circlepath",

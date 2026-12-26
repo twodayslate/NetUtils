@@ -221,9 +221,10 @@ final class HostResultRowsTests: XCTestCase {
         XCTAssertEqual(restored.latestQueriedUrl, example)
         XCTAssertEqual(try JSONDecoder().decode(URL.self, from: XCTUnwrap(restored.latestData)), example)
         XCTAssertEqual(draft.results(in: host, demo: false).first?.sectionModel.latestQueriedUrl, personal)
-        host.setToolVisibility(HostTool.urlParse.serviceName, isVisible: false)
+        host.setToolVisibility(HostTool.urlParse.serviceName, isVisible: false, inReplay: true)
         XCTAssertTrue(draft.results(in: host, demo: true).isEmpty)
-        host.setToolVisibility(HostTool.urlParse.serviceName, isVisible: true)
+        XCTAssertTrue(host.hiddenTools.isEmpty)
+        host.setToolVisibility(HostTool.urlParse.serviceName, isVisible: true, inReplay: true)
         XCTAssertEqual(draft.results(in: host, demo: true).count, 1)
         draft.mode = .dismissed
         XCTAssertTrue(draft.results(in: host, demo: true).isEmpty)
