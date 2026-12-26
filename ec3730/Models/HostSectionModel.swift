@@ -11,7 +11,15 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
     /// Row paths are meaningful only within this result's current content.
     @MainActor var collapsedGroups = Set<HostResultRowID>()
 
-    @MainActor @Published private(set) var lookupFailure: Error?
+    /// A guide snapshot and its source represent the same failed attempt.
+    private struct FailedAttempt {
+        let id = UUID()
+        let error: Error
+    }
+
+    @MainActor @Published private var failedAttempt: FailedAttempt?
+    @MainActor var lookupFailure: Error? { failedAttempt?.error }
+    @MainActor var failureID: UUID? { failedAttempt?.id }
 
     @MainActor
     var failureMessage: String? {
@@ -41,7 +49,7 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
         reset()
         latestQueriedUrl = url
         latestQueryDate = .now
-        lookupFailure = error
+        failedAttempt = FailedAttempt(error: error)
     }
 
     @MainActor
@@ -53,7 +61,7 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
         latestQueriedUrl = source.latestQueriedUrl
         latestQueryDate = source.latestQueryDate
         querySettings = source.querySettings
-        lookupFailure = source.lookupFailure
+        failedAttempt = source.failedAttempt
     }
 
     @MainActor
@@ -190,7 +198,7 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
             if result.service == service.service.name {
                 do {
                     if let failure = result.failure {
-                        service.lookupFailure = failure
+                        service.failedAttempt = FailedAttempt(error: failure)
                     } else {
                         _ = try service.configure(with: result.data)
                     }
@@ -226,7 +234,7 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
     /// this must be called in the main queue
     @MainActor
     func reset() {
-        if lookupFailure != nil { lookupFailure = nil }
+        if failedAttempt != nil { failedAttempt = nil }
         dataToCopy = nil
         content.removeAll()
         latestData = nil

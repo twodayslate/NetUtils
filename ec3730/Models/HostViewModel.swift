@@ -69,11 +69,15 @@ class HostViewModel: ObservableObject {
 
     func previewDemoTools() {
         demoTools = nil
-        replaySections = sections.map {
-            HostViewSection(model: self, sectionModel: $0.sectionModel, isReplay: true)
-        }
+        updatePreviewTools()
         hiddenReplayTools = hiddenTools
         collapsedReplayTools.removeAll()
+    }
+
+    private func updatePreviewTools(preferredOrder: [String]? = nil) {
+        replaySections = orderedTools(sections.map(\.sectionModel), preferredOrder: preferredOrder).map {
+            HostViewSection(model: self, sectionModel: $0, isReplay: true)
+        }
     }
 
     var willReplayDemo: Bool { hasRunDemo || defaults.bool(forKey: HostOnboardingPreferences.ranDemoKey) }
@@ -108,6 +112,27 @@ class HostViewModel: ObservableObject {
     var visibleResultSections: [HostViewSection] {
         if lastLookupWasDemo, replaySections != nil { return visibleReplaySections }
         return visibleSections
+    }
+
+    private static func shouldReport(_ error: Error) -> Bool {
+        !(error is CancellationError) && error as? MoreStoreKitError != .NotPurchased
+    }
+
+    /// Input and connection problems need action even when a tool also explains them inline.
+    func alertMessage(for outcome: QueryOutcome, showing results: [HostViewSection]) -> String? {
+        let errors = outcome.errors.filter { Self.shouldReport($0) }
+        guard !errors.isEmpty else { return nil }
+        let reasons = errors.map(HostLookupFailure.init)
+        if reasons.contains(.offline) { return HostLookupFailure.offline.errorDescription }
+        if reasons.contains(.invalidURL) { return HostLookupFailure.invalidURL.errorDescription }
+        if case let .blocked(error) = outcome { return error.localizedDescription }
+
+        let shown = Set(results.compactMap(\.sectionModel.failureID))
+        let messages = resultSections.compactMap { section -> String? in
+            guard let id = section.sectionModel.failureID, !shown.contains(id) else { return nil }
+            return section.sectionModel.failureMessage
+        }
+        return messages.isEmpty ? nil : Set(messages).sorted().joined(separator: "\n")
     }
 
     /// Until the first personal lookup, keep the latest example data on screen
@@ -235,7 +260,10 @@ class HostViewModel: ObservableObject {
         sections = orderedTools(enabled).map {
             existing[$0.service.name] ?? HostViewSection(model: self, sectionModel: $0)
         }
-        if previewingTools { previewDemoTools() }
+        // Keep the guide's temporary order, filters and expansion when Manage Tools changes the catalog.
+        if previewingTools {
+            updatePreviewTools(preferredOrder: replaySections?.map(\.sectionModel.service.name))
+        }
     }
 
     @Published var isQuerying: Bool = false
@@ -358,7 +386,7 @@ class HostViewModel: ObservableObject {
                     return nil
                 } catch {
                     guard !Task.isCancelled, self.latestRequestID == requestID else { return nil }
-                    if !(error is CancellationError), error as? MoreStoreKitError != .NotPurchased {
+                    if Self.shouldReport(error) {
                         section.sectionModel.recordFailure(error, for: url)
                     }
                     return error

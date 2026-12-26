@@ -2,21 +2,25 @@ import CoreData
 
 /// Only save a reason code. Provider error text can contain request details.
 enum HostLookupFailure: String, LocalizedError, CaseIterable {
-    case timeout, offline, hostNotFound, connection, decoding, insufficientCredits, other
+    case timeout, offline, invalidURL, hostNotFound, connection, decoding, insufficientCredits, other
 
     init(_ error: Error) {
         switch error {
         case let saved as Self: self = saved
-        case let network as URLError:
-            switch network.code {
-            case .timedOut: self = .timeout
-            case .notConnectedToInternet, .networkConnectionLost: self = .offline
-            case .cannotFindHost, .dnsLookupFailed: self = .hostNotFound
-            case .cannotConnectToHost: self = .connection
-            default: self = .other
-            }
+        case let network as URLError: self = Self(networkCode: network.code)
         case is DecodingError: self = .decoding
         case CreditError.insufficientBalance: self = .insufficientCredits
+        default: self = .other
+        }
+    }
+
+    private init(networkCode: URLError.Code) {
+        switch networkCode {
+        case .timedOut: self = .timeout
+        case .notConnectedToInternet, .networkConnectionLost: self = .offline
+        case .badURL, .unsupportedURL: self = .invalidURL
+        case .cannotFindHost, .dnsLookupFailed: self = .hostNotFound
+        case .cannotConnectToHost: self = .connection
         default: self = .other
         }
     }
@@ -25,6 +29,7 @@ enum HostLookupFailure: String, LocalizedError, CaseIterable {
         switch self {
         case .timeout: String(localized: "The request timed out. Try again.")
         case .offline: String(localized: "Check your internet connection and try again.")
+        case .invalidURL: String(localized: "Enter a valid domain or URL and try again.")
         case .hostNotFound: String(localized: "The host couldn’t be found.")
         case .connection: String(localized: "The server couldn’t be reached.")
         case .decoding: String(localized: "The response couldn’t be read.")

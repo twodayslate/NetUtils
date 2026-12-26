@@ -255,7 +255,11 @@ final class HostOnboardingFlow {
     func completeDemoLookup(url: URL, hasResults: Bool) {
         guard CachedLookupPolicy.target(for: url) != nil else { return }
         clearComparisons()
-        guard step == .explore, hasResults else { return }
+        guard hasResults else {
+            if step.topic != nil { step = .explore }
+            return
+        }
+        guard step == .explore else { return }
         previewsPaidData = false
         if let nextStep { step = nextStep }
     }

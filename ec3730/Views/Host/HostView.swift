@@ -27,8 +27,8 @@ struct HostView: View {
 
     @State var dismissKeyboard = UUID()
 
-    @State var showErrors = false
-    @State var errors: [Error]?
+    @State private var showErrors = false
+    @State private var errorMessage: String?
     @State private var showHistory = false
     @State private var showToolSettings = false
     @State private var showQueryTools = false
@@ -158,6 +158,7 @@ struct HostView: View {
         let queryBar = HostLookupBarView(text: isOnboardingDemo ? .constant(CachedLookupPolicy.exampleInput) : $draft.text,
                                          defaultText: CachedLookupPolicy.exampleInput, isQuerying: model.isQuerying,
                                          creditBalance: store.creditBalance,
+                                         hasValidURL: lookupURL != nil,
                                          isServerCached: rerun || model.usesFreeCache(for: lookupURL, toolOverrides: requestOptions),
                                          usesOnlyFreeTools: usesOnlyFreeTools && !includesHostedResults, isOnboardingDemo: isOnboardingDemo,
                                          sharesRowWithGuide: sharesQueryRow,
@@ -173,8 +174,7 @@ struct HostView: View {
                                                                        normalCredits: section.creditCost(for: nil, configuration: configuration))
                                          }, configureTools: { showQueryTools = true }, explainMissingData: { showToolOnboarding = true }, scheduleQuery: {
                                              guard let url = lookupURL else {
-                                                 errors = [URLError(.badURL)]
-                                                 showErrors = true
+                                                 showError(HostLookupFailure.invalidURL.localizedDescription)
                                                  return
                                              }
                                              scheduledQuery = ScheduledQuery(url: url, nextRun: Date(timeIntervalSinceNow: 3600),
@@ -396,13 +396,16 @@ struct HostView: View {
                     }
             }
         }
-        .alert("Error", isPresented: $showErrors, presenting: errors, actions: { _ in
-            // Button("Okay", role: .cancel) {}
-        }, message: { errors in
-            let description = Array(Set(errors.map(\.localizedDescription))).joined(separator: "\n")
+        .alert("Error", isPresented: $showErrors, presenting: errorMessage) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { message in
+            Text(verbatim: message)
+        }
+    }
 
-            Text(description)
-        })
+    private func showError(_ message: String) {
+        errorMessage = message
+        showErrors = true
     }
 
     private func resumeFromOnboarding() {
@@ -445,15 +448,13 @@ struct HostView: View {
     @MainActor
     private func lookup(_ request: HostPageState.LookupRequest) async {
         guard let url = request.url else {
-            errors = [URLError(.badURL)]
-            showErrors = true
+            showError(HostLookupFailure.invalidURL.localizedDescription)
             return
         }
 
         // Check again at dispatch in case saved tool options changed since the bar rendered.
         if request.isDemo, !request.qualifiesForFreeDemo(in: model) {
-            errors = [CachedLookupPolicy.unavailable]
-            showErrors = true
+            showError(CachedLookupPolicy.unavailable.localizedDescription)
             return
         }
 
@@ -470,26 +471,12 @@ struct HostView: View {
             }
         }
         await model.query(url: url, toolOverrides: request.options, useDemoFallback: request.isDemo) { outcome in
-            var actualErrors = outcome.errors.filter {
-                if let se = $0 as? MoreStoreKitError {
-                    return se != .NotPurchased
-                }
-                return true
-            }
-
             if case .completed = outcome {
                 if request.isDemo {
                     draft.onboarding.completeDemoLookup(url: url, hasResults: model.resultSections.contains(where: \.sectionModel.isExampleResult))
                     // Even if every tool failed, show the cards so the user can see why and retry.
                     if startedInGuide, draft.onboarding.step != .explore || model.resultSections.contains(where: { $0.sectionModel.lookupFailure != nil }) {
                         resumeFromOnboarding()
-                    }
-                }
-                // Keep alerts for blocked lookups and errors the current table cannot show.
-                if !actualErrors.isEmpty, !showsStart {
-                    let shown = Set(draft.results(in: model, demo: isOnboardingDemo).map { ObjectIdentifier($0.sectionModel) })
-                    actualErrors = model.resultSections.compactMap {
-                        shown.contains(ObjectIdentifier($0.sectionModel)) ? nil : $0.sectionModel.lookupFailure
                     }
                 }
                 let context = PersistenceController.shared.container.viewContext
@@ -503,10 +490,8 @@ struct HostView: View {
             if !request.isDemo {
                 draft.finishPersonalLookup(in: model, outcome: outcome)
             }
-            if !actualErrors.isEmpty {
-                errors = actualErrors
-                showErrors = true
-            }
+            let shown = showsStart ? [] : draft.results(in: model, demo: isOnboardingDemo)
+            if let message = model.alertMessage(for: outcome, showing: shown) { showError(message) }
         }
     }
 }
@@ -698,6 +683,10 @@ final class HostPageState {
         } else {
             if model.hasStartedLookup, !model.isQuerying { rememberExample(in: model) }
             if !hasSavedExample { model.previewDemoTools() }
+        }
+        // Only resume an investigation when this session has a usable example.
+        if onboarding.step != .welcome, !hasExampleResults(in: model) {
+            onboarding.step = .explore
         }
     }
 

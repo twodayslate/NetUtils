@@ -6,6 +6,9 @@ import SwiftUI
         override func query(url: URL? = nil) async throws -> Data {
             latestQueriedUrl = url
             latestQueryDate = .now
+            if ProcessInfo.processInfo.arguments.contains("Host-Demo-Offline") {
+                throw URLError(.notConnectedToInternet)
+            }
             if ProcessInfo.processInfo.arguments.contains("Host-Demo-DNS-Failure") {
                 throw URLError(.timedOut)
             }

@@ -148,6 +148,34 @@ final class CachedLookupTests: XCTestCase {
         XCTAssertEqual(defaults.stringArray(forKey: HostViewModel.hiddenToolsKey), [])
     }
 
+    func testManageToolsPreservesPreviewOrderVisibilityAndExpansion() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = HostViewModel(defaults: defaults)
+        let dnsName = HostTool.localDNS.serviceName
+        host.setToolEnabled(dnsName, isEnabled: false)
+        let personal = host.order
+        host.previewDemoTools()
+        let first = try XCTUnwrap(host.visibleReplaySections.first)
+        let name = first.sectionModel.service.name
+        first.isExpanded = false
+        host.moveVisibleTool(name, by: 1, inReplay: true)
+        host.setToolVisibility(name, isVisible: false, inReplay: true)
+        var expected = personal
+        expected.swapAt(0, 1)
+        host.setToolEnabled(dnsName, isEnabled: true)
+        XCTAssertEqual(host.replaySections?.map(\.sectionModel.service.name), expected + [dnsName])
+        XCTAssertEqual(host.hiddenReplayTools, [name])
+        XCTAssertFalse(first.isExpanded)
+        XCTAssertEqual(host.order, personal + [dnsName])
+        XCTAssertTrue(host.hiddenTools.isEmpty)
+        host.setToolEnabled(dnsName, isEnabled: false)
+        XCTAssertEqual(host.replaySections?.map(\.sectionModel.service.name), expected)
+        XCTAssertEqual(host.hiddenReplayTools, [name])
+        XCTAssertFalse(first.isExpanded)
+    }
+
     func testOpeningGuideDuringPersonalExampleWaitsForIsolatedResults() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -186,6 +214,62 @@ final class CachedLookupTests: XCTestCase {
         await host.query(url: example, useDemoFallback: true)
         XCTAssertEqual(host.visibleReplaySections.map(\.sectionModel.service.hostTool), [.urlParse, .localDNS])
         XCTAssertTrue(host.personalResults.first?.sectionModel === spy)
+    }
+
+    func testGuideAdoptsPendingFailureWithoutAlertingTwice() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = HostViewModel(defaults: defaults)
+        let draft = HostPageState(defaults: defaults)
+        draft.mode = .dismissed
+        draft.onboarding.step = .personalize
+        let local = LocalDnsModel()
+        let lookup = CachedLocalLookupSpy(local.dataFeed, service: local.service)
+        host.sections = [HostViewSection(model: host, sectionModel: lookup)]
+        host.hiddenTools = [local.service.name]
+        let timeout = URLError(.timedOut)
+        let message = HostLookupFailure.timeout.errorDescription
+        lookup.error = timeout
+        lookup.beforeReturning = {
+            draft.prepareGuide(in: host)
+            draft.mode = .browsing
+        }
+        defer { lookup.beforeReturning = nil }
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        await host.query(url: example) { outcome in
+            draft.finishPersonalLookup(in: host, outcome: outcome)
+            let visible = draft.results(in: host, demo: true)
+            XCTAssertEqual(draft.onboarding.step, .explore)
+            XCTAssertFalse(draft.hasExampleResults(in: host))
+            XCTAssertEqual(visible.first?.sectionModel.failureMessage, message)
+            XCTAssertNil(host.alertMessage(for: outcome, showing: visible))
+            XCTAssertEqual(host.alertMessage(for: outcome, showing: []), message)
+            // A new failure in the same service must not be masked by the previous snapshot.
+            lookup.recordFailure(timeout, for: example)
+            XCTAssertEqual(host.alertMessage(for: outcome, showing: visible), message)
+        }
+    }
+
+    func testActionableLookupErrorsAlertEvenWithVisibleCards() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = HostViewModel(defaults: defaults)
+        let tool = try XCTUnwrap(host.sections.first?.sectionModel)
+        for code in [URLError.notConnectedToInternet, .networkConnectionLost, .badURL, .unsupportedURL] {
+            let error = URLError(code)
+            tool.recordFailure(error, for: nil)
+            let reason: HostLookupFailure = [.badURL, .unsupportedURL].contains(code) ? .invalidURL : .offline
+            let outcome = HostViewModel.QueryOutcome.completed([error, error, URLError(.timedOut)])
+            XCTAssertEqual(host.alertMessage(for: outcome, showing: host.sections), reason.errorDescription)
+            XCTAssertEqual(tool.failureMessage, reason.errorDescription)
+        }
+        let blocked = CachedLookupPolicy.unavailable
+        XCTAssertEqual(host.alertMessage(for: .blocked(blocked), showing: []), blocked.localizedDescription)
+        XCTAssertNil(host.alertMessage(for: .completed([]), showing: []))
+        let ignored: [Error] = [CancellationError(), MoreStoreKitError.NotPurchased]
+        XCTAssertNil(host.alertMessage(for: .completed(ignored), showing: []))
     }
 
     func testFirstDemoRevealsHiddenResultsOnlyWhenVisibleToolsFail() async throws {
@@ -284,6 +368,12 @@ final class CachedLookupTests: XCTestCase {
             XCTAssertEqual(draft.onboarding.step, .email)
             XCTAssertNil(host.visibleReplaySections.first?.sectionModel.failureMessage)
             XCTAssertTrue(host.visibleSections.isEmpty)
+
+            CacheTestProtocol.mode = .expired
+            await host.query(url: example, useDemoFallback: true)
+            draft.onboarding.completeDemoLookup(url: example, hasResults: draft.hasExampleResults(in: host))
+            XCTAssertEqual(draft.onboarding.step, .explore)
+            XCTAssertNotNil(host.visibleReplaySections.first?.sectionModel.failureMessage)
         }
     }
 
@@ -306,7 +396,9 @@ final class CachedLookupTests: XCTestCase {
             XCTAssertNil(card.latestData)
 
             let draft = HostPageState(defaults: defaults)
+            draft.onboarding.step = .connections
             draft.prepareGuide(in: host)
+            XCTAssertEqual(draft.onboarding.step, .explore)
             let snapshot = try XCTUnwrap(draft.results(in: host, demo: true).first?.sectionModel)
             XCTAssertFalse(snapshot === card)
             XCTAssertEqual(snapshot.failureMessage, card.failureMessage)
@@ -462,6 +554,18 @@ final class CachedLookupTests: XCTestCase {
                 XCTAssertEqual(rows.count, 2)
                 XCTAssertEqual(HostOnboardingStep.email.resultSection(in: rows)?.sectionModel.latestQueriedUrl, example)
             }
+            draft.onboarding.step = .personalize
+            draft.mode = .dismissed
+            draft.prepareGuide(in: host)
+            XCTAssertEqual(draft.onboarding.step, .explore)
+            XCTAssertFalse(draft.hasExampleResults(in: host))
+            draft.restartOnboarding(in: host)
+            XCTAssertEqual(draft.onboarding.step, .welcome)
+            await host.query(url: example, toolOverrides: excluded)
+            draft.onboarding.step = .connections
+            draft.prepareGuide(in: host)
+            XCTAssertTrue(draft.hasExampleResults(in: host))
+            XCTAssertEqual(draft.onboarding.step, .connections)
         }
     }
 
@@ -512,6 +616,12 @@ final class CachedLookupTests: XCTestCase {
     }
 
     func testExactAllowlistAndInputNormalization() {
+        for value in ["https://", "https:///path", "/path", "not a domain"] {
+            XCTAssertNil(CachedLookupPolicy.inputURL(value), value)
+        }
+        for value in ["localhost", "127.0.0.1", "https://[::1]:8080/path"] {
+            XCTAssertNotNil(CachedLookupPolicy.inputURL(value), value)
+        }
         XCTAssertEqual(Set(CachedLookupPolicy.exampleInputs.compactMap {
             CachedLookupPolicy.target(for: CachedLookupPolicy.inputURL($0))?.absoluteString
         }), CachedLookupPolicy.targets, "Every onboarding example must use the free cache")
@@ -730,6 +840,7 @@ final class CachedLookupTests: XCTestCase {
 private final class CachedLocalLookupSpy: HostSectionModel {
     var queryCount = 0
     var beforeReturning: (() -> Void)?
+    var error: Error?
 
     override func query(url: URL? = nil) async throws -> Data {
         queryCount += 1
@@ -738,6 +849,7 @@ private final class CachedLocalLookupSpy: HostSectionModel {
         let data = Data("{}".utf8)
         latestData = data
         beforeReturning?()
+        if let error { throw error }
         return data
     }
 }

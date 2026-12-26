@@ -359,6 +359,35 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(saved.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Lookup failed")).firstMatch.exists)
     }
 
+    func testHostOnboardingOfflineAlertKeepsTheFailedTool() {
+        app.launchArguments += ["Host-Demo-Offline"]
+        launchHostWithURLParsing(dnsOnly: true)
+        app.buttons["host-query-submit"].tap()
+        let alert = app.alerts["Error"]
+        let message = alert.staticTexts["Check your internet connection and try again."]
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        attachScreenshot("Host - offline alert")
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(app.otherElements["host-tool-Simple IP Lookup"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.alerts["Error"].exists)
+        XCTAssertFalse(app.buttons["host-companion-next"].exists)
+    }
+
+    func testHostInvalidURLShowsAlertBeforeCheckingCredits() {
+        launchHostWithURLParsing(includeReputation: true)
+        let field = app.textFields["URL"]
+        field.clearAndEnterText("https://")
+        app.buttons["host-query-submit"].tap()
+        let alert = app.alerts["Error"]
+        let message = alert.staticTexts["Enter a valid domain or URL and try again."]
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        attachScreenshot("Host - invalid domain alert")
+        alert.buttons["OK"].tap()
+        XCTAssertEqual(field.value as? String, "https://")
+        app.buttons["host-schedule-query"].tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+    }
+
     func testHostOnboardingAllToolsFailedInHistory() {
         app.launchArguments += ["Host-Demo-DNS-Failure"]
         launchHostWithURLParsing(dnsOnly: true)
@@ -406,6 +435,21 @@ class EC3730UITests: XCTestCase {
         app.sheets["Skip the guide?"].buttons["Skip Guide"].firstMatch.tap()
         XCTAssertTrue(app.otherElements["host-tool-Parse URL"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["All Tools Hidden"].exists)
+    }
+
+    func testHostOnboardingManageToolsPreservesTheGuideFilter() {
+        launchHostWithURLParsing()
+        browseHostTools()
+        hideParserUsingFilterMenu()
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["Manage Tools"].tap()
+        let toggle = app.switches["host-tool-enabled-Simple IP Lookup"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
+        app.buttons["close-host-tool-settings"].tap()
+        XCTAssertTrue(app.otherElements["host-tool-Simple IP Lookup"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.otherElements["host-tool-Parse URL"].exists)
+        attachScreenshot("Host - temporary filter after enabling another tool")
     }
 
     func testHostOnboardingGuideFiltersBeforeDemoStayInGuide() {
@@ -471,6 +515,36 @@ class EC3730UITests: XCTestCase {
         attachScreenshot("Host - personal visibility after replay")
         app.buttons["Show All Tools"].tap()
         XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.net"].waitForExistence(timeout: 5))
+    }
+
+    func testHostOnboardingReopensAtCaseStudyAfterPersonalLookup() {
+        launchHostWithURLParsing()
+        let submit = app.buttons["host-query-submit"]
+        submit.tap()
+        let next = app.buttons["host-companion-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        for _ in 3 ... 6 { next.tap() }
+        let field = app.textFields["URL"]
+        field.clearAndEnterText("example.net")
+        submit.tap()
+        let personal = app.tables["host-results-list"].staticTexts["example.net"]
+        XCTAssertTrue(personal.waitForExistence(timeout: 5))
+        let finish = app.buttons["host-finish-onboarding"]
+        finish.tap()
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["host-guide"].tap()
+        let example = app.buttons["host-use-example"]
+        XCTAssertTrue(example.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["host-companion-guide"].label.contains("A Case Study"))
+        XCTAssertFalse(field.isEnabled)
+        XCTAssertFalse(next.exists)
+        attachScreenshot("Host - reopened case study before a new demo")
+        example.tap()
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].exists)
+        finish.tap()
+        XCTAssertTrue(personal.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "example.net")
     }
 
     func testHostOnboardingReusesLiveExampleAfterDismissal() {

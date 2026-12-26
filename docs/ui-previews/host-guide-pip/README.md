@@ -311,3 +311,47 @@ Look up `example.com`, hide Parse URL, then open Host Guide. The guide reveals t
 | Reviewed build | After |
 | --- | --- |
 | <img src="review-hidden-example.png" alt="The guide shows All Tools Hidden and asks to run example.com again" width="320"> | <img src="after-hidden-example.png" alt="The guide highlights the existing Parse URL result and shows the Next arrow" width="320"> |
+
+## Lookup alerts and guide navigation
+
+The reviewed build is `22a582e`. Both builds use the same local fixtures on an iPhone 17 simulator. The offline and timeout cases use simulated network errors.
+
+### When the connection drops
+
+A single alert asks the user to check their internet connection. After dismissal, the failed tool still shows the reason.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-offline-alert.png" alt="Simple IP Lookup displays an offline warning only on the card" width="320"> | <img src="after-offline-alert.png" alt="An alert asks the user to check their internet connection" width="320"> |
+
+### When the address is incomplete
+
+Enter `https://` with a paid tool enabled and an unavailable credit balance. Lookup and Schedule Query explain how to correct the address. The field keeps the original text.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-invalid-url.png" alt="Lookup is disabled for an incomplete address" width="320"> | <img src="after-invalid-url.png" alt="An alert asks for a valid domain or URL" width="320"> |
+
+### When one tool times out
+
+Open the guide while a hidden Simple IP Lookup is running for `example.com`. The guide shows the timeout on the tool once and lets the user retry.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-guide-timeout.png" alt="The same timeout appears on the tool and in an alert with error code −1001" width="320"> | <img src="after-guide-timeout.png" alt="The card explains the timeout and the guide stays interactive" width="320"> |
+
+### Reopening after a personal lookup
+
+Look up `example.net` on the final page, close the guide and reopen it. Without a usable `example.com` result, the guide returns to A Case Study. Next becomes available after a successful demo. Closing the guide restores `example.net`.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-resume-case-study.png" alt="The guide reopens on step 7 over personal results" width="320"> | <img src="after-resume-case-study.png" alt="The guide reopens on step 2 and offers the free example.com lookup" width="320"> |
+
+### Changing tools while browsing
+
+Hide Parse URL, then enable Simple IP Lookup in Manage Tools. The new tool appears and Parse URL stays hidden. The guide also keeps the temporary order and collapsed sections.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-preview-tools.png" alt="Parse URL reappears alongside Simple IP Lookup" width="320"> | <img src="after-preview-tools.png" alt="Only Simple IP Lookup appears and the filter is active" width="320"> |

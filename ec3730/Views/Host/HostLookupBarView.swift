@@ -5,6 +5,7 @@ struct HostLookupBarView: View {
     var defaultText: String
     var isQuerying: Bool
     var creditBalance: Int?
+    var hasValidURL = true
     var isServerCached = false
     var usesOnlyFreeTools = false
     var isOnboardingDemo = false
@@ -48,8 +49,9 @@ struct HostLookupBarView: View {
         creditTools.reduce(0) { $0 + $1.normalCredits }
     }
 
-    private var canAffordLookup: Bool {
-        maximumCreditCost == 0 || creditBalance.map { $0 >= maximumCreditCost } == true
+    private var canSubmit: Bool {
+        // Invalid queries go straight to validation, before any credit check.
+        !hasValidURL || maximumCreditCost == 0 || creditBalance.map { $0 >= maximumCreditCost } == true
     }
 
     private var welcomeAnimation: Animation {
@@ -212,7 +214,7 @@ struct HostLookupBarView: View {
                     .glassEffectTransition(reduceMotion ? .materialize : .identity)
                     .matchedGeometryEffect(id: "host-primary-action-frame", in: actionTransition,
                                            properties: reduceMotion ? [] : .frame)
-                    .disabled(!canAffordLookup)
+                    .disabled(!canSubmit)
                     .accessibilityIdentifier("host-query-submit")
                     .accessibilityHint(isOnboardingDemo ? Text("Run the free example.com demo to continue onboarding") : Text("Run the selected tools for this URL"))
                     .anchorPreference(key: HostDemoLookupBounds.self, value: .bounds) { [.button: $0] }
@@ -249,7 +251,7 @@ struct HostLookupBarView: View {
     private func submit() {
         guard !isQuerying else { return }
         isFocused = false
-        guard canAffordLookup else {
+        guard canSubmit else {
             showCreditSummary = true
             return
         }

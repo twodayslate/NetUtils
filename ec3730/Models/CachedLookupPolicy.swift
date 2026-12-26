@@ -17,8 +17,9 @@ enum CachedLookupPolicy {
         if value.isEmpty { value = defaultText }
         guard let components = URLComponents(string: value) else { return nil }
         if components.scheme == nil, !value.contains("://") { value = "https://" + value }
-        guard let url = URL(string: value)?.standardized, url.host != nil else { return nil }
-        return url
+        guard let target = URL(string: value)?.standardized,
+              let host = target.host, !host.isEmpty else { return nil }
+        return target
     }
 
     static func target(for url: URL?, configuration: HostToolConfiguration? = nil) -> URL? {
