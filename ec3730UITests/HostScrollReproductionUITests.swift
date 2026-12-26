@@ -22,8 +22,10 @@ final class HostScrollReproductionUITests: XCTestCase {
         func checkResult(_ tool: String, file: StaticString = #filePath, line: UInt = #line) {
             let header = app.otherElements["host-tool-" + tool]
             let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                header.isHittable && highlight.exists && highlight.frame.intersects(header.frame)
-                    && !guide.frame.intersects(header.frame)
+                guard highlight.exists, header.exists else { return false }
+                let frame = header.frame
+                return !frame.isEmpty && highlight.frame.intersects(frame)
+                    && !guide.frame.intersects(frame) && header.isHittable
             }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 6), .completed, tool, file: file, line: line)
         }
@@ -47,12 +49,13 @@ final class HostScrollReproductionUITests: XCTestCase {
         XCTAssertFalse(next.exists)
         XCTAssertFalse(highlight.exists)
         let field = app.textFields["URL"]
-        field.tap()
+        XCTAssertTrue(field.isEnabled)
         XCTAssertTrue(guide.label.contains("Enter your domain"))
         XCTAssertTrue(back.isHittable)
         XCTAssertLessThan(guide.frame.maxY, field.frame.minY)
         capture(app, name: "Host - enter your domain with the keyboard open")
         back.tap()
+        XCTAssertFalse(field.isEnabled)
         checkResult("DNS")
         if UIDevice.current.userInterfaceIdiom == .phone {
             XCUIDevice.shared.orientation = .landscapeLeft
@@ -60,10 +63,43 @@ final class HostScrollReproductionUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
             back.tap()
             checkResult("SSL Certificates")
+            XCTAssertGreaterThanOrEqual(highlight.frame.minY, app.navigationBars.firstMatch.frame.maxY - 1)
             XCTAssertLessThan(highlight.frame.maxY, field.frame.minY)
+            capture(app, name: "Host - certificates after rotating the results")
         }
         app.buttons["host-finish-onboarding"].tap()
         XCTAssertFalse(highlight.exists)
+    }
+
+    func testExpandingTheSameGuidePagePreservesManualScroll() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["UI-Testing", "Host-Scroll-Repro", "Host-Scroll-All-Cards", "-host.onboarding.goal", "research"]
+        app.launch()
+        let guide = app.buttons["host-companion-guide"]
+        let next = app.buttons["host-companion-next"]
+        let table = app.tables["host-results-list"]
+        XCTAssertTrue(guide.waitForExistence(timeout: 10))
+        next.tap()
+        let header = app.otherElements["host-tool-Parse URL"]
+        XCTAssertTrue(header.waitForExistence(timeout: 8))
+        XCTAssertTrue(header.isHittable)
+        let origin = table.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.47))
+        let target = table.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.18))
+        origin.press(forDuration: 0.1, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.25)
+        XCTAssertFalse(header.isHittable)
+        let marker = app.otherElements["host-tool-Domain Availability"]
+        XCTAssertTrue(marker.isHittable)
+        let position = marker.frame.minY
+        app.buttons["host-expand-onboarding"].tap()
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].waitForExistence(timeout: 5))
+        app.buttons["host-return-to-results"].tap()
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        XCTAssertFalse(header.isHittable)
+        XCTAssertEqual(marker.frame.minY, position, accuracy: 3)
+        next.tap()
+        XCTAssertTrue(app.otherElements["host-tool-IP Netblocks"].isHittable)
     }
 
     func testResultsScrollBehindBottomBars() {

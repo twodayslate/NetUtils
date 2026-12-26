@@ -1,6 +1,6 @@
 # Host guide before and after
 
-**Before** shows `master` at `82f4d4e`. **After** shows the app changes in `cfca0ba`. Both builds ran on the iPhone 17 simulator with iOS 27.3. The Infrastructure, Subdomains and Certificates pairs use the same local sample records, guide steps and pin positions in both builds.
+**Before** shows `master` at `82f4d4e`. **After** shows the updated guide in this PR. Both builds ran on the iPhone 17 simulator with iOS 27.3. The Infrastructure, Subdomains and Certificates pairs use the same local sample records, guide steps and pin positions in both builds.
 
 ## Enter your domain
 
@@ -9,6 +9,14 @@ With the keyboard open and larger accessibility text enabled, the last page keep
 | Before | After |
 | --- | --- |
 | <img src="before-keyboard.png" alt="The floating guide above the focused field has no title or step number" width="320"> | <img src="after-keyboard.png" alt="Step 7 of 7 shows Enter your domain and a back arrow above the focused field" width="320"> |
+
+## Browse Tools during the demo
+
+Browsing tools keeps the field locked to `example.com`. The bar shows the free demo price. Personal lookup options and scheduling become available on the last page or after leaving the guide.
+
+| Before | After |
+| --- | --- |
+| <img src="before-browse-tools.png" alt="Browse Tools shows an editable URL field, tool options and scheduling" width="320"> | <img src="after-browse-tools.png" alt="Browse Tools shows example.com and the Free now price with only the lookup button" width="320"> |
 
 ## Infrastructure with the guide pinned at the bottom
 
@@ -28,7 +36,7 @@ The results leave room for the card so the highlighted heading stays visible bel
 
 ## Certificates in landscape
 
-When vertical space is tight, the guide sits beside the results. The step title and navigation remain visible.
+When vertical space is tight, the guide sits beside the results. The highlighted heading stays below the navigation bar as the rows finish loading.
 
 **Before**
 
@@ -36,7 +44,7 @@ When vertical space is tight, the guide sits beside the results. The step title 
 
 **After**
 
-<img src="after-certificates.png" alt="Certificate issuer details appear beside the Certificates step and its navigation buttons" width="720">
+<img src="after-certificates.png" alt="The highlighted SSL Certificates heading appears beside the Certificates step and its navigation buttons" width="720">
 
 ## Email with free tools only
 
@@ -48,7 +56,7 @@ The guide names the topic and lets you move between steps or open the free and p
 
 ## Case study
 
-The lookup page introduces `example.com` directly under “A Case Study”.
+The lookup page introduces `example.com` under “A Case Study” and explains when you can enter your own domain.
 
 | Before | After |
 | --- | --- |

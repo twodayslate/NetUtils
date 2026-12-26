@@ -8,7 +8,6 @@ struct HostLookupBarView: View {
     var isServerCached = false
     var usesOnlyFreeTools = false
     var isOnboardingDemo = false
-    var companionStep: HostOnboardingStep?
     var welcomeFlow: HostOnboardingFlow?
     @Binding var queryButtonIsReady: Bool
     @Binding var focusRequest: UUID?
@@ -65,8 +64,11 @@ struct HostLookupBarView: View {
                 queryControls
             }
         }
-        .onChange(of: companionStep) { _, step in
-            if step?.topic != nil { isFocused = false }
+        .onChange(of: isOnboardingDemo) { _, locked in
+            if locked {
+                focusRequest = nil
+                isFocused = false
+            }
         }
         .animation(welcomeAnimation, value: welcomeFlow != nil)
         .onChange(of: welcomeFlow != nil, initial: true) { _, showsWelcome in
@@ -98,7 +100,7 @@ struct HostLookupBarView: View {
                     .submitLabel(.go)
                     .focused($isFocused)
                     .task(id: focusRequest) {
-                        guard focusRequest != nil else { return }
+                        guard focusRequest != nil, !isOnboardingDemo else { return }
                         // The onboarding page can be replaced during this handoff.
                         // Request focus after the field has joined the new hierarchy.
                         await Task.yield()

@@ -22,7 +22,9 @@ final class CloudflareFamilyDNSUITests: XCTestCase {
         }
 
         XCTAssertTrue(app.navigationBars["Host Guide"].waitForExistence(timeout: 10))
-        app.buttons["host-browse-tools"].tap()
+        app.buttons["host-onboarding-goal-skip"].tap()
+        app.buttons["host-onboarding-skip"].tap()
+        app.sheets["Skip the guide?"].buttons["Skip Guide"].firstMatch.tap()
         // Keep the free check visible without the subscription previews above it.
         for title in ["WHOIS WhoisXML API", "DNS", "Reputation", "Contacts", "Geolocation", "Website Categorization", "Web Risk Google"] {
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch.tap()

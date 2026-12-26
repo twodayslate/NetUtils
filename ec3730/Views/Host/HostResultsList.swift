@@ -87,6 +87,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     private var refreshScheduled = false
     private var guideSection: String?
     private var pendingGuideScroll = false
+    private var guideSizing: AnyCancellable?
 
     override func loadView() {
         view = UIView()
@@ -127,6 +128,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         // SwiftUI manages the controller's root view. Keep the table and its scroll
         // position, but detach it so covered cells cannot receive accessibility focus.
         if configuration.isCoveredByOnboarding {
+            guideSizing = nil
             if table.superview != nil {
                 setContentScrollView(nil, for: .all)
                 table.removeFromSuperview()
@@ -413,23 +415,25 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        if measuredWidth != table.bounds.width {
+        let widthChanged = measuredWidth != table.bounds.width
+        if widthChanged {
             measuredWidth = table.bounds.width
             measuredHeights.removeAll()
+            if guideSection != nil { pendingGuideScroll = true }
         }
         // Navigate once after the snapshot and safe-area changes, then leave manual scrolling alone.
-        if pendingGuideScroll, !table.bounds.isEmpty {
+        if pendingGuideScroll, table.superview != nil, !table.bounds.isEmpty {
             pendingGuideScroll = false
+            guideSizing = nil
             if let guideSection, let path = dataSource.indexPath(for: .header(guideSection)) {
                 let distance = abs(table.rectForRow(at: path).minY - table.contentOffset.y)
-                if UIAccessibility.isReduceMotionEnabled {
-                    table.scrollToRow(at: path, at: .top, animated: false)
+                if widthChanged || UIAccessibility.isReduceMotionEnabled {
+                    jumpToGuideHeader(guideSection, at: path)
                 } else if distance > table.bounds.height * 3 {
                     // A long scroll through estimated row heights can overshoot after rotation.
                     // Lay out the destination directly and fade between the two sections.
                     UIView.transition(with: table, duration: 0.22, options: [.transitionCrossDissolve, .allowUserInteraction]) {
-                        self.table.scrollToRow(at: path, at: .top, animated: false)
-                        self.table.layoutIfNeeded()
+                        self.jumpToGuideHeader(guideSection, at: path)
                     }
                 } else {
                     table.scrollToRow(at: path, at: .top, animated: true)
@@ -437,6 +441,26 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
             }
         }
         HostScrollDiagnostics.record(table)
+    }
+
+    private func jumpToGuideHeader(_ section: String, at path: IndexPath) {
+        table.scrollToRow(at: path, at: .top, animated: false)
+        table.layoutIfNeeded()
+        // Deferred row measurements can move the heading after the jump. Keep it
+        // visible until the reader takes control, without relying on a fixed delay.
+        guideSizing = table.publisher(for: \.contentSize)
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, guideSection == section, !pendingGuideScroll,
+                      table.window != nil, !table.isTracking, !table.isDecelerating,
+                      let current = dataSource.indexPath(for: .header(section)) else { return }
+                let viewport = table.bounds.inset(by: table.adjustedContentInset)
+                let header = table.rectForRow(at: current)
+                if header.minY < viewport.minY - 1 || header.minY >= viewport.maxY {
+                    table.scrollToRow(at: current, at: .top, animated: false)
+                }
+            }
     }
 
     func tableView(_: UITableView, estimatedHeightForRowAt indexPath: IndexPath) -> CGFloat {
@@ -450,6 +474,12 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
 
     func tableView(_: UITableView, heightForHeaderInSection _: Int) -> CGFloat { 16 }
     func tableView(_: UITableView, heightForFooterInSection _: Int) -> CGFloat { .leastNormalMagnitude }
+
+    func scrollViewWillBeginDragging(_: UIScrollView) { guideSizing = nil }
+    func scrollViewShouldScrollToTop(_: UIScrollView) -> Bool {
+        guideSizing = nil
+        return true
+    }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) { HostScrollDiagnostics.record(scrollView) }
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { HostScrollDiagnostics.record(scrollView, save: true) }

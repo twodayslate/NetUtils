@@ -970,6 +970,7 @@ struct HostOnboardingOverlay: View {
     let hasExampleResults: Bool
     let isQuerying: Bool
     let selectExample: (String) -> Void
+    let enterDomain: () -> Void
     let expand: () -> Void
     let finish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -983,7 +984,7 @@ struct HostOnboardingOverlay: View {
                                     usesOnlyFreeTools: usesOnlyFreeTools,
                                     hasExampleResults: hasExampleResults,
                                     compactControls: availableHeight < 360,
-                                    isQuerying: isQuerying, selectExample: selectExample,
+                                    isQuerying: isQuerying, selectExample: selectExample, enterDomain: enterDomain,
                                     expand: expand, finish: finish)
                 .frame(maxWidth: columnWidth > 0 ? columnWidth : 380, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
@@ -1055,13 +1056,14 @@ struct HostOnboardingCompanion: View {
     var compactControls = false
     let isQuerying: Bool
     let selectExample: (String) -> Void
+    let enterDomain: () -> Void
     let expand: () -> Void
     let finish: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var usesCompactControls: Bool { compactControls || dynamicTypeSize.isAccessibilitySize }
     private var step: HostOnboardingStep { flow.step }
-    private var showsExample: Bool { !hasExampleResults && step != .welcome }
+    private var showsExample: Bool { !hasExampleResults && step != .welcome && step != .personalize }
     private var showsDetails: Bool { step != .personalize || usesOnlyFreeTools }
 
     private var message: LocalizedStringResource {
@@ -1125,7 +1127,11 @@ struct HostOnboardingCompanion: View {
 
                 if let next = flow.nextStep, step != .explore || hasExampleResults {
                     Button {
-                        flow.advance(reusingExampleResults: hasExampleResults)
+                        if next == .personalize {
+                            enterDomain()
+                        } else {
+                            flow.advance(reusingExampleResults: hasExampleResults)
+                        }
                     } label: {
                         Image(systemName: "chevron.forward")
                             .frame(width: 44, height: 44)
@@ -1373,8 +1379,8 @@ private struct HostHowItWorks: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("host-how-it-works-title")
 
-            HostGuideStep(title: "Enter a host", systemImage: "text.cursor",
-                          detail: "Start with the example.com demo and tap Lookup. Compare basic and paid data, then review credits before checking your own domain.")
+            HostGuideStep(title: "Run the free demo", systemImage: "paperplane",
+                          detail: "Tap Lookup to check example.com with your enabled tools.\nYou can enter your own domain on the last page.")
             HostGuideStep(title: "Review tools and credits", systemImage: "slider.horizontal.3",
                           detail: "Tap Tools beside Lookup to choose what runs next. Some tools use credits; tap the estimate to review the cost.")
             HostGuideStep(title: "Explore and revisit", systemImage: "clock.arrow.circlepath",

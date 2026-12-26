@@ -5,6 +5,37 @@ import XCTest
 
 final class HostResultRowsTests: XCTestCase {
     @MainActor
+    func testGuideRestoresOnlyTheFreeExampleWithoutReplacingPersonalResults() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = HostViewModel(defaults: defaults)
+        host.sections = host.sections.filter { $0.sectionModel.service.hostTool == .urlParse }
+        let draft = HostPageState(defaults: defaults)
+        for input in ["http://example.com", "example.com/other", "example.com?q=1", "example.net"] {
+            await host.query(url: CachedLookupPolicy.inputURL(input))
+            draft.rememberExample(in: host)
+            XCTAssertTrue(draft.results(in: host, demo: true).isEmpty, input)
+        }
+
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        await host.query(url: example)
+        draft.rememberExample(in: host)
+        let personal = try XCTUnwrap(CachedLookupPolicy.inputURL("example.net"))
+        await host.query(url: personal)
+        let restored = try XCTUnwrap(draft.results(in: host, demo: true).first?.sectionModel)
+        XCTAssertEqual(restored.latestQueriedUrl, example)
+        XCTAssertEqual(try JSONDecoder().decode(URL.self, from: XCTUnwrap(restored.latestData)), example)
+        XCTAssertEqual(draft.results(in: host, demo: false).first?.sectionModel.latestQueriedUrl, personal)
+        host.setToolVisibility(HostTool.urlParse.serviceName, isVisible: false)
+        XCTAssertTrue(draft.results(in: host, demo: true).isEmpty)
+        host.setToolVisibility(HostTool.urlParse.serviceName, isVisible: true)
+        XCTAssertEqual(draft.results(in: host, demo: true).count, 1)
+        draft.mode = .dismissed
+        XCTAssertTrue(draft.results(in: host, demo: true).isEmpty)
+    }
+
+    @MainActor
     func testGuideMatchesPopulatedVisibleSectionsWithoutEnablingTools() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

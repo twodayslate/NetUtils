@@ -214,13 +214,22 @@ class EC3730UITests: XCTestCase {
 
     func testHostOnboardingPiPExampleAdvancesToEmail() {
         launchHostWithURLParsing()
-        browseHostTools()
-        app.textFields["URL"].clearAndEnterText("example.net")
+        app.buttons["host-onboarding-skip"].tap()
+        app.sheets["Skip the guide?"].buttons["Skip Guide"].firstMatch.tap()
+        let field = app.textFields["URL"]
+        field.clearAndEnterText("example.com/other")
         app.buttons["host-query-submit"].tap()
+        let path = app.tables["host-results-list"].staticTexts["/other"]
+        XCTAssertTrue(path.waitForExistence(timeout: 5))
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["host-guide"].tap()
         let example = app.buttons["host-use-example"]
         XCTAssertTrue(example.waitForExistence(timeout: 5))
+        XCTAssertFalse(field.isEnabled)
+        XCTAssertEqual(field.value as? String, "example.com")
+        XCTAssertFalse(path.exists)
         let next = app.buttons["host-companion-next"]
-        XCTAssertFalse(next.exists, "A personal lookup cannot bypass the demo")
+        XCTAssertFalse(next.exists, "A different path on example.com cannot bypass the demo")
         example.tap()
         XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
         XCTAssertTrue(example.waitForNonExistence(timeout: 5))
@@ -240,6 +249,55 @@ class EC3730UITests: XCTestCase {
         app.buttons["host-onboarding-back"].tap()
         XCTAssertTrue(step.label.contains("3 of 7"))
         XCTAssertEqual(app.staticTexts["host-start-title"].label, "Would you trust an email from this domain?")
+        app.buttons["host-return-to-results"].tap()
+        app.buttons["host-finish-onboarding"].tap()
+        XCTAssertEqual(field.value as? String, "example.com/other")
+        XCTAssertTrue(field.isEnabled)
+    }
+
+    func testHostOnboardingPiPUnlocksOnlyTheFinalPageAndRemembersCompletion() {
+        launchHostWithURLParsing()
+        app.buttons["host-query-submit"].tap()
+        let next = app.buttons["host-companion-next"]
+        let back = app.buttons["host-companion-back"]
+        let field = app.textFields["URL"]
+        let results = app.tables["host-results-list"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        for _ in 3 ... 6 {
+            XCTAssertFalse(field.isEnabled)
+            XCTAssertEqual(field.value as? String, "example.com")
+            XCTAssertFalse(app.buttons["host-query-tools"].exists)
+            XCTAssertFalse(app.buttons["host-schedule-query"].exists)
+            next.tap()
+        }
+        XCTAssertFalse(next.exists)
+        XCTAssertTrue(field.isEnabled)
+        // No tap. The final PiP arrow should focus the field just like Enter My Domain.
+        field.typeText("example.net")
+        back.tap()
+        XCTAssertFalse(field.isEnabled)
+        XCTAssertEqual(field.value as? String, "example.com")
+        next.tap()
+        XCTAssertEqual(field.value as? String, "example.net")
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(results.staticTexts["example.net"].waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertFalse(field.isEnabled)
+        XCTAssertEqual(field.value as? String, "example.com")
+        XCTAssertTrue(results.staticTexts["example.com"].waitForExistence(timeout: 5))
+        XCTAssertFalse(results.staticTexts["example.net"].exists)
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
+        next.tap()
+        XCTAssertTrue(field.isEnabled)
+        XCTAssertEqual(field.value as? String, "example.net")
+        XCTAssertTrue(results.staticTexts["example.net"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        openVC("Host")
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.isEnabled)
+        XCTAssertFalse(app.staticTexts["host-start-title"].exists)
     }
 
     func testHostOnboardingBackToStartUsesOnlyTheFreeDemo() {
@@ -511,7 +569,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(app.buttons["host-companion-guide"].exists)
         XCTAssertTrue(start.exists, "Showing the demo must not submit a lookup")
         XCTAssertTrue(app.staticTexts["host-how-it-works-title"].exists)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Enter a host")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "enter your own domain on the last page")).firstMatch.exists)
         XCTAssertFalse(app.buttons["host-onboarding-more"].exists)
         XCTAssertTrue(app.navigationBars["Host Guide"].buttons["host-browse-tools"].exists)
         let prompt = app.staticTexts["host-onboarding-query-instruction"]
@@ -667,7 +725,8 @@ class EC3730UITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "example.com")
         XCTAssertFalse(field.isEnabled)
         browseHostTools()
-        field.clearAndEnterText("example.net")
+        XCTAssertFalse(field.isEnabled, "Browsing tools must not unlock the demo")
+        XCTAssertEqual(field.value as? String, "example.com")
         let submit = app.buttons["host-query-submit"]
         XCTAssertTrue(submit.isEnabled)
         submit.tap()
@@ -675,20 +734,14 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(result.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["host-start-title"].exists)
         XCTAssertFalse(app.buttons["host-back-to-start"].exists)
-        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.net"].exists)
         let guide = app.buttons["host-companion-guide"]
-        XCTAssertTrue(guide.exists, "Onboarding must stay available beside lookup results")
-        attachScreenshot("Host - onboarding beside results")
-
-        app.buttons["host-use-example"].tap()
+        XCTAssertTrue(guide.waitForExistence(timeout: 5), "Onboarding must stay available beside lookup results")
+        XCTAssertTrue(guide.label.contains("Email"))
         XCTAssertEqual(field.value as? String, "example.com")
         XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
-        XCTAssertTrue(guide.exists)
-        XCTAssertTrue(app.buttons["host-use-example"].waitForNonExistence(timeout: 5))
-        field.clearAndEnterText("example.org")
-        XCTAssertFalse(app.buttons["host-use-example"].exists, "Editing the next query must not change the current results' actions")
+        XCTAssertFalse(field.isEnabled)
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "host-example-")).firstMatch.exists)
-        // The software keyboard can move the bottom pin after typeText returns.
         let expand = app.buttons["host-expand-onboarding"]
         var previousFrame = CGRect.null
         let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -707,14 +760,17 @@ class EC3730UITests: XCTestCase {
         openVC("Host")
         XCTAssertTrue(result.waitForExistence(timeout: 5))
         XCTAssertTrue(guide.exists)
+        XCTAssertFalse(field.isEnabled)
         XCTAssertFalse(app.buttons["host-use-example"].exists)
         XCTAssertFalse(app.buttons["host-minimize-onboarding"].exists)
         app.buttons["host-finish-onboarding"].tap()
         XCTAssertFalse(guide.exists)
+        XCTAssertTrue(field.isEnabled)
         app.buttons["host-tool-filter"].tap()
         app.buttons["host-guide"].tap()
         continueHostWelcomeIfNeeded()
         XCTAssertTrue(guide.exists, "The guide can be reopened after finishing onboarding")
+        XCTAssertFalse(field.isEnabled)
         guide.tap()
         XCTAssertTrue(app.staticTexts["host-start-title"].waitForExistence(timeout: 5))
         app.buttons["host-return-to-results"].tap()
