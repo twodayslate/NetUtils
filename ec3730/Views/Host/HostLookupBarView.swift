@@ -8,6 +8,7 @@ struct HostLookupBarView: View {
     var isServerCached = false
     var usesOnlyFreeTools = false
     var isOnboardingDemo = false
+    var sharesRowWithGuide = false
     var welcomeFlow: HostOnboardingFlow?
     @Binding var queryButtonIsReady: Bool
     @Binding var focusRequest: UUID?
@@ -218,6 +219,9 @@ struct HostLookupBarView: View {
                 }
                 .frame(maxWidth: stacksActions ? .infinity : nil, alignment: .trailing)
             }
+            // In the narrow landscape column the actions must fit in one row above
+            // the keyboard. The URL field keeps the reader's preferred text size.
+            .dynamicTypeSize(...(sharesRowWithGuide ? DynamicTypeSize.xxLarge : .accessibility5))
             .padding(.leading, 14)
         }
         .task {

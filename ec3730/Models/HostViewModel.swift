@@ -56,12 +56,20 @@ class HostViewModel: ObservableObject {
     /// An empty demo selection may show a local result without enabling a saved tool.
     @Published private(set) var demoFallback: HostViewSection?
 
+    // Once a personal lookup has run, keep its models in sections. A replay
+    // writes to separate models so it cannot replace those results, even in flight.
+    private(set) var hasPersonalLookup = false
+    private var replaySections: [String: HostViewSection]?
+
     var resultSections: [HostViewSection] {
-        demoFallback.map { [$0] } ?? sections
+        if let demoFallback { return [demoFallback] }
+        guard let replaySections else { return sections }
+        return sections.compactMap { replaySections[$0.id] }
     }
 
     var visibleResultSections: [HostViewSection] {
-        demoFallback.map { [$0] } ?? visibleSections
+        if let demoFallback { return [demoFallback] }
+        return resultSections.filter { !hiddenTools.contains($0.sectionModel.service.name) }
     }
 
     private let defaults: UserDefaults
@@ -195,29 +203,32 @@ class HostViewModel: ObservableObject {
         latestRequestID = requestID
         isQuerying = true
         let savedDefaults = HostToolPreferences.load(from: defaults)
-        for section in sections {
-            if let tool = section.sectionModel.service.hostTool {
-                section.sectionModel.querySettings = toolOverrides.configuration(for: tool, inheriting: savedDefaults)
+        let isDemo = useDemoFallback && CachedLookupPolicy.target(for: url) != nil
+        var querySections = sections
+        if isDemo, hasPersonalLookup {
+            let tools = Dictionary(uniqueKeysWithValues: HostSectionModel.availableModels().map { ($0.service.name, $0) })
+            querySections = sections.compactMap { section in
+                tools[section.sectionModel.service.name].map { HostViewSection(model: self, sectionModel: $0) }
             }
         }
-        var querySections = sections
-        demoFallback = nil
-        if useDemoFallback, CachedLookupPolicy.target(for: url) != nil,
-           !sections.contains(where: { $0.sectionModel.querySettings?.isEnabled != false }) {
-            let local = UrlParsedModel()
-            local.querySettings = HostToolPreferences().configuration(for: .urlParse)
-            let fallback = HostViewSection(model: self, sectionModel: local)
-            demoFallback = fallback
-            querySections.append(fallback)
+        // A blocked lookup must not relabel existing data with the attempted settings.
+        let requests = querySections.map { section in
+            let settings = section.sectionModel.service.hostTool.map {
+                toolOverrides.configuration(for: $0, inheriting: savedDefaults)
+            }
+            return (model: section.sectionModel, settings: settings)
+        }
+        func creditCost() -> Int {
+            requests.reduce(0) { $0 + $1.model.creditCost(for: url, configuration: $1.settings) }
         }
         let store = StoreKitModel.shared
-        if querySections.reduce(0, { $0 + $1.sectionModel.creditCost(for: url) }) > 0 {
+        if creditCost() > 0 {
             if !store.hasCheckedEntitlements { await store.refreshEntitlements() }
             await store.wallet.refresh()
         }
         guard latestRequestID == requestID else { return }
 
-        let cost = querySections.reduce(0) { $0 + $1.sectionModel.creditCost(for: url) }
+        let cost = creditCost()
         if cost > 0, (store.creditBalance ?? 0) < cost {
             isQuerying = false
             latestRequestID = nil
@@ -227,6 +238,19 @@ class HostViewModel: ObservableObject {
             return
         }
 
+        for request in requests {
+            request.model.querySettings = request.settings
+        }
+        replaySections = isDemo && hasPersonalLookup ? Dictionary(uniqueKeysWithValues: querySections.map { ($0.id, $0) }) : nil
+        if !isDemo { hasPersonalLookup = true }
+        demoFallback = nil
+        if isDemo, !requests.contains(where: { $0.settings?.isEnabled != false }) {
+            let local = UrlParsedModel()
+            local.querySettings = HostToolPreferences().configuration(for: .urlParse)
+            let fallback = HostViewSection(model: self, sectionModel: local)
+            demoFallback = fallback
+            querySections.append(fallback)
+        }
         hasStartedLookup = true
         let tasks: [Task<Error?, Never>] = querySections.map { section in
             Task {

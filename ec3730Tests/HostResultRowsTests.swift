@@ -5,6 +5,67 @@ import XCTest
 
 final class HostResultRowsTests: XCTestCase {
     @MainActor
+    func testRepeatingDemoPreservesPersonalResultsIncludingAfterDismissal() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = HostViewModel(defaults: defaults)
+        host.sections = host.sections.filter { $0.sectionModel.service.hostTool == .urlParse }
+        let draft = HostPageState(defaults: defaults)
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        let personal = try XCTUnwrap(CachedLookupPolicy.inputURL("example.net"))
+        await host.query(url: example, useDemoFallback: true)
+        draft.rememberExample(in: host)
+        await host.query(url: personal)
+        let original = try XCTUnwrap(host.resultSections.first?.sectionModel)
+        for _ in 0 ..< 2 {
+            await host.query(url: example, useDemoFallback: true)
+            XCTAssertEqual(host.resultSections.first?.sectionModel.latestQueriedUrl, example, "History uses the actual request")
+            XCTAssertEqual(draft.results(in: host, demo: true).first?.sectionModel.latestQueriedUrl, example)
+            XCTAssertTrue(draft.results(in: host, demo: false).first?.sectionModel === original)
+            XCTAssertEqual(original.latestQueriedUrl, personal)
+        }
+        draft.mode = .dismissed
+        XCTAssertEqual(draft.results(in: host, demo: false).first?.sectionModel.latestQueriedUrl, personal)
+        let replacement = try XCTUnwrap(CachedLookupPolicy.inputURL("example.org"))
+        await host.query(url: replacement)
+        XCTAssertEqual(host.resultSections.first?.sectionModel.latestQueriedUrl, replacement)
+        XCTAssertEqual(draft.results(in: host, demo: false).first?.sectionModel.latestQueriedUrl, replacement)
+    }
+
+    @MainActor
+    func testGuideChecksFreeCacheEligibilityForEachTool() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = HostViewModel(defaults: defaults)
+        let draft = HostPageState(defaults: defaults)
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        let reputation = try XCTUnwrap(host.sections.first { $0.sectionModel.service.hostTool == .reputation })
+        host.sections = host.sections.filter { $0.sectionModel.service.hostTool == .urlParse }
+        await host.query(url: example)
+        // Seed a hosted result alongside the real local parser without spending credits.
+        let tool = reputation.sectionModel
+        tool.latestQueriedUrl = example
+        tool.querySettings = HostToolPreferences().configuration(for: .reputation)
+        tool.latestData = Data("fast".utf8)
+        tool.content = [.row(title: "Mode", content: "fast")]
+        host.sections.append(reputation)
+        draft.rememberExample(in: host)
+
+        var full = HostToolPreferences()
+        try full.set("full", for: .reputation, option: XCTUnwrap(HostTool.reputation.options.first { $0.id == "mode" }))
+        tool.querySettings = full.configuration(for: .reputation)
+        tool.latestData = Data("full".utf8)
+        tool.content = [.row(title: "Mode", content: "full")]
+        let restored = try XCTUnwrap(draft.results(in: host, demo: true).first { $0.id == reputation.id })
+        XCTAssertEqual(restored.sectionModel.latestData, Data("fast".utf8))
+        XCTAssertEqual(draft.results(in: host, demo: false).last?.sectionModel.latestData, Data("full".utf8))
+        let fresh = HostPageState(defaults: defaults)
+        XCTAssertEqual(fresh.results(in: host, demo: true).map(\.sectionModel.service.hostTool), [.urlParse])
+    }
+
+    @MainActor
     func testGuideRestoresOnlyTheFreeExampleWithoutReplacingPersonalResults() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

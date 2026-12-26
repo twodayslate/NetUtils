@@ -131,6 +131,7 @@ struct HostView: View {
                                          creditBalance: store.creditBalance,
                                          isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: requestOptions),
                                          usesOnlyFreeTools: usesOnlyFreeTools, isOnboardingDemo: isOnboardingDemo,
+                                         sharesRowWithGuide: sharesQueryRow,
                                          welcomeFlow: showsStart && draft.onboarding.step == .welcome ? draft.onboarding : nil,
                                          queryButtonIsReady: $queryButtonIsReady,
                                          focusRequest: $focusDomainRequest,
@@ -664,12 +665,13 @@ final class HostPageState {
     }
 
     func results(in model: HostViewModel, demo: Bool) -> [HostViewSection] {
-        let visible = model.visibleResultSections
-        guard demo, model.hasStartedLookup else { return visible }
-        if model.resultSections.contains(where: \.sectionModel.isExampleResult) {
-            return visible
+        if !demo, model.hasPersonalLookup { return model.visibleSections }
+        guard demo, model.hasStartedLookup else { return model.visibleResultSections }
+        // A default Parse URL result does not qualify a custom paid request
+        // from the same lookup. Only reuse a tool's own free result.
+        return model.visibleResultSections.compactMap { section in
+            section.sectionModel.isExampleResult ? section : savedExample[section.id]
         }
-        return visible.compactMap { savedExample[$0.id] }
     }
 
     /// Capture the target and options together. A demo must never consume the user's next lookup.

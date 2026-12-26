@@ -287,10 +287,15 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(results.staticTexts["example.com"].waitForExistence(timeout: 5))
         XCTAssertFalse(results.staticTexts["example.net"].exists)
         XCTAssertFalse(app.buttons["host-use-example"].exists)
+        // Run the demo again while the personal result is offscreen.
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(results.staticTexts["example.com"].waitForExistence(timeout: 5))
         next.tap()
         XCTAssertTrue(field.isEnabled)
         XCTAssertEqual(field.value as? String, "example.net")
         XCTAssertTrue(results.staticTexts["example.net"].waitForExistence(timeout: 5))
+        XCTAssertFalse(results.staticTexts["example.com"].exists)
+        attachScreenshot("Host - personal result after repeating the demo")
         app.terminate()
         app.launchArguments.removeAll { $0 == "UI-Testing" }
         app.launch()
@@ -298,6 +303,40 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertTrue(field.isEnabled)
         XCTAssertFalse(app.staticTexts["host-start-title"].exists)
+    }
+
+    func testHostOnboardingLargeTextKeepsLandscapeControlsAboveKeyboard() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        launchHostWithURLParsing()
+        let submit = app.buttons["host-query-submit"]
+        submit.tap()
+        let next = app.buttons["host-companion-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        for _ in 3 ... 6 { next.tap() }
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let field = app.textFields["URL"]
+        let details = app.buttons["host-companion-paid-tools"]
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.app.frame.width > self.app.frame.height && keyboard.exists
+                && details.frame.maxY < keyboard.frame.minY && submit.frame.maxY < keyboard.frame.minY
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 8), .completed)
+        XCTAssertGreaterThanOrEqual(field.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+        XCTAssertGreaterThan(details.frame.minX, submit.frame.maxX)
+        XCTAssertTrue(details.isHittable)
+        XCTAssertTrue(submit.isHittable)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "Host - landscape keyboard with accessibility text"
+        shot.lifetime = .keepAlways
+        add(shot)
+        field.typeText("example.net")
+        XCTAssertEqual(field.value as? String, "example.net")
+        XCTAssertLessThan(submit.frame.maxY, keyboard.frame.minY)
+        XCTAssertLessThan(details.frame.maxY, keyboard.frame.minY)
     }
 
     func testHostOnboardingKeepsThePinnedGuideClearOfLookupAndResults() throws {

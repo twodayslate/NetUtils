@@ -101,3 +101,35 @@ On the last step, the first result remains readable below the top pin even thoug
 | Reviewed build | After |
 | --- | --- |
 | <img src="review-personal.png" alt="The guide covers the Parse URL heading and host" width="320"> | <img src="after-personal.png" alt="Parse URL and the example.net result are visible below the guide" width="320"> |
+
+## Repeating the demo, larger text and rotation
+
+These comparisons start from the reviewed build at `04b0d3d` on the same iPhone 17 simulator.
+
+### Repeating the demo after a personal lookup
+
+Look up `example.net` on step 7, go back, run `example.com` again and return to step 7. The Host row now matches the personal domain in the field. The guide also checks each tool’s request settings so a paid Full Reputation result cannot replace the free Fast result.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-repeat-demo.png" alt="The field says example.net but the Host row says example.com" width="320"> | <img src="after-repeat-demo.png" alt="The field and the Host row both say example.net" width="320"> |
+
+### Largest accessibility text in landscape
+
+With free tools selected and the keyboard open, the actions fit on one row. The URL field keeps the selected text size.
+
+**Reviewed build**
+
+<img src="review-large-text.png" alt="The keyboard covers the guide title, Review Paid Tools and part of Lookup" width="720">
+
+**After**
+
+<img src="after-large-text.png" alt="The URL field, Lookup, guide controls and Review Paid Tools are above the keyboard" width="720">
+
+### Rotating while reading Subdomains
+
+Scroll to the middle of a group of records, rotate to landscape and turn the phone upright again. The same records stay in view. Moving to the next guide page still scrolls to its section.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-rotation.png" alt="The list jumps to the Subdomains heading and record 1" width="320"> | <img src="after-rotation.png" alt="The list stays near record 20 after rotating" width="320"> |

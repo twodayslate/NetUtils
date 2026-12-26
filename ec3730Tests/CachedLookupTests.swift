@@ -47,6 +47,29 @@ final class CachedLookupTests: XCTestCase {
         }
     }
 
+    func testBlockedLookupCannotMakePaidResultsEligibleForTheGuide() async throws {
+        try await withFixture {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let host = HostViewModel(defaults: defaults)
+            host.sections = host.sections.filter { $0.sectionModel.service.hostTool == .reputation }
+            let result = try XCTUnwrap(host.sections.first?.sectionModel)
+            var full = HostToolPreferences()
+            try full.set("full", for: .reputation, option: XCTUnwrap(HostTool.reputation.options.first { $0.id == "mode" }))
+            result.latestQueriedUrl = CachedLookupPolicy.inputURL("example.com")
+            result.querySettings = full.configuration(for: .reputation)
+            result.latestData = Data("full".utf8)
+
+            await host.query(url: CachedLookupPolicy.inputURL("example.net")) { outcome in
+                guard case .blocked = outcome else { return XCTFail("The fixture has no credit balance") }
+            }
+            XCTAssertEqual(result.querySettings, full.configuration(for: .reputation))
+            XCTAssertFalse(HostPageState(defaults: defaults).hasExampleResults(in: host))
+            XCTAssertTrue(CacheTestProtocol.requests.isEmpty)
+        }
+    }
+
     func testOnboardingFailedCacheDoesNotFallBackToPaidLookup() async throws {
         let storage = UnavailableCacheTestLedger()
         try await withFixture(storage: storage) {

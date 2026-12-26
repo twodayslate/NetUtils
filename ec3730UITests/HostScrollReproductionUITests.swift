@@ -128,6 +128,51 @@ final class HostScrollReproductionUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["host-tool-IP Netblocks"].isHittable)
     }
 
+    func testRotationKeepsManualScrollUntilTheGuideChangesPage() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["UI-Testing", "Host-Scroll-Repro", "Host-Scroll-All-Cards", "-host.onboarding.goal", "research"]
+        app.launch()
+        let next = app.buttons["host-companion-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        for _ in 0 ..< 3 { next.tap() }
+        let heading = app.otherElements["host-tool-Domains & Subdomains Discovery"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 8))
+        XCTAssertTrue(heading.isHittable)
+        let table = app.tables["host-results-list"]
+        let start = table.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.46))
+        let end = table.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.18))
+        for _ in 0 ..< 3 {
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertFalse(heading.isHittable)
+        // The exact record depends on screen size. Keep a visible marker from
+        // the middle of the list so drifting several rows also fails the test.
+        let marker = try XCTUnwrap([20, 16, 24, 12, 28, 8, 32].map { table.staticTexts["Record \($0)"] }.first { $0.isHittable })
+        capture(app, name: "Host - subdomains before rotating")
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = orientation
+            let rotated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (app.frame.width > app.frame.height) == orientation.isLandscape
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 5), .completed)
+            XCTAssertFalse(heading.isHittable)
+            XCTAssertFalse(table.staticTexts["Record 1"].isHittable)
+        }
+        XCTAssertTrue(marker.isHittable)
+        capture(app, name: "Host - subdomains after rotating back to portrait")
+        next.tap()
+        let certificates = app.otherElements["host-tool-SSL Certificates"]
+        let arrived = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            certificates.exists && certificates.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [arrived], timeout: 8), .completed)
+        capture(app, name: "Host - following the guide again after rotating")
+    }
+
     func testResultsScrollBehindBottomBars() {
         continueAfterFailure = false
         let app = XCUIApplication()
