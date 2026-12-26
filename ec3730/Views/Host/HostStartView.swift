@@ -251,9 +251,13 @@ final class HostOnboardingFlow {
 
     var comparisonTaskID: String { "\(exampleInput)|\(topic.rawValue)|\(reloadGeneration)" }
 
-    /// Only a completed example lookup advances the demo page.
     func completeDemoLookup(url: URL, hasResults: Bool) {
-        guard step == .explore, hasResults, CachedLookupPolicy.target(for: url) != nil else { return }
+        guard CachedLookupPolicy.target(for: url) != nil else { return }
+        // Back can reuse comparisons from this run. A new lookup replaces every
+        // topic, even when only some tools succeeded or the current page stayed open.
+        comparisons.removeAll()
+        reloadComparison()
+        guard step == .explore, hasResults else { return }
         previewsPaidData = false
         if let nextStep { step = nextStep }
     }
@@ -275,6 +279,10 @@ final class HostOnboardingFlow {
 
     func retryComparison() {
         comparisons[Comparison(input: exampleInput, topic: topic)] = nil
+        reloadComparison()
+    }
+
+    private func reloadComparison() {
         invalidateComparison()
         reloadGeneration += 1
     }

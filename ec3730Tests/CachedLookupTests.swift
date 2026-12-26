@@ -141,6 +141,39 @@ final class CachedLookupTests: XCTestCase {
         }
     }
 
+    func testRerunningDemoInvalidatesFullScreenComparisonsAcrossTopics() async throws {
+        try await withFixture {
+            let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+            let flow = HostOnboardingFlow { url, topic, paid in
+                if paid { return try await HostOnboardingFlow.queryExample(url: url, topic: topic, paid: true) }
+                return HostOnboardingQuerySnapshot(facts: [], source: "Local fixture", checkedAt: .now)
+            }
+            flow.step = .explore
+            flow.completeDemoLookup(url: example, hasResults: true)
+            for step in [HostOnboardingStep.certificates, .email] {
+                flow.step = step
+                await flow.loadComparison()
+                guard case .loaded = flow.paidResult else { return XCTFail("Expected a cached comparison for \(step)") }
+            }
+            let previousTask = flow.comparisonTaskID
+            CacheTestProtocol.mode = .expired
+            // A partial run still produces a local Parse URL row.
+            flow.completeDemoLookup(url: example, hasResults: true)
+            XCTAssertEqual(flow.step, .email)
+            XCTAssertNotEqual(flow.comparisonTaskID, previousTask)
+            guard case .idle = flow.paidResult, case .idle = flow.freeResult else {
+                return XCTFail("The open page must drop both sides of the previous comparison")
+            }
+            for step in [HostOnboardingStep.email, .certificates] {
+                flow.step = step
+                await flow.loadComparison()
+                guard case .unavailable = flow.paidResult else {
+                    return XCTFail("The guide reused an expired comparison for \(step)")
+                }
+            }
+        }
+    }
+
     func testGuideKeepsTheWholeDemoAcrossPartialPersonalLookups() async throws {
         try await withFixture {
             let suite = UUID().uuidString

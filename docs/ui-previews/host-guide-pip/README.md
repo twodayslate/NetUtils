@@ -143,3 +143,31 @@ Both screenshots show step 3 after **Show Onboarding Again** in Host settings. O
 | <img src="before-replay-tools.png" alt="Only Parse URL appears after repeating the demo" width="320"> | <img src="after-replay-tools.png" alt="Simple IP Lookup is visible and highlighted above the Email guide" width="320"> |
 
 The simulator uses a local two-tool fixture, so the missing-data warning stays visible. A separate test exercises all 27 tools with simulated hosted responses and verifies that no credits are used. Returning to a personal lookup restores its original selection and results.
+
+## Returning to the guide
+
+These pairs compare the reviewed build at `1927c0a` with the fixes. The first two use the iPhone 17 simulator. The last uses the iPad Pro simulator.
+
+### Reopening an existing result
+
+After closing the guide, look up `example.com` using standard options and reopen Host Guide. The result stays on screen and the guide no longer prompts for a duplicate lookup.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-reopen.png" alt="The result disappears and the guide offers Try example.com for Free" width="320"> | <img src="after-reopen.png" alt="The existing Parse URL result is visible above the Email guide" width="320"> |
+
+### Back with all tools disabled
+
+The first demo can use a temporary Parse URL row. After a personal lookup on step 7, Back restores that row without enabling any personal tools. Returning to step 7 still shows the original tool selection.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-fallback.png" alt="Back shows No Enabled Tools and asks for another demo" width="320"> | <img src="after-fallback.png" alt="Back restores the temporary example.com result on step 6" width="320"> |
+
+### Expired DNS comparison
+
+Both builds use the same local test responses. The first lookup succeeds, then the repeated lookup and subsequent DNS requests fail. Expanding the guide now offers Retry instead of showing the earlier email records.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-expired.png" alt="The guide still displays the previous MX and SPF results after DNS fails" width="430"> | <img src="after-expired.png" alt="The paid comparison reports an unavailable query and offers Retry" width="430"> |

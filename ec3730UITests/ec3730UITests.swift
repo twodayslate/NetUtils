@@ -177,6 +177,28 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(app.textFields["URL"].isEnabled)
     }
 
+    func testHostOnboardingReusesLiveExampleAfterDismissal() {
+        launchHostWithURLParsing()
+        let submit = app.buttons["host-query-submit"]
+        let field = app.textFields["URL"]
+        let result = app.tables["host-results-list"].staticTexts["example.com"]
+        submit.tap()
+        let finish = app.buttons["host-finish-onboarding"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 5))
+        finish.tap()
+        XCTAssertTrue(field.isEnabled)
+        field.clearAndEnterText("example.com")
+        submit.tap()
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["host-guide"].tap()
+        XCTAssertTrue(app.buttons["host-companion-guide"].waitForExistence(timeout: 5))
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
+        XCTAssertFalse(field.isEnabled)
+        attachScreenshot("Host - existing example after reopening")
+    }
+
     func testHostOnboardingReplayWithAllToolsDisabled() throws {
         launchHostWithURLParsing()
         app.terminate()
@@ -205,9 +227,19 @@ class EC3730UITests: XCTestCase {
         expand.tap()
         XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("3 of 7"))
         app.buttons["host-return-to-results"].tap()
-        app.buttons["host-finish-onboarding"].tap()
+        let next = app.buttons["host-companion-next"]
+        for _ in 3 ... 6 { next.tap() }
         app.textFields["URL"].clearAndEnterText("example.net")
         app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(app.staticTexts["No Enabled Tools"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tables["host-results-list"].staticTexts["example.com"].exists)
+        app.buttons["host-companion-back"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        attachScreenshot("Host - Back with all tools disabled")
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
+        next.tap()
+        app.buttons["host-finish-onboarding"].tap()
         XCTAssertTrue(app.staticTexts["No Enabled Tools"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.tables["host-results-list"].staticTexts["example.com"].exists)
     }
@@ -3003,6 +3035,7 @@ extension EC3730UITests {
                 if skip.exists {
                     skip.tap()
                     app.sheets["Skip the guide?"].buttons["Skip Guide"].firstMatch.tap()
+                    XCTAssertTrue(app.staticTexts["host-start-title"].waitForNonExistence(timeout: 5))
                 }
             }
         }

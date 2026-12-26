@@ -621,13 +621,18 @@ final class HostPageState {
         }
     }
 
+    private enum SavedExample {
+        case fallback(HostViewSection)
+        case tools([String: HostViewSection])
+    }
+
     var text = ""
     var toolOverrides = HostToolPreferences()
-    private var savedExample = [String: HostViewSection]()
+    private var savedExample: SavedExample?
     var mode: Mode {
         didSet {
             if mode != oldValue {
-                if mode == .dismissed { savedExample.removeAll() }
+                if mode == .dismissed { savedExample = nil }
                 defaults.set(mode == .dismissed, forKey: HostOnboardingPreferences.dismissedKey)
             }
         }
@@ -656,7 +661,7 @@ final class HostPageState {
 
     @MainActor
     func restartOnboarding() {
-        savedExample.removeAll()
+        savedExample = nil
         defaults.set(false, forKey: HostOnboardingPreferences.completedKey)
         defaults.set(false, forKey: HostOnboardingPreferences.dismissedKey)
         mode = .guided
@@ -666,11 +671,17 @@ final class HostPageState {
     /// A personal lookup replaces the live models in place. Keep one copy of the
     /// example's rendered rows so Back can show it without querying or changing history.
     func rememberExample(in model: HostViewModel) {
-        guard savedExample.isEmpty, model.replaySections == nil,
-              !model.hasRunDemo || model.lastLookupWasDemo else { return }
+        guard savedExample == nil, model.replaySections == nil else { return }
+        // This parser is independent of the personal tools. The next lookup
+        // releases it without mutating it, so we can keep the original row.
+        if let fallback = model.demoFallback, fallback.sectionModel.isExampleResult {
+            savedExample = .fallback(fallback)
+            return
+        }
         let sources = model.resultSections.filter(\.sectionModel.isExampleResult)
         guard !sources.isEmpty else { return }
         let copies = Dictionary(uniqueKeysWithValues: HostSectionModel.availableModels().map { ($0.service.name, $0) })
+        var rows = [String: HostViewSection]()
         for section in sources {
             let source = section.sectionModel
             guard let copy = copies[source.service.name] else { continue }
@@ -680,8 +691,9 @@ final class HostPageState {
             copy.latestQueriedUrl = source.latestQueriedUrl
             copy.latestQueryDate = source.latestQueryDate
             copy.querySettings = source.querySettings
-            savedExample[section.id] = HostViewSection(model: model, sectionModel: copy)
+            rows[section.id] = HostViewSection(model: model, sectionModel: copy)
         }
+        if !rows.isEmpty { savedExample = .tools(rows) }
     }
 
     func hasExampleResults(in model: HostViewModel) -> Bool {
@@ -696,9 +708,13 @@ final class HostPageState {
         if model.replaySections != nil {
             return model.visibleReplaySections.filter(\.sectionModel.isExampleResult)
         }
-        if !model.lastLookupWasDemo, model.hasRunDemo || !savedExample.isEmpty {
-            return model.visibleSections.compactMap { savedExample[$0.id] }
+        if !model.lastLookupWasDemo, let savedExample {
+            switch savedExample {
+            case let .fallback(section): return [section]
+            case let .tools(rows): return model.visibleSections.compactMap { rows[$0.id] }
+            }
         }
+        // A regular lookup can already be showing eligible example.com rows.
         return model.visibleResultSections.filter(\.sectionModel.isExampleResult)
     }
 
