@@ -7,6 +7,7 @@ enum HostLookupFailure: String, LocalizedError, CaseIterable {
     init(_ error: Error) {
         switch error {
         case let saved as Self: self = saved
+        case DNSResolverError.timeout: self = .timeout
         case let network as URLError: self = Self(networkCode: network.code)
         case is DecodingError: self = .decoding
         case CreditError.insufficientBalance: self = .insufficientCredits

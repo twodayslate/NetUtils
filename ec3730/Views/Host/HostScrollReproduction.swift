@@ -10,7 +10,7 @@ import SwiftUI
                 throw URLError(.notConnectedToInternet)
             }
             if ProcessInfo.processInfo.arguments.contains("Host-Demo-DNS-Failure") {
-                throw URLError(.timedOut)
+                throw DNSResolverError.timeout
             }
             return try configure(addresses: ["192.0.2.1"])
         }

@@ -355,3 +355,25 @@ Hide Parse URL, then enable Simple IP Lookup in Manage Tools. The new tool appea
 | Reviewed build | After |
 | --- | --- |
 | <img src="review-preview-tools.png" alt="Parse URL reappears alongside Simple IP Lookup" width="320"> | <img src="after-preview-tools.png" alt="Only Simple IP Lookup appears and the filter is active" width="320"> |
+
+## Timeouts and changes during lookup
+
+Both builds ran on the iPhone 17 simulator with a forced DNS deadline. The reviewed build is `20c26bd`.
+
+### Disable a running tool
+
+Start a lookup with only Simple IP Lookup enabled. Disable it from its card before it finishes. The tool stays disabled for future queries. When the current request times out, an alert explains the failure and History keeps the lookup for `test-latency.example.net`. The `example.net` row is an earlier lookup.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-disable-pending.png" alt="After disabling Simple IP Lookup, the screen says No Enabled Tools with no indication that the lookup failed" width="320"> | <img src="after-disable-pending.png" alt="A timeout alert appears because the tool card is no longer visible" width="320"> |
+| <img src="review-disable-pending-history.png" alt="History is empty after the disabled tool times out" width="320"> | <img src="after-disable-pending-history.png" alt="History retains the failed lookup for test-latency.example.net" width="320"> |
+
+### Keep the tool visible
+
+When Simple IP Lookup stays on screen, the card explains the timeout without an alert. Reopening the lookup in History shows the same reason.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-resolver-timeout.png" alt="The live card gives a generic retry message" width="320"> | <img src="after-resolver-timeout.png" alt="Simple IP Lookup explains that the request timed out" width="320"> |
+| <img src="review-resolver-timeout-history.png" alt="The saved lookup gives a generic retry message" width="320"> | <img src="after-resolver-timeout-history.png" alt="The saved lookup retains the timeout explanation" width="320"> |

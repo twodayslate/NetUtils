@@ -237,18 +237,54 @@ final class CachedLookupTests: XCTestCase {
         }
         defer { lookup.beforeReturning = nil }
         let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
-        await host.query(url: example) { outcome in
+        await host.query(url: example) { outcome, tools in
             draft.finishPersonalLookup(in: host, outcome: outcome)
             let visible = draft.results(in: host, demo: true)
             XCTAssertEqual(draft.onboarding.step, .explore)
             XCTAssertFalse(draft.hasExampleResults(in: host))
             XCTAssertEqual(visible.first?.sectionModel.failureMessage, message)
-            XCTAssertNil(host.alertMessage(for: outcome, showing: visible))
-            XCTAssertEqual(host.alertMessage(for: outcome, showing: []), message)
+            XCTAssertNil(host.alertMessage(for: outcome, queried: tools, showing: visible))
+            XCTAssertEqual(host.alertMessage(for: outcome, queried: tools, showing: []), message)
             // A new failure in the same service must not be masked by the previous snapshot.
             lookup.recordFailure(timeout, for: example)
-            XCTAssertEqual(host.alertMessage(for: outcome, showing: visible), message)
+            XCTAssertEqual(host.alertMessage(for: outcome, queried: tools, showing: visible), message)
         }
+    }
+
+    func testDisablingToolsDuringLookupKeepsTheirHistoryAndUnseenFailure() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = HostViewModel(defaults: defaults)
+        let parser = UrlParsedModel()
+        let local = LocalDnsModel()
+        let lookup = CachedLocalLookupSpy(local.dataFeed, service: local.service)
+        let selected = [parser.service.name, local.service.name]
+        host.disabledTools = host.order.filter { !selected.contains($0) }
+        host.sections = [parser, lookup].map { HostViewSection(model: host, sectionModel: $0) }
+        lookup.error = URLError(.timedOut)
+        lookup.beforeReturning = {
+            XCTAssertTrue(host.isQuerying)
+            for name in selected { host.setToolEnabled(name, isEnabled: false) }
+        }
+        defer { lookup.beforeReturning = nil }
+
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("example.net"))
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        var saved: HostDataGroup?
+        await host.query(url: address) { outcome, tools in
+            XCTAssertTrue(host.personalResults.isEmpty)
+            XCTAssertEqual(tools.map(\.service.name), selected)
+            let alert = host.alertMessage(for: outcome, queried: tools, showing: host.personalResults)
+            XCTAssertEqual(alert, HostLookupFailure.timeout.errorDescription)
+            saved = HostDataGroup(context: context, url: address, sections: tools)
+        }
+        let group = try XCTUnwrap(saved)
+        XCTAssertEqual(group.resultCounts?.successes, 1)
+        XCTAssertEqual(group.resultCounts?.failed, 1)
+        XCTAssertEqual(group.results.first { $0.service == local.service.name }?.failure, .timeout)
+        XCTAssertTrue(host.sections.isEmpty)
     }
 
     func testActionableLookupErrorsAlertEvenWithVisibleCards() throws {
@@ -262,14 +298,16 @@ final class CachedLookupTests: XCTestCase {
             tool.recordFailure(error, for: nil)
             let reason: HostLookupFailure = [.badURL, .unsupportedURL].contains(code) ? .invalidURL : .offline
             let outcome = HostViewModel.QueryOutcome.completed([error, error, URLError(.timedOut)])
-            XCTAssertEqual(host.alertMessage(for: outcome, showing: host.sections), reason.errorDescription)
+            let message = host.alertMessage(for: outcome, queried: [tool], showing: host.sections)
+            XCTAssertEqual(message, reason.errorDescription)
             XCTAssertEqual(tool.failureMessage, reason.errorDescription)
         }
         let blocked = CachedLookupPolicy.unavailable
-        XCTAssertEqual(host.alertMessage(for: .blocked(blocked), showing: []), blocked.localizedDescription)
-        XCTAssertNil(host.alertMessage(for: .completed([]), showing: []))
+        let message = host.alertMessage(for: .blocked(blocked), queried: [], showing: [])
+        XCTAssertEqual(message, blocked.localizedDescription)
+        XCTAssertNil(host.alertMessage(for: .completed([]), queried: [], showing: []))
         let ignored: [Error] = [CancellationError(), MoreStoreKitError.NotPurchased]
-        XCTAssertNil(host.alertMessage(for: .completed(ignored), showing: []))
+        XCTAssertNil(host.alertMessage(for: .completed(ignored), queried: [tool], showing: []))
     }
 
     func testFirstDemoRevealsHiddenResultsOnlyWhenVisibleToolsFail() async throws {

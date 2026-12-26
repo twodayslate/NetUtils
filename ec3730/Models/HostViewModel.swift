@@ -119,7 +119,8 @@ class HostViewModel: ObservableObject {
     }
 
     /// Input and connection problems need action even when a tool also explains them inline.
-    func alertMessage(for outcome: QueryOutcome, showing results: [HostViewSection]) -> String? {
+    func alertMessage(for outcome: QueryOutcome, queried tools: [HostSectionModel],
+                      showing results: [HostViewSection]) -> String? {
         let errors = outcome.errors.filter { Self.shouldReport($0) }
         guard !errors.isEmpty else { return nil }
         let reasons = errors.map(HostLookupFailure.init)
@@ -128,9 +129,9 @@ class HostViewModel: ObservableObject {
         if case let .blocked(error) = outcome { return error.localizedDescription }
 
         let shown = Set(results.compactMap(\.sectionModel.failureID))
-        let messages = resultSections.compactMap { section -> String? in
-            guard let id = section.sectionModel.failureID, !shown.contains(id) else { return nil }
-            return section.sectionModel.failureMessage
+        let messages = tools.compactMap { tool -> String? in
+            guard let id = tool.failureID, !shown.contains(id) else { return nil }
+            return tool.failureMessage
         }
         return messages.isEmpty ? nil : Set(messages).sorted().joined(separator: "\n")
     }
@@ -297,6 +298,14 @@ class HostViewModel: ObservableObject {
 
     func query(url: URL? = nil, toolOverrides: HostToolPreferences = .init(), useDemoFallback: Bool = false,
                completion block: ((QueryOutcome) -> Void)? = nil) async {
+        await query(url: url, toolOverrides: toolOverrides, useDemoFallback: useDemoFallback) { outcome, _ in
+            block?(outcome)
+        }
+    }
+
+    /// Keep the tools that ran with their outcome, even if the user changed the catalog mid-lookup.
+    func query(url: URL? = nil, toolOverrides: HostToolPreferences = .init(), useDemoFallback: Bool = false,
+               completion block: (QueryOutcome, [HostSectionModel]) -> Void) async {
         cancel()
         let requestID = UUID()
         latestRequestID = requestID
@@ -331,7 +340,7 @@ class HostViewModel: ObservableObject {
         }) {
             isQuerying = false
             latestRequestID = nil
-            block?(.blocked(CachedLookupPolicy.unavailable))
+            block(.blocked(CachedLookupPolicy.unavailable), [])
             return
         }
         let store = StoreKitModel.shared
@@ -347,7 +356,7 @@ class HostViewModel: ObservableObject {
             latestRequestID = nil
             let error: Error = store.creditBalance == nil ? CreditError.unavailable
                 : CreditError.insufficientBalance(required: cost, available: store.creditBalance ?? 0)
-            block?(.blocked(error))
+            block(.blocked(error), [])
             return
         }
 
@@ -414,7 +423,7 @@ class HostViewModel: ObservableObject {
         latestRequestID = nil
         queryTasks.removeAll()
         isQuerying = false
-        block?(.completed(errors))
+        block(.completed(errors), querySections.map(\.sectionModel))
     }
 
     func cancel() {

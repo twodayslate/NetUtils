@@ -470,17 +470,20 @@ struct HostView: View {
                 draft.rememberExample(in: model)
             }
         }
-        await model.query(url: url, toolOverrides: request.options, useDemoFallback: request.isDemo) { outcome in
+        await model.query(url: url, toolOverrides: request.options,
+                          useDemoFallback: request.isDemo) { outcome, tools in
             if case .completed = outcome {
                 if request.isDemo {
-                    draft.onboarding.completeDemoLookup(url: url, hasResults: model.resultSections.contains(where: \.sectionModel.isExampleResult))
+                    let hasResults = tools.contains(where: \.isExampleResult)
+                    draft.onboarding.completeDemoLookup(url: url, hasResults: hasResults)
                     // Even if every tool failed, show the cards so the user can see why and retry.
-                    if startedInGuide, draft.onboarding.step != .explore || model.resultSections.contains(where: { $0.sectionModel.lookupFailure != nil }) {
+                    let hasFailures = tools.contains { $0.lookupFailure != nil }
+                    if startedInGuide, draft.onboarding.step != .explore || hasFailures {
                         resumeFromOnboarding()
                     }
                 }
                 let context = PersistenceController.shared.container.viewContext
-                if HostDataGroup(context: context, url: url, sections: model.resultSections.map(\.sectionModel)) != nil {
+                if HostDataGroup(context: context, url: url, sections: tools) != nil {
                     try? context.save()
                 }
             } else if wasShowingFullOnboarding {
@@ -491,7 +494,9 @@ struct HostView: View {
                 draft.finishPersonalLookup(in: model, outcome: outcome)
             }
             let shown = showsStart ? [] : draft.results(in: model, demo: isOnboardingDemo)
-            if let message = model.alertMessage(for: outcome, showing: shown) { showError(message) }
+            if let message = model.alertMessage(for: outcome, queried: tools, showing: shown) {
+                showError(message)
+            }
         }
     }
 }

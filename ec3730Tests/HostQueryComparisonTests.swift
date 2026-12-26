@@ -84,6 +84,31 @@ final class HostQueryComparisonTests: XCTestCase {
 
 @MainActor
 final class HostQueryHistoryTests: XCTestCase {
+    func testResolverDeadlineShowsTimeoutOnTheCardAndInHistory() async throws {
+        let result: Error? = await withCheckedContinuation { continuation in
+            DNSResolver.resolve(host: "example.com", timeout: 0) { error, _ in
+                continuation.resume(returning: error)
+            }
+        }
+        let error = try XCTUnwrap(result)
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        let lookup = LocalDnsModel()
+        lookup.recordFailure(error, for: address)
+        XCTAssertEqual(lookup.failureMessage, HostLookupFailure.timeout.errorDescription)
+
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let group = try XCTUnwrap(HostDataGroup(context: context, url: address, sections: [lookup]))
+        try context.save()
+        let identifier = group.objectID
+        context.reset()
+        let restored = try XCTUnwrap(context.existingObject(with: identifier) as? HostDataGroup)
+        let saved = try XCTUnwrap(restored.results.first)
+        XCTAssertEqual(saved.failure, .timeout)
+        let card = try XCTUnwrap(HostSectionModel.configure(with: saved, group: restored))
+        XCTAssertEqual(card.failureMessage, lookup.failureMessage)
+    }
+
     func testFailedToolsSurviveReloadWithoutSavingProviderDetailsOrStaleResults() throws {
         let persistence = PersistenceController(inMemory: true)
         let context = persistence.container.viewContext
