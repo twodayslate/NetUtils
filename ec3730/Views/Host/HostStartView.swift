@@ -253,10 +253,7 @@ final class HostOnboardingFlow {
 
     func completeDemoLookup(url: URL, hasResults: Bool) {
         guard CachedLookupPolicy.target(for: url) != nil else { return }
-        // Back can reuse comparisons from this run. A new lookup replaces every
-        // topic, even when only some tools succeeded or the current page stayed open.
-        comparisons.removeAll()
-        reloadComparison()
+        clearComparisons()
         guard step == .explore, hasResults else { return }
         previewsPaidData = false
         if let nextStep { step = nextStep }
@@ -279,6 +276,12 @@ final class HostOnboardingFlow {
 
     func retryComparison() {
         comparisons[Comparison(input: exampleInput, topic: topic)] = nil
+        reloadComparison()
+    }
+
+    /// Back can reuse comparisons until a new demo starts or the guide closes.
+    func clearComparisons() {
+        comparisons.removeAll()
         reloadComparison()
     }
 

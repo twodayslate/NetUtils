@@ -177,12 +177,49 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(app.textFields["URL"].isEnabled)
     }
 
-    func testHostOnboardingReusesLiveExampleAfterDismissal() {
+    private func replayHostDemo() {
         launchHostWithURLParsing()
+        let submit = app.buttons["host-query-submit"]
+        submit.tap()
+        XCTAssertTrue(app.buttons["host-companion-guide"].waitForExistence(timeout: 5))
+        submit.tap()
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["192.0.2.1"].waitForExistence(timeout: 5))
+    }
+
+    private func hideHostParser(inGuide: Bool) {
+        let parser = app.otherElements["host-tool-Parse URL"]
+        if !parser.isHittable { app.tables["host-results-list"].swipeDown() }
+        parser.press(forDuration: 1)
+        let hide = app.buttons["Hide Tool"].firstMatch
+        XCTAssertTrue(hide.waitForExistence(timeout: 5))
+        attachScreenshot(inGuide ? "Host - guide tool actions" : "Host - personal tool actions")
+        XCTAssertEqual(app.buttons["Disable Tool"].exists, !inGuide)
+        hide.tap()
+        XCTAssertTrue(parser.waitForNonExistence(timeout: 5))
+    }
+
+    func testHostOnboardingFilterAfterClosingReplayPersistsForPersonalLookups() {
+        replayHostDemo()
+        app.buttons["host-finish-onboarding"].tap()
+        XCTAssertTrue(app.textFields["URL"].isEnabled)
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["192.0.2.1"].waitForNonExistence(timeout: 5))
+        hideHostParser(inGuide: false)
+        XCTAssertTrue(app.staticTexts["All Tools Hidden"].waitForExistence(timeout: 5))
+        app.textFields["URL"].clearAndEnterText("example.net")
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(app.buttons["Show All Tools"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.otherElements["host-tool-Parse URL"].exists)
+        attachScreenshot("Host - personal visibility after replay")
+        app.buttons["Show All Tools"].tap()
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.net"].waitForExistence(timeout: 5))
+    }
+
+    func testHostOnboardingReusesLiveExampleAfterDismissal() {
+        replayHostDemo()
+        hideHostParser(inGuide: true)
         let submit = app.buttons["host-query-submit"]
         let field = app.textFields["URL"]
         let result = app.tables["host-results-list"].staticTexts["example.com"]
-        submit.tap()
         let finish = app.buttons["host-finish-onboarding"]
         XCTAssertTrue(finish.waitForExistence(timeout: 5))
         finish.tap()
@@ -194,6 +231,7 @@ class EC3730UITests: XCTestCase {
         app.buttons["host-guide"].tap()
         XCTAssertTrue(app.buttons["host-companion-guide"].waitForExistence(timeout: 5))
         XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tables["host-results-list"].staticTexts["192.0.2.1"].exists)
         XCTAssertFalse(app.buttons["host-use-example"].exists)
         XCTAssertFalse(field.isEnabled)
         attachScreenshot("Host - existing example after reopening")
@@ -238,6 +276,11 @@ class EC3730UITests: XCTestCase {
         attachScreenshot("Host - Back with all tools disabled")
         XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["host-use-example"].exists)
+        hideHostParser(inGuide: true)
+        XCTAssertTrue(app.buttons["Show All Tools"].waitForExistence(timeout: 5))
+        attachScreenshot("Host - temporary result hidden after Back")
+        app.buttons["Show All Tools"].tap()
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
         next.tap()
         app.buttons["host-finish-onboarding"].tap()
         XCTAssertTrue(app.staticTexts["No Enabled Tools"].waitForExistence(timeout: 5))

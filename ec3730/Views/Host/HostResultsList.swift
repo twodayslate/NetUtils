@@ -62,6 +62,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
 
     private struct SectionState: Equatable {
         var model: ObjectIdentifier
+        var isReplay: Bool
         var expanded: Bool
         var canQuery: Bool
         var creditCost: Int
@@ -228,7 +229,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 configuration.toolOverrides.configuration(for: $0, inheriting: defaults)
             }
             let canQuery = model.usesFreeCache(for: configuration.lookupURL, configuration: settings) || model.canQuery
-            let state = SectionState(model: ObjectIdentifier(model), expanded: expanded, canQuery: canQuery,
+            let state = SectionState(model: ObjectIdentifier(model), isReplay: section.isReplay, expanded: expanded, canQuery: canQuery,
                                      creditCost: model.creditCost(for: configuration.lookupURL, configuration: settings))
             nextStates[section.id] = state
             if let previous = sectionStates[section.id], previous != state {

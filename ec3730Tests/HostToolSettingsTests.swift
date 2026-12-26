@@ -119,20 +119,21 @@ final class HostToolSettingsTests: XCTestCase {
         XCTAssertEqual(model.order, order)
         XCTAssertEqual(model.savedToolPreferences, saved)
 
-        model.setToolVisibility(result.service.name, isVisible: false)
-        XCTAssertNil(model.demoFallback, "Hide must also dismiss a temporary result")
+        XCTAssertTrue(try XCTUnwrap(model.visibleResultSections.first).isReplay)
+        model.setToolVisibility(result.service.name, isVisible: false, inReplay: true)
+        XCTAssertTrue(model.visibleResultSections.isEmpty, "Hide must also dismiss a temporary result")
+        XCTAssertEqual(model.hiddenTools, names)
         await model.query(url: URL(string: "https://example.com/"), useDemoFallback: true)
-        XCTAssertNil(model.demoFallback)
+        XCTAssertFalse(model.resultSections.first?.sectionModel === result)
         XCTAssertEqual(model.visibleResultSections.count, 1)
         model.setToolVisibility(result.service.name, isVisible: false, inReplay: true)
         XCTAssertTrue(model.visibleResultSections.isEmpty)
         await model.query(url: URL(string: "https://example.com/"), useDemoFallback: true)
 
         await model.query(url: URL(string: "https://example.net/"))
-        XCTAssertNil(model.demoFallback, "Personal requests must clear the temporary demo result")
-        XCTAssertTrue(model.resultSections.isEmpty)
+        XCTAssertTrue(model.resultSections.isEmpty, "Personal requests must clear the temporary demo result")
         await model.query(url: URL(string: "https://example.net/"), useDemoFallback: true)
-        XCTAssertNil(model.demoFallback, "Fallback is restricted to the allowlisted example")
+        XCTAssertTrue(model.resultSections.isEmpty, "Fallback is restricted to the allowlisted example")
     }
 
     func testDemoRerunAfterRelaunchStartsVisibleAndExpandedWithoutChangingSavedTools() async throws {
@@ -177,7 +178,8 @@ final class HostToolSettingsTests: XCTestCase {
         }
         XCTAssertEqual(model.resultSections.count, 1)
         XCTAssertEqual(model.visibleResultSections.count, 1)
-        XCTAssertNotNil(model.demoFallback?.sectionModel.latestData)
+        let fallback = try XCTUnwrap(model.visibleReplaySections.first?.sectionModel)
+        XCTAssertNotNil(fallback.latestData)
         XCTAssertTrue(model.sections.allSatisfy { $0.sectionModel.latestData == nil })
         XCTAssertEqual(model.sections.map(\.id), selection)
         XCTAssertEqual(model.savedToolPreferences, saved)
@@ -186,7 +188,7 @@ final class HostToolSettingsTests: XCTestCase {
         let local = UrlParsedModel()
         model.sections = [HostViewSection(model: model, sectionModel: local)]
         await model.query(url: URL(string: "https://example.com/"), useDemoFallback: true)
-        XCTAssertNil(model.demoFallback, "An enabled selection uses its own results")
+        XCTAssertFalse(model.resultSections.first?.sectionModel === fallback, "An enabled selection uses its own results")
         XCTAssertFalse(model.resultSections.first?.sectionModel === local)
         XCTAssertNotNil(model.resultSections.first?.sectionModel.latestData)
         XCTAssertNil(local.latestData)

@@ -53,9 +53,6 @@ class HostViewModel: ObservableObject {
         sections.filter { !hiddenTools.contains($0.sectionModel.service.name) }
     }
 
-    /// An empty demo selection may show a local result without enabling a saved tool.
-    @Published private(set) var demoFallback: HostViewSection?
-
     // Keep an explicit demo separate from personal requests, even when both
     // target example.com. Each new demo replaces its entire set of rows.
     private(set) var hasPersonalLookup = false
@@ -73,15 +70,25 @@ class HostViewModel: ObservableObject {
     }
 
     var resultSections: [HostViewSection] {
-        if let demoFallback { return [demoFallback] }
         if lastLookupWasDemo, let replaySections { return replaySections }
         return sections
     }
 
     var visibleResultSections: [HostViewSection] {
-        if let demoFallback { return [demoFallback] }
         if lastLookupWasDemo, replaySections != nil { return visibleReplaySections }
         return visibleSections
+    }
+
+    /// Until the first personal lookup, keep the latest example data on screen
+    /// using the user's enabled tools, order, visibility and header actions.
+    var personalResults: [HostViewSection] {
+        guard !hasPersonalLookup, let replaySections else { return visibleSections }
+        let results = Dictionary(uniqueKeysWithValues: replaySections.map { ($0.sectionModel.service.name, $0.sectionModel) })
+        return visibleSections.map { section in
+            var displayed = section
+            if let result = results[section.sectionModel.service.name] { displayed.sectionModel = result }
+            return displayed
+        }
     }
 
     private let defaults: UserDefaults
@@ -135,7 +142,6 @@ class HostViewModel: ObservableObject {
         } else if !hiddenTools.contains(name) {
             hiddenTools.append(name)
         }
-        if !isVisible, demoFallback?.sectionModel.service.name == name { demoFallback = nil }
     }
 
     func setToolEnabled(_ name: String, isEnabled: Bool) {
@@ -144,7 +150,6 @@ class HostViewModel: ObservableObject {
         } else if !disabledTools.contains(name) {
             disabledTools.append(name)
         }
-        if !isEnabled, demoFallback?.sectionModel.service.name == name { demoFallback = nil }
     }
 
     func applyToolPreset(freeOnly: Bool) {
@@ -285,30 +290,25 @@ class HostViewModel: ObservableObject {
         for request in requests {
             request.model.querySettings = request.settings
         }
+        // Even on the first run, an empty selection needs a demo-only parser.
+        // Use the same temporary controls as a replay, including after Back.
+        let needsParser = isDemo && !requests.contains { $0.settings?.isEnabled != false }
+        if needsParser {
+            let local = UrlParsedModel()
+            local.querySettings = HostToolPreferences().configuration(for: .urlParse)
+            querySections = [HostViewSection(model: self, sectionModel: local, isReplay: true)]
+        }
         lastLookupWasDemo = isDemo
         if isDemo {
-            if replay || hasPersonalLookup {
+            if replay || hasPersonalLookup || needsParser {
                 replaySections = querySections
-                hiddenReplayTools = replay ? [] : hiddenTools
+                hiddenReplayTools = replay || needsParser ? [] : hiddenTools
                 collapsedReplayTools.removeAll()
             }
             hasRunDemo = true
             defaults.set(true, forKey: HostOnboardingPreferences.ranDemoKey)
         } else {
             hasPersonalLookup = true
-        }
-        demoFallback = nil
-        if isDemo, !requests.contains(where: { $0.settings?.isEnabled != false }) {
-            let local = UrlParsedModel()
-            local.querySettings = HostToolPreferences().configuration(for: .urlParse)
-            let fallback = HostViewSection(model: self, sectionModel: local, isReplay: hasPersonalLookup)
-            if hasPersonalLookup {
-                replaySections = [fallback]
-                hiddenReplayTools = []
-            } else {
-                demoFallback = fallback
-            }
-            querySections.append(fallback)
         }
         hasStartedLookup = true
         let tasks: [Task<Error?, Never>] = querySections.map { section in

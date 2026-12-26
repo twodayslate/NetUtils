@@ -59,7 +59,7 @@ struct HostView: View {
     private var usesOnlyFreeTools: Bool { !model.hasPaidTools(toolOverrides: draft.toolOverrides) }
 
     private var showingReplay: Bool {
-        model.replaySections != nil && (isOnboardingDemo || !model.hasPersonalLookup)
+        isOnboardingDemo && draft.usesReplay(in: model)
     }
 
     private var displayedTools: Binding<[HostViewSection]> {
@@ -133,7 +133,7 @@ struct HostView: View {
 
     var body: some View {
         let rerun = isOnboardingDemo && model.willReplayDemo
-        let includesHostedResults = rerun && model.replaySections?.contains {
+        let includesHostedResults = showingReplay && model.replaySections?.contains {
             $0.sectionModel.service.creditServiceID != nil && $0.sectionModel.isExampleResult
         } == true
         let creditModels = rerun ? draft.onboarding.availableTools : model.sections.map(\.sectionModel)
@@ -179,6 +179,8 @@ struct HostView: View {
                 HostResultsList(sections: results,
                                 preamble: showsStart ? nil : listPreamble(for: results), header: { section in
                                     AnyView(section.listHeader
+                                        // A reused cell can keep the previous context menu for the same tool.
+                                        .id(section.isReplay)
                                         .environment(\.hostUsesFreeCache, section.sectionModel.usesFreeCache(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: requestOptions)))
                                         .environment(\.hostToolCreditCost, section.sectionModel.creditCost(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: requestOptions)))
                                         .onDrag {
@@ -622,7 +624,7 @@ final class HostPageState {
     }
 
     private enum SavedExample {
-        case fallback(HostViewSection)
+        case replay
         case tools([String: HostViewSection])
     }
 
@@ -632,7 +634,10 @@ final class HostPageState {
     var mode: Mode {
         didSet {
             if mode != oldValue {
-                if mode == .dismissed { savedExample = nil }
+                if mode == .dismissed {
+                    savedExample = nil
+                    onboarding.clearComparisons()
+                }
                 defaults.set(mode == .dismissed, forKey: HostOnboardingPreferences.dismissedKey)
             }
         }
@@ -668,16 +673,21 @@ final class HostPageState {
         onboarding.step = .welcome
     }
 
+    /// A separate demo survives personal requests only while this guide keeps it for Back.
+    func usesReplay(in model: HostViewModel) -> Bool {
+        guard model.replaySections != nil else { return false }
+        if case .replay = savedExample { return true }
+        return model.lastLookupWasDemo
+    }
+
     /// A personal lookup replaces the live models in place. Keep one copy of the
     /// example's rendered rows so Back can show it without querying or changing history.
     func rememberExample(in model: HostViewModel) {
-        guard savedExample == nil, model.replaySections == nil else { return }
-        // This parser is independent of the personal tools. The next lookup
-        // releases it without mutating it, so we can keep the original row.
-        if let fallback = model.demoFallback, fallback.sectionModel.isExampleResult {
-            savedExample = .fallback(fallback)
+        if usesReplay(in: model) {
+            savedExample = .replay
             return
         }
+        guard savedExample == nil else { return }
         let sources = model.resultSections.filter(\.sectionModel.isExampleResult)
         guard !sources.isEmpty else { return }
         let copies = Dictionary(uniqueKeysWithValues: HostSectionModel.availableModels().map { ($0.service.name, $0) })
@@ -701,18 +711,15 @@ final class HostPageState {
     }
 
     func results(in model: HostViewModel, demo: Bool) -> [HostViewSection] {
-        if !demo, model.hasPersonalLookup { return model.visibleSections }
-        guard demo, model.hasStartedLookup else { return model.visibleResultSections }
+        guard demo else { return model.personalResults }
+        guard model.hasStartedLookup else { return model.visibleResultSections }
         // A replay is authoritative, even if every tool failed. Never backfill
         // a missing result from an older demo or a personal example.com lookup.
-        if model.replaySections != nil {
+        if usesReplay(in: model) {
             return model.visibleReplaySections.filter(\.sectionModel.isExampleResult)
         }
-        if !model.lastLookupWasDemo, let savedExample {
-            switch savedExample {
-            case let .fallback(section): return [section]
-            case let .tools(rows): return model.visibleSections.compactMap { rows[$0.id] }
-            }
+        if !model.lastLookupWasDemo, case let .tools(rows) = savedExample {
+            return model.visibleSections.compactMap { rows[$0.id] }
         }
         // A regular lookup can already be showing eligible example.com rows.
         return model.visibleResultSections.filter(\.sectionModel.isExampleResult)

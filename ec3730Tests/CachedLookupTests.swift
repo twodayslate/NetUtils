@@ -141,6 +141,48 @@ final class CachedLookupTests: XCTestCase {
         }
     }
 
+    func testReopeningAfterReplayUsesFreshExampleWithoutExpiredDNS() async throws {
+        try await withFixture {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let host = HostViewModel(defaults: defaults, demoCatalog: { [UrlParsedModel(), WhoisXmlDnsSectionModel()] })
+            let draft = HostPageState(defaults: defaults)
+            host.sections = host.sections.filter { [.urlParse, .dns].contains($0.sectionModel.service.hostTool) }
+            let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+            await host.query(url: example, useDemoFallback: true)
+            await host.query(url: example, useDemoFallback: true)
+            XCTAssertNotNil(HostOnboardingStep.email.resultSection(in: draft.results(in: host, demo: true)))
+            draft.onboarding = HostOnboardingFlow { url, topic, paid in
+                if paid { return try await HostOnboardingFlow.queryExample(url: url, topic: topic, paid: true) }
+                return HostOnboardingQuerySnapshot(facts: [], source: "Local fixture", checkedAt: .now)
+            }
+            draft.onboarding.step = .email
+            await draft.onboarding.loadComparison()
+            guard case .loaded = draft.onboarding.paidResult else { return XCTFail("Expected initial DNS data") }
+
+            draft.mode = .dismissed
+            CacheTestProtocol.mode = .expired
+            await host.query(url: example) { outcome in
+                guard case let .completed(errors) = outcome else { return XCTFail("Lookup was blocked") }
+                XCTAssertFalse(errors.isEmpty)
+            }
+            let live = try XCTUnwrap(host.visibleSections.first { $0.sectionModel.service.hostTool == .urlParse })
+            draft.mode = .browsing
+            XCTAssertFalse(draft.usesReplay(in: host))
+            let reopened = draft.results(in: host, demo: true)
+            XCTAssertEqual(reopened.map(\.sectionModel.service.hostTool), [.urlParse])
+            XCTAssertTrue(reopened.first?.sectionModel === live.sectionModel)
+            XCTAssertNil(HostOnboardingStep.email.resultSection(in: reopened))
+            await draft.onboarding.loadComparison()
+            guard case .unavailable = draft.onboarding.paidResult else { return XCTFail("Expanded guide reused expired DNS") }
+
+            draft.rememberExample(in: host)
+            await host.query(url: example)
+            XCTAssertEqual(draft.results(in: host, demo: true).map(\.sectionModel.service.hostTool), [.urlParse])
+        }
+    }
+
     func testRerunningDemoInvalidatesFullScreenComparisonsAcrossTopics() async throws {
         try await withFixture {
             let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))

@@ -57,17 +57,50 @@ final class HostResultRowsTests: XCTestCase {
         let draft = HostPageState(defaults: defaults)
         let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
         await host.query(url: example, useDemoFallback: true)
-        let fallback = try XCTUnwrap(host.demoFallback?.sectionModel)
+        let fallback = try XCTUnwrap(host.visibleReplaySections.first?.sectionModel)
         draft.rememberExample(in: host)
         await host.query(url: CachedLookupPolicy.inputURL("example.net"))
-        XCTAssertNil(host.demoFallback)
+        XCTAssertTrue(host.resultSections.isEmpty)
         XCTAssertTrue(draft.results(in: host, demo: false).isEmpty)
         XCTAssertTrue(draft.hasExampleResults(in: host))
         let restored = draft.results(in: host, demo: true)
         XCTAssertEqual(restored.count, 1)
         XCTAssertTrue(restored.first?.sectionModel === fallback)
+        let parser = try XCTUnwrap(restored.first)
+        XCTAssertTrue(parser.isReplay)
+        host.setToolVisibility(parser.sectionModel.service.name, isVisible: false, inReplay: parser.isReplay)
+        XCTAssertTrue(draft.results(in: host, demo: true).isEmpty)
+        XCTAssertTrue(host.hiddenTools.isEmpty)
+        XCTAssertTrue(draft.usesReplay(in: host))
+        host.setToolVisibility(parser.sectionModel.service.name, isVisible: true, inReplay: true)
+        XCTAssertTrue(draft.hasExampleResults(in: host))
         XCTAssertEqual(host.disabledTools, names)
         draft.mode = .dismissed
+        XCTAssertFalse(draft.hasExampleResults(in: host))
+    }
+
+    @MainActor
+    func testClosingReplayRestoresPersonalControlsOverLatestResults() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = HostViewModel(defaults: defaults, demoCatalog: { [UrlParsedModel()] })
+        host.sections = host.sections.filter { $0.sectionModel.service.hostTool == .urlParse }
+        let draft = HostPageState(defaults: defaults)
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        await host.query(url: example, useDemoFallback: true)
+        await host.query(url: example, useDemoFallback: true)
+        let replay = try XCTUnwrap(host.visibleReplaySections.first)
+        host.setToolVisibility(replay.sectionModel.service.name, isVisible: false, inReplay: true)
+        XCTAssertTrue(draft.results(in: host, demo: true).isEmpty)
+        draft.mode = .dismissed
+        let parser = try XCTUnwrap(draft.results(in: host, demo: false).first)
+        XCTAssertTrue(parser.sectionModel === replay.sectionModel)
+        XCTAssertFalse(parser.isReplay)
+        host.setToolVisibility(parser.sectionModel.service.name, isVisible: false, inReplay: parser.isReplay)
+        XCTAssertEqual(defaults.stringArray(forKey: HostViewModel.hiddenToolsKey), [parser.sectionModel.service.name])
+        await host.query(url: CachedLookupPolicy.inputURL("example.net"))
+        XCTAssertTrue(draft.results(in: host, demo: false).isEmpty)
         XCTAssertFalse(draft.hasExampleResults(in: host))
     }
 

@@ -171,3 +171,31 @@ Both builds use the same local test responses. The first lookup succeeds, then t
 | Reviewed build | After |
 | --- | --- |
 | <img src="review-expired.png" alt="The guide still displays the previous MX and SPF results after DNS fails" width="430"> | <img src="after-expired.png" alt="The paid comparison reports an unavailable query and offers Retry" width="430"> |
+
+## After a demo replay
+
+These pairs compare the reviewed build at `34d80b1` with the fixes on iPhone 17. The simulator uses local sample data.
+
+### Reopen after a new lookup
+
+Hide Parse URL in the replay, close the guide and look up `example.com` with only Parse URL enabled. Reopening the guide keeps that latest result. A separate test verifies that an expired DNS response stays unavailable in both PiP and the expanded guide.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-replay-reopen.png" alt="The Email guide brings back the previous Simple IP Lookup result" width="320"> | <img src="after-replay-reopen.png" alt="The current example.com Parse URL result stays visible when the Email guide reopens" width="320"> |
+
+### Hide a tool after closing the guide
+
+Close the replay, hide Parse URL and look up `example.net`. The personal filter stays active. **Show All Tools** reveals the result without another lookup.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-personal-filter.png" alt="Parse URL reappears after the next personal lookup" width="320"> | <img src="after-personal-filter.png" alt="All Tools Hidden and Show All Tools appear for example.net" width="320"> |
+
+### Hide the temporary parser
+
+With all personal tools disabled, run the demo, submit a personal lookup on step 7 and tap Back. **Hide Tool** now hides the temporary Parse URL row. **Show All Tools** brings it back without changing personal settings.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-parser-filter.png" alt="The temporary Parse URL result remains visible after Hide Tool" width="320"> | <img src="after-parser-filter.png" alt="The temporary result is hidden on step 6 and Show All Tools is available" width="320"> |
