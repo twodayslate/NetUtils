@@ -393,7 +393,7 @@ With an unavailable credit balance, the reviewed build disabled Lookup for `htps
 
 ### Previously saved schedule
 
-This example uses only Parse URL. The same invalid address now skips the scheduled run before any tool starts. The app keeps the saved schedule and shows the reason in History under Schedules.
+The first fix stopped Parse URL from running on an invalid address. The schedule still showed a future run date. The final comparison below shows how the app now pauses these schedules.
 
 | Reviewed build | After |
 | --- | --- |
@@ -406,3 +406,26 @@ Disable the last tool in Browse Tools, then tap Back to Start. The full guide no
 | Reviewed build | After |
 | --- | --- |
 | <img src="review-empty-restart.png" alt="Back to Start leaves No Enabled Tools and an editable URL field" width="320"> | <img src="after-empty-restart.png" alt="Back to Start opens the goal question on step 1 of 7" width="320"> |
+
+## Invalid hosts, ports and saved schedules
+
+The iPhone 17 screenshots compare `43b4c27` with the fix.
+
+### Lookup and Schedule Query
+
+With a funded mock wallet, DNS spent 20 credits on each of `https://example.com%20/` and `https://example.com:99999` in the reviewed build. Both now stop before any balance check or provider request. The screenshots show the same inputs with the balance unavailable.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-encoded-host.png" alt="The query bar estimates 780 credits for a URL with an encoded space in the host" width="320"> | <img src="after-encoded-host.png" alt="Lookup asks for a valid address and keeps the URL available to edit" width="320"> |
+| <img src="review-invalid-port.png" alt="The query bar estimates a paid lookup for port 99999" width="320"> | <img src="after-invalid-port.png" alt="Lookup rejects the invalid port before checking the credit balance" width="320"> |
+| <img src="review-invalid-port-schedule.png" alt="Save is enabled for an address with port 99999" width="320"> | <img src="after-invalid-port-schedule.png" alt="Schedule Query asks for a valid URL before opening the editor" width="320"> |
+
+### Paused schedules
+
+An older daily schedule for `htps://example.com` stayed enabled after every skipped run. It now pauses before the first attempt, and NetUtils clears its overdue reminder. The saved tools and prior attempt remain available. To use a corrected address, create a new schedule from Host.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-paused-url.png" alt="The skipped daily query still shows the next run date" width="320"> | <img src="after-paused-url.png" alt="The daily query is paused and marked Invalid URL" width="320"> |
+| <img src="review-paused-url-editor.png" alt="The invalid schedule still has Enabled switched on" width="320"> | <img src="after-paused-url-editor.png" alt="The editor explains how to replace the schedule and disables Enabled and Save" width="320"> |

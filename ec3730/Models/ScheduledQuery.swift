@@ -64,6 +64,10 @@ struct ScheduledQuery: Codable, Equatable, Identifiable {
     /// Older schedules were saved when hosted tools on several other URLs were free.
     var reviewedExampleOnlyPricing: Bool? = true
 
+    var hasValidURL: Bool {
+        CachedLookupPolicy.supportedHost(for: url) != nil
+    }
+
     var needsPricingReview: Bool {
         guard reviewedExampleOnlyPricing != true, CachedLookupPolicy.wasRemovedFromFreeCache(url) else { return false }
         return toolIDs().compactMap(HostTool.init(rawValue:)).contains { tool in

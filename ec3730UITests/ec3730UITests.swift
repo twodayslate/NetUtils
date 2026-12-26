@@ -379,9 +379,15 @@ class EC3730UITests: XCTestCase {
         let submit = app.buttons["host-query-submit"]
         let alert = app.alerts["Error"]
         let message = alert.staticTexts["Enter a valid domain or URL and try again."]
-        let cases = [("https://", "invalid domain"), ("htps://example.com", "unsupported scheme")]
+        let cases = [
+            ("https://", "invalid domain"), ("htps://example.com", "unsupported scheme"),
+            ("https://example.com%20/", "encoded space"), ("https://example.com:99999", "invalid port"),
+        ]
         for (input, reason) in cases {
-            field.clearAndEnterText(input)
+            if app.buttons["Clear URL"].exists { app.buttons["Clear URL"].tap() }
+            field.tap()
+            field.typeText(input)
+            XCTAssertEqual(field.value as? String, input)
             XCTAssertTrue(submit.isEnabled)
             submit.tap()
             XCTAssertTrue(message.waitForExistence(timeout: 5))

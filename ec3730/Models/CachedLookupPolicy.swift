@@ -22,11 +22,35 @@ enum CachedLookupPolicy {
         return target
     }
 
-    /// A domain-only tool can spend credits even when another tool rejects the URL's scheme.
+    /// Check the scheme, decoded host and port before a domain-only tool can spend credits.
     static func supportedHost(for address: URL?) -> String? {
-        guard let address, let scheme = address.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let host = address.host, !host.isEmpty else { return nil }
+        guard let address, let parts = URLComponents(url: address, resolvingAgainstBaseURL: false),
+              let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = address.host, !host.isEmpty, hasValidPort(parts) else { return nil }
+        if parts.encodedHost?.first == "[" {
+            let literal = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+            guard literal.contains(":"), WhoisXMLHostAPI.isAddress(literal) else { return nil }
+        } else {
+            // URL.host decodes escapes such as %20 and %2F. Allow DNS service labels and a final root dot.
+            let name = host.hasSuffix(".") ? host.dropLast() : host[...]
+            guard !name.isEmpty, name.utf8.count <= 253,
+                  name.unicodeScalars.allSatisfy(hostCharacters.contains),
+                  name.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({
+                      !$0.isEmpty && $0.utf8.count <= 63 && $0.first != "-" && $0.last != "-"
+                  }) else { return nil }
+        }
         return host
+    }
+
+    private static let hostCharacters = CharacterSet.alphanumerics.union(.nonBaseCharacters)
+        .union(CharacterSet(charactersIn: "-_."))
+
+    private static func hasValidPort(_ parts: URLComponents) -> Bool {
+        // Foundation also returns nil for an empty port or one that overflows Int.
+        guard let string = parts.string, let host = parts.rangeOfHost else { return false }
+        guard string[host.upperBound...].first == ":" else { return true }
+        guard let port = parts.port else { return false }
+        return (1 ... 65535).contains(port)
     }
 
     static func target(for url: URL?, configuration: HostToolConfiguration? = nil) -> URL? {
@@ -45,7 +69,8 @@ enum CachedLookupPolicy {
     private static func canonicalURL(_ url: URL?) -> URL? {
         guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
-              parts.query == nil, parts.fragment == nil, parts.port == nil || parts.port == 443 else { return nil }
+              parts.query == nil, parts.fragment == nil, hasValidPort(parts),
+              parts.port == nil || parts.port == 443 else { return nil }
         parts.scheme = "https"
         parts.host = parts.host?.lowercased()
         parts.port = nil

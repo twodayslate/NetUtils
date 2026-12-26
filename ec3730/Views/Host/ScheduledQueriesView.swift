@@ -53,6 +53,7 @@ private struct ScheduledQueryRow: View {
     let isRunning: Bool
 
     var body: some View {
+        let hasValidURL = query.hasValidURL
         VStack(alignment: .leading, spacing: 5) {
             Text(query.url.absoluteString).lineLimit(2)
             HStack {
@@ -62,7 +63,7 @@ private struct ScheduledQueryRow: View {
                     Text("Running")
                 } else if query.isEnabled {
                     Text(query.nextRun, format: .dateTime.month().day().hour().minute())
-                } else if query.frequency == .once, query.lastAttempt != nil {
+                } else if hasValidURL, query.frequency == .once, query.lastAttempt != nil {
                     Text("Finished")
                 } else {
                     Text("Paused")
@@ -70,11 +71,16 @@ private struct ScheduledQueryRow: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
-            if query.needsPricingReview {
+            if !hasValidURL {
+                Label("Invalid URL", systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+            } else if query.needsPricingReview {
                 Label("Review changes to free lookups", systemImage: "exclamationmark.triangle")
                     .font(.caption)
             }
-            if let result = query.lastResult { Text(result.title).font(.caption).foregroundStyle(.secondary) }
+            if hasValidURL, let result = query.lastResult {
+                Text(result.title).font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }
@@ -100,12 +106,16 @@ struct ScheduledQueryEditorView: View {
     }
 
     var body: some View {
+        let hasValidURL = query.hasValidURL
         Form {
             Section("Query") {
                 Text(query.url.absoluteString).textSelection(.enabled)
                 Text("\(selectedTools.count) tools saved")
                     .foregroundStyle(.secondary)
-                if query.needsPricingReview {
+                if !hasValidURL {
+                    Label("Invalid URL. Create a new schedule from Host with a valid domain or URL.",
+                          systemImage: "exclamationmark.triangle")
+                } else if query.needsPricingReview {
                     Text("This address is no longer a free example. Hosted tools may use credits on each run. Review the saved tools before enabling this schedule again.")
                         .foregroundStyle(.secondary)
                 }
@@ -126,12 +136,14 @@ struct ScheduledQueryEditorView: View {
             } footer: {
                 LocalSchedulingExplanation()
             }
+            .disabled(!hasValidURL)
             Section {
                 Toggle("Automatically Add New Tools", isOn: $draft.query.includeNewTools)
                     .accessibilityIdentifier("scheduled-query-new-tools")
             } footer: {
                 Text("Includes tools released after this schedule was created, using their built-in settings. New paid tools may increase the credit cost. Existing tool selections and options stay saved even if your defaults change.")
             }
+            .disabled(!hasValidURL)
             Section {
                 ForEach(selectedTools) { tool in
                     ScheduledToolSnapshotView(tool: tool, configuration: query.configuration(for: tool))
@@ -169,7 +181,8 @@ struct ScheduledQueryEditorView: View {
                 Button("Save") {
                     if store.save(query) { dismiss() } else { showStorageError = true }
                 }
-                .disabled(selectedTools.isEmpty || (query.isEnabled && query.nextRun <= .now) || store.runningID == query.id)
+                .disabled(!hasValidURL || selectedTools.isEmpty || store.runningID == query.id
+                    || (query.isEnabled && query.nextRun <= .now))
                 .accessibilityIdentifier("save-scheduled-query")
             }
         }

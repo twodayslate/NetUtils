@@ -8,7 +8,7 @@ enum ScheduledQueryRunner {
                     availableModels: @MainActor () -> [HostSectionModel] = HostSectionModel.availableModels,
                     saveResults: @MainActor ([HostSectionModel], URL) throws -> Void = saveHistory) async -> ScheduledQuery.RunResult {
         // Older versions could save a URL with an unsupported scheme.
-        guard CachedLookupPolicy.supportedHost(for: query.url) != nil else { return .invalidURL }
+        guard query.hasValidURL else { return .invalidURL }
         let catalog = availableModels()
         let sections = query.toolIDs().compactMap { identifier in
             catalog.first { $0.service.hostTool?.rawValue == identifier }
