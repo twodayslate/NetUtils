@@ -1359,12 +1359,58 @@ class EC3730UITests: XCTestCase {
     }
 
     func testHostOneTimeBasicLookupKeepsMoreChecksAndNextPaidEstimate() {
+        runOneTimeBasicLookup()
+        let more = app.buttons["host-limited-data-warning"]
+        let question = app.staticTexts["host-check-question"]
+        XCTAssertTrue(question.waitForExistence(timeout: 6))
+        app.buttons["host-check-close"].tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(app.buttons["host-credit-estimate"].label, "780 credits")
+        XCTAssertTrue(more.isHittable)
+        more.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 3))
+        app.buttons["host-check-close"].tap()
+        app.textFields["URL"].clearAndEnterText("example.net")
+        XCTAssertFalse(more.exists)
+    }
+
+    func testHostCreditSummaryCancelsDelayedCheckOffer() {
+        app.launchArguments.append("Host-Delayed-Checks")
+        runOneTimeBasicLookup()
+        let estimate = app.buttons["host-credit-estimate"]
+        XCTAssertTrue(estimate.waitForExistence(timeout: 4))
+        estimate.tap()
+        let close = app.buttons["close-host-credit-summary"]
+        let question = app.staticTexts["host-check-question"]
+        XCTAssertTrue(close.waitForExistence(timeout: 4))
+        XCTAssertFalse(question.waitForExistence(timeout: 9))
+        XCTAssertTrue(close.isHittable)
+        close.tap()
+        XCTAssertFalse(question.waitForExistence(timeout: 2))
+        app.buttons["host-limited-data-warning"].tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 4))
+    }
+
+    func testHostHidingLastResultSuppressesDelayedCheckOffer() {
+        app.launchArguments += ["-host.onboarding.completed", "YES", "-host.onboarding.goal", "troubleshoot",
+                                "Host-Delayed-Checks"]
+        launchHostWithURLParsing(dnsOnly: true)
+        let field = app.textFields["URL"]
+        field.tap()
+        field.typeText("localhost")
+        app.buttons["host-query-submit"].tap()
+        app.otherElements["host-tool-Simple IP Lookup"].press(forDuration: 1)
+        app.buttons["Hide Tool"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["All Tools Hidden"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.staticTexts["host-check-question"].waitForExistence(timeout: 9))
+    }
+
+    private func runOneTimeBasicLookup() {
         app.launchArguments += ["-host.onboarding.completed", "YES", "-host.onboarding.goal", "troubleshoot"]
         launchHostWithURLParsing(includeReputation: true, dnsOnly: true)
         let field = app.textFields["URL"]
         let query = app.buttons["host-query-submit"]
         let more = app.buttons["host-limited-data-warning"]
-        let question = app.staticTexts["host-check-question"]
         let estimate = app.buttons["host-credit-estimate"]
         field.tap()
         field.typeText("localhost")
@@ -1375,16 +1421,6 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(more.waitForExistence(timeout: 5))
         XCTAssertTrue(query.isEnabled)
         query.tap()
-        XCTAssertTrue(question.waitForExistence(timeout: 6))
-        app.buttons["host-check-close"].tap()
-        XCTAssertTrue(question.waitForNonExistence(timeout: 3))
-        XCTAssertEqual(estimate.label, "780 credits")
-        XCTAssertTrue(more.isHittable)
-        more.tap()
-        XCTAssertTrue(question.waitForExistence(timeout: 3))
-        app.buttons["host-check-close"].tap()
-        field.clearAndEnterText("example.net")
-        XCTAssertFalse(more.exists)
     }
 
     private func checkHostPlansEstimate() {

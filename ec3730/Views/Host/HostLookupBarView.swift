@@ -14,6 +14,7 @@ struct HostLookupBarView: View {
     var welcomeFlow: HostOnboardingFlow?
     @Binding var queryButtonIsReady: Bool
     @Binding var focusRequest: UUID?
+    @Binding var showCreditSummary: Bool
     var creditTools: [HostCreditToolCost] = []
     var configureTools: () -> Void = {}
     var moreChecks: () -> Void = {}
@@ -21,7 +22,6 @@ struct HostLookupBarView: View {
     var scheduleQuery: () -> Void = {}
     var lookup: () -> Void
     @FocusState private var isFocused: Bool
-    @State private var showCreditSummary = false
     @State private var welcomeTransitionID: UUID?
     @Namespace private var creditTransition
     @Namespace private var actionTransition
@@ -519,6 +519,7 @@ private struct HostCreditSummaryView: View {
                 creditBalance: 10000,
                 queryButtonIsReady: .constant(false),
                 focusRequest: .constant(nil),
+                showCreditSummary: .constant(false),
                 creditTools: [HostCreditToolCost(name: "WHOIS", credits: 60), HostCreditToolCost(name: "DNS", credits: 14)],
                 lookup: {}
             )

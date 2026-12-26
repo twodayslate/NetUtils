@@ -34,6 +34,7 @@ struct HostView: View {
     @State private var showQueryTools = false
     @State private var showToolOnboarding = false
     @State private var showCreditPlans = false
+    @State private var showCreditSummary = false
     @State private var moreChecks: HostBasicLookup?
     @State private var pendingPrompt: HostBasicLookup?
     @State private var editingDomain = false
@@ -189,6 +190,7 @@ struct HostView: View {
                                          welcomeFlow: showsStart && draft.onboarding.step == .welcome ? draft.onboarding : nil,
                                          queryButtonIsReady: $queryButtonIsReady,
                                          focusRequest: $focusDomainRequest,
+                                         showCreditSummary: $showCreditSummary,
                                          creditTools: creditTools, configureTools: { showQueryTools = true }, moreChecks: {
                                              pendingPrompt = nil
                                              if let lookup = currentBasicLookup {
@@ -389,15 +391,19 @@ struct HostView: View {
             HostMoreChecksView(lookup: lookup, goal: draft.onboarding.goal)
                 .onAppear { draft.checkPrompts.didPresent() }
         }
+        .onChange(of: showCreditSummary) { _, presented in
+            if presented { pendingPrompt = nil }
+        }
         .task(id: pendingPrompt?.id) {
             guard let lookup = pendingPrompt else { return }
             // Leave the results visible before presenting. Drop stale prompts
             // when the user starts editing, leaves Host or opens another sheet.
-            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            do { try await Task.sleep(for: HostCheckPrompts.presentationDelay) } catch { return }
             await store.waitForPurchaseHistory()
             guard !Task.isCancelled, pendingPrompt === lookup else { return }
             pendingPrompt = nil
-            guard currentBasicLookup === lookup, canPromptForChecks else { return }
+            guard currentBasicLookup === lookup, canPromptForChecks,
+                  lookup.hasVisibleResult(in: model.visibleSections) else { return }
             moreChecks = lookup
         }
         .onAppear { hostVisible = true }
@@ -463,7 +469,8 @@ struct HostView: View {
         hostVisible && UIApplication.shared.applicationState == .active
             && !editingDomain && !showErrors
             && !showHistory && !showToolSettings && !showQueryTools && !showToolOnboarding
-            && !showCreditPlans && scheduledQuery == nil && demoSheetModel.model == nil && moreChecks == nil
+            && !showCreditSummary && !showCreditPlans && scheduledQuery == nil
+            && demoSheetModel.model == nil && moreChecks == nil
             && !store.isProcessing && !store.hasPendingPurchase
             && store.hasPurchaseHistory == false && !store.owns(.credits)
             && WhoisXml.current.userKey == nil

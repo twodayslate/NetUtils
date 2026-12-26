@@ -10,7 +10,9 @@ Empty tool cards omit purchase prompts while a free cached URL is selected.
 
 After the guide, **More checks** on a successful basic lookup offers a single additional check for the displayed host. The guide goal suggests a certificate, mail DNS records or network details. Exploration and unanswered goals open the list of checks. IP addresses only offer network details. The demo, URL parsing alone and failed or empty lookups do not trigger the prompt.
 
-The automatic prompt waits for StoreKit to finish checking purchase history, including credit packs. If the first eligible result is still on screen, the sheet opens for users without purchase history, a pending purchase or a personal WhoisXML key. Users can open **More checks** manually while history loads. Closing it with **Not now** or a swipe defers it for three more eligible lookups. Reopening it manually starts the same interval. The countdown is stored locally across launches.
+The automatic prompt waits for StoreKit to finish checking purchase history, including credit packs. It opens after the first eligible lookup for users without purchase history, a pending purchase or a personal WhoisXML key. If the wallet is unavailable, any unexpired purchase request on the device pauses automatic offers until the wallet is identified or the request expires.
+
+Opening **Lookup Credits** cancels a queued offer. Before presenting, Host checks that at least one qualifying result from the lookup is still visible. An interrupted offer stays due for the next eligible lookup. Users can open **More checks** manually while history loads. Closing it with **Not now** or a swipe defers it for three more eligible lookups. Reopening it manually starts the same interval. The countdown is stored locally across launches.
 
 Turning off paid tools for one lookup also qualifies. When paid defaults return, the plus button beside the domain reopens **More checks** for the completed lookup. The credit indicator continues to show the next lookup’s estimate.
 

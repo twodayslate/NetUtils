@@ -7,6 +7,17 @@ struct HostCheckPrompts {
     private static let remainingKey = "host.moreChecks.lookupsRemaining"
     let defaults: UserDefaults
 
+    static var presentationDelay: Duration {
+        #if DEBUG
+            // Give UI tests time to interact with the results before the offer is due.
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("UI-Testing"), arguments.contains("Host-Delayed-Checks") {
+                return .seconds(8)
+            }
+        #endif
+        return .seconds(1)
+    }
+
     func recordEligibleLookup() -> Bool {
         let remaining = defaults.integer(forKey: Self.remainingKey)
         guard remaining > 1 else { return true }
@@ -49,6 +60,7 @@ final class HostBasicLookup: Identifiable {
     let address: URL
     let host: String
     let checks: [HostExtraCheck]
+    private let basicTools: [HostSectionModel]
     private(set) var results: [HostSectionModel] = []
     private(set) var isRunning = false
 
@@ -58,14 +70,11 @@ final class HostBasicLookup: Identifiable {
               CachedLookupPolicy.target(for: address) == nil,
               !tools.contains(where: { tool in
                   tool.service.creditServiceID != nil && tool.querySettings?.isEnabled != false
-              }),
-              tools.contains(where: { tool in
-                  tool.service.hostTool != .urlParse && tool.latestQueriedUrl == address
-                      && tool.latestData != nil && !tool.content.isEmpty
-                      && visible.contains { $0.sectionModel === tool }
               }) else { return nil }
         self.address = address
         self.host = host
+        basicTools = tools.filter { $0.service.creditServiceID == nil && $0.service.hostTool != .urlParse }
+        guard !basicTools.isEmpty else { return nil }
         let network = HostExtraCheck(topic: .infrastructure,
                                      model: WhoisXMLLookupSectionModel(api: .ipNetblocks),
                                      tool: .ipNetblocks, preferences: preferences)
@@ -79,6 +88,15 @@ final class HostBasicLookup: Identifiable {
                                tool: .dns, preferences: preferences),
                 network,
             ]
+        }
+        guard hasVisibleResult(in: visible) else { return nil }
+    }
+
+    /// Filters and enabled tools can change while the automatic offer waits for StoreKit.
+    func hasVisibleResult(in sections: [HostViewSection]) -> Bool {
+        basicTools.contains { tool in
+            tool.latestQueriedUrl == address && tool.latestData != nil && !tool.content.isEmpty
+                && sections.contains { $0.sectionModel === tool }
         }
     }
 

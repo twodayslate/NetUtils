@@ -134,25 +134,6 @@ final class StoreKitModel: ObservableObject {
         !purchasedIdentifiers.isDisjoint(with: group.productIDs)
     }
 
-    private func requestKey(_ productID: String, account: UUID) -> String {
-        account.uuidString + "." + productID
-    }
-
-    func isPurchasePending(_ productID: String, at date: Date = .now) -> Bool {
-        guard let account = wallet.accountToken,
-              let start = pendingRequests[requestKey(productID, account: account)] else { return false }
-        return start.addingTimeInterval(Self.requestLifetime) > date
-    }
-
-    var hasPendingPurchase: Bool {
-        CreditCatalog.activeProductIDs.contains { isPurchasePending($0) }
-    }
-
-    func canPurchase(_ product: Product) -> Bool {
-        hasCheckedEntitlements && !isProcessing && wallet.accountToken != nil
-            && !isPurchasePending(product.id)
-    }
-
     func hasLegacyAccessAwaitingConversion(_ group: PurchaseGroup) -> Bool {
         group.productIDs.contains { purchasedIdentifiers.contains($0) && !convertedLegacyProducts.contains($0) }
     }
@@ -387,5 +368,33 @@ final class StoreKitModel: ObservableObject {
                 await self?.refreshEntitlements()
             }
         }
+    }
+}
+
+// MARK: - Pending purchases
+
+extension StoreKitModel {
+    private func requestKey(_ productID: String, account: UUID) -> String {
+        account.uuidString + "." + productID
+    }
+
+    func isPurchasePending(_ productID: String, at date: Date = .now) -> Bool {
+        guard let account = wallet.accountToken,
+              let start = pendingRequests[requestKey(productID, account: account)] else { return false }
+        return start.addingTimeInterval(Self.requestLifetime) > date
+    }
+
+    var hasPendingPurchase: Bool {
+        // Suppress automatic offers while a wallet outage prevents us from identifying
+        // the account. Product-specific purchase controls still require a matching wallet.
+        guard wallet.accountToken != nil else {
+            return pendingRequests.values.contains { $0.addingTimeInterval(Self.requestLifetime) > .now }
+        }
+        return CreditCatalog.activeProductIDs.contains { isPurchasePending($0) }
+    }
+
+    func canPurchase(_ product: Product) -> Bool {
+        hasCheckedEntitlements && !isProcessing && wallet.accountToken != nil
+            && !isPurchasePending(product.id)
     }
 }

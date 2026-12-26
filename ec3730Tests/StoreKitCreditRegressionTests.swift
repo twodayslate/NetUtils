@@ -81,8 +81,16 @@ final class StoreKitCreditRegressionTests: XCTestCase {
         let outcome = try await store.purchase(pack)
         XCTAssertEqual(outcome, .pending)
 
+        let offline = try makeStore(storage: UnavailableCreditStorage(), defaults: defaults)
+        await offline.refreshEntitlements()
+        XCTAssertNil(offline.wallet.accountToken)
+        XCTAssertEqual(offline.hasPurchaseHistory, false)
+        XCTAssertTrue(offline.hasPendingPurchase, "Keep automatic offers paused until the wallet is known")
+        XCTAssertFalse(offline.isPurchasePending(pack.id), "Product status requires a matching wallet")
+
         let reopened = try makeStore(storage: storage, defaults: defaults)
         await reopened.refreshEntitlements()
+        XCTAssertTrue(reopened.hasPendingPurchase)
         XCTAssertFalse(reopened.canPurchase(pack))
         XCTAssertTrue(reopened.canPurchase(other))
         let retry = try await reopened.purchase(pack)
@@ -92,7 +100,20 @@ final class StoreKitCreditRegressionTests: XCTestCase {
 
         let switched = try makeStore(defaults: defaults)
         await switched.refreshEntitlements()
+        XCTAssertFalse(switched.hasPendingPurchase)
         XCTAssertTrue(switched.canPurchase(pack))
+    }
+
+    @MainActor
+    func testExpiredRequestDoesNotSuppressOffersWhileWalletIsUnavailable() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let request = UUID().uuidString + ".credits.tier1"
+        defaults.set([request: Date.now.addingTimeInterval(-86401)], forKey: "credits.pendingRequests")
+        let store = try makeStore(storage: UnavailableCreditStorage(), defaults: defaults)
+        XCTAssertNil(store.wallet.accountToken)
+        XCTAssertFalse(store.hasPendingPurchase)
     }
 
     @MainActor

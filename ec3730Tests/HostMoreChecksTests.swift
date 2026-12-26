@@ -58,6 +58,28 @@ final class HostMoreChecksTests: XCTestCase {
         XCTAssertNil(lookup([resolver]))
     }
 
+    func testDelayedOfferRechecksTheOriginalResultsAfterFiltering() async throws {
+        let model = try HostViewModel(defaults: makeDefaults())
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("localhost"))
+        let resolver = LocalDnsModel()
+        let parser = UrlParsedModel()
+        model.sections = [resolver, parser].map { HostViewSection(model: model, sectionModel: $0) }
+        await model.query(url: address)
+        let lookup = try XCTUnwrap(model.basicLookup)
+        XCTAssertTrue(lookup.hasVisibleResult(in: model.visibleSections))
+
+        model.hiddenTools = [resolver.service.name]
+        XCTAssertFalse(lookup.hasVisibleResult(in: model.visibleSections), "Only the URL parser remains")
+        model.hiddenTools = []
+        XCTAssertTrue(lookup.hasVisibleResult(in: model.visibleSections))
+
+        let replacement = LocalDnsModel()
+        replacement.latestQueriedUrl = address
+        _ = try replacement.configure(addresses: ["192.0.2.1"])
+        model.sections = [HostViewSection(model: model, sectionModel: replacement)]
+        XCTAssertFalse(lookup.hasVisibleResult(in: model.visibleSections))
+    }
+
     func testGoalSelectsOneApplicableCheckWithoutOverwritingPreferences() throws {
         let defaults = try makeDefaults()
         let model = HostViewModel(defaults: defaults)
