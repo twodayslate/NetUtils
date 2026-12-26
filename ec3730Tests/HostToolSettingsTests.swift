@@ -45,7 +45,7 @@ final class HostToolSettingsTests: XCTestCase {
             XCTAssertEqual(flow.stepNumber, 2)
             flow.advance()
             XCTAssertEqual(flow.step, .explore, "Continue must not run or bypass the manual demo")
-            flow.completeDemoLookup(url: example, hasResults: true)
+            flow.completeDemoLookup(url: example, hasResults: true, from: flow.navigationID)
             for (index, investigation) in route.enumerated() {
                 XCTAssertEqual(flow.step, investigation)
                 XCTAssertEqual(flow.stepNumber, index + 3)
@@ -259,20 +259,46 @@ final class HostToolSettingsTests: XCTestCase {
         let flow = HostOnboardingFlow()
         let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
         XCTAssertEqual(flow.step, .welcome)
-        flow.completeDemoLookup(url: example, hasResults: true)
+        flow.completeDemoLookup(url: example, hasResults: true, from: flow.navigationID)
         XCTAssertEqual(flow.step, .welcome, "A lookup must not bypass the goal question")
         flow.advance()
         XCTAssertEqual(flow.step, .explore)
-        flow.completeDemoLookup(url: example, hasResults: false)
+        flow.completeDemoLookup(url: example, hasResults: false, from: flow.navigationID)
         XCTAssertEqual(flow.step, .explore, "Failed lookups must stay on the demo page")
-        try flow.completeDemoLookup(url: XCTUnwrap(URL(string: "https://customer.example")), hasResults: true)
+        let personal = try XCTUnwrap(URL(string: "https://customer.example"))
+        flow.completeDemoLookup(url: personal, hasResults: true, from: flow.navigationID)
         XCTAssertEqual(flow.step, .explore, "Only the example.com demo advances onboarding")
-        flow.completeDemoLookup(url: example, hasResults: true)
+        flow.completeDemoLookup(url: example, hasResults: true, from: flow.navigationID)
         XCTAssertEqual(flow.step, .email)
         XCTAssertFalse(flow.previewsPaidData, "Show the basic results before inviting the paid preview")
         flow.step = .personalize
-        flow.completeDemoLookup(url: example, hasResults: true)
+        flow.completeDemoLookup(url: example, hasResults: true, from: flow.navigationID)
         XCTAssertEqual(flow.step, .personalize, "Repeating the demo must not rewind later steps")
+    }
+
+    func testDemoCompletionRespectsBackToWelcomeAndReturningToTheCaseStudy() throws {
+        let flow = HostOnboardingFlow()
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        flow.advance()
+        let origin = flow.navigationID
+        flow.goBack()
+        XCTAssertFalse(flow.completeDemoLookup(url: example, hasResults: true, from: origin))
+        XCTAssertEqual(flow.step, .welcome)
+        flow.advance()
+        XCTAssertFalse(flow.completeDemoLookup(url: example, hasResults: true, from: origin))
+        XCTAssertEqual(flow.step, .explore)
+    }
+
+    func testDemoRetryRefreshesComparisonsWithoutUndoingPiPBack() throws {
+        let flow = HostOnboardingFlow()
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        flow.step = .email
+        let origin = flow.navigationID
+        flow.goBack()
+        let comparison = flow.comparisonTaskID
+        XCTAssertFalse(flow.completeDemoLookup(url: example, hasResults: true, from: origin))
+        XCTAssertEqual(flow.step, .explore)
+        XCTAssertNotEqual(flow.comparisonTaskID, comparison)
     }
 
     func testOnboardingQueriesPreserveFreeToolsAndUseTheSameExample() async throws {
@@ -385,7 +411,8 @@ final class HostToolSettingsTests: XCTestCase {
         XCTAssertEqual(flow.step, .explore)
         flow.advance()
         XCTAssertEqual(flow.step, .explore, "The demo step requires a completed manual lookup")
-        try flow.completeDemoLookup(url: XCTUnwrap(CachedLookupPolicy.inputURL("example.com")), hasResults: true)
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        flow.completeDemoLookup(url: example, hasResults: true, from: flow.navigationID)
         let stories: [(HostOnboardingStep, HostOnboardingTopic)] = [
             (.email, .dns), (.certificates, .security), (.infrastructure, .infrastructure), (.connections, .connections),
         ]

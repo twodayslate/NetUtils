@@ -216,9 +216,17 @@ final class HostOnboardingFlow {
     var step: HostOnboardingStep = .welcome {
         didSet {
             guard step != oldValue else { return }
+            didNavigate()
             previewsPaidData = false
             invalidateComparison()
         }
+    }
+
+    /// Identifies a visit, even when the reader leaves and returns to the same page.
+    @ObservationIgnored private(set) var navigationID = UUID()
+
+    func didNavigate() {
+        navigationID = UUID()
     }
 
     var topic: HostOnboardingTopic { step.topic ?? .dns }
@@ -252,16 +260,19 @@ final class HostOnboardingFlow {
 
     var comparisonTaskID: String { "\(exampleInput)|\(topic.rawValue)|\(reloadGeneration)" }
 
-    func completeDemoLookup(url: URL, hasResults: Bool) {
-        guard CachedLookupPolicy.target(for: url) != nil else { return }
+    /// Refresh the comparisons even if the reader has moved on. Only the original
+    /// page can advance or ask to show the results in PiP.
+    @discardableResult
+    func completeDemoLookup(url address: URL, hasResults: Bool, from origin: UUID) -> Bool {
+        guard CachedLookupPolicy.target(for: address) != nil else { return false }
         clearComparisons()
-        guard hasResults else {
+        guard origin == navigationID else { return false }
+        if !hasResults {
             if step.topic != nil { step = .explore }
-            return
+        } else if step == .explore, let nextStep {
+            step = nextStep
         }
-        guard step == .explore else { return }
-        previewsPaidData = false
-        if let nextStep { step = nextStep }
+        return true
     }
 
     func advance(reusingExampleResults: Bool = false) {

@@ -267,7 +267,10 @@ struct HostView: View {
                                       isQuerying: model.isQuerying,
                                       selectExample: selectExample,
                                       enterDomain: enterOwnDomain,
-                                      expand: { showFullOnboarding = true },
+                                      expand: {
+                                          draft.onboarding.didNavigate()
+                                          showFullOnboarding = true
+                                      },
                                       finish: skipOnboarding)
                     .padding(.bottom, sharesQueryRow ? 0 : queryBarHeight)
                     .transition(.opacity)
@@ -414,6 +417,7 @@ struct HostView: View {
     }
 
     private func resumeFromOnboarding() {
+        draft.onboarding.didNavigate()
         showFullOnboarding = false
     }
 
@@ -475,15 +479,18 @@ struct HostView: View {
                 draft.rememberExample(in: model)
             }
         }
+        let origin = draft.onboarding.navigationID
         await model.query(url: url, toolOverrides: request.options,
                           useDemoFallback: request.isDemo) { outcome, tools in
             if case .completed = outcome {
                 if request.isDemo {
                     let hasResults = tools.contains(where: \.isExampleResult)
-                    draft.onboarding.completeDemoLookup(url: url, hasResults: hasResults)
+                    let stayedOnPage = draft.onboarding.completeDemoLookup(
+                        url: url, hasResults: hasResults, from: origin
+                    )
                     // Even if every tool failed, show the cards so the user can see why and retry.
                     let hasFailures = tools.contains { $0.lookupFailure != nil }
-                    if startedInGuide, draft.onboarding.step != .explore || hasFailures {
+                    if startedInGuide, stayedOnPage, draft.onboarding.step != .explore || hasFailures {
                         resumeFromOnboarding()
                     }
                 }
@@ -491,7 +498,7 @@ struct HostView: View {
                 if HostDataGroup(context: context, url: url, sections: tools) != nil {
                     try? context.save()
                 }
-            } else if wasShowingFullOnboarding {
+            } else if wasShowingFullOnboarding, origin == draft.onboarding.navigationID {
                 showFullOnboarding = true
             }
 

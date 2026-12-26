@@ -390,26 +390,33 @@ final class CachedLookupTests: XCTestCase {
             let draft = HostPageState(defaults: defaults)
             draft.onboarding.step = .explore
             let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+
+            @MainActor
+            func runDemo() async {
+                let origin = draft.onboarding.navigationID
+                await host.query(url: example, useDemoFallback: true)
+                draft.onboarding.completeDemoLookup(
+                    url: example, hasResults: draft.hasExampleResults(in: host), from: origin
+                )
+            }
+
             CacheTestProtocol.mode = .expired
-            await host.query(url: example, useDemoFallback: true)
+            await runDemo()
             let failed = try XCTUnwrap(draft.results(in: host, demo: true).first?.sectionModel)
             XCTAssertTrue(failed.isExampleAttempt)
             XCTAssertNotNil(failed.failureMessage)
             XCTAssertFalse(draft.hasExampleResults(in: host))
-            draft.onboarding.completeDemoLookup(url: example, hasResults: draft.hasExampleResults(in: host))
             XCTAssertEqual(draft.onboarding.step, .explore)
             XCTAssertTrue(host.visibleSections.isEmpty)
 
             CacheTestProtocol.mode = .hit
-            await host.query(url: example, useDemoFallback: true)
-            draft.onboarding.completeDemoLookup(url: example, hasResults: draft.hasExampleResults(in: host))
+            await runDemo()
             XCTAssertEqual(draft.onboarding.step, .email)
             XCTAssertNil(host.visibleReplaySections.first?.sectionModel.failureMessage)
             XCTAssertTrue(host.visibleSections.isEmpty)
 
             CacheTestProtocol.mode = .expired
-            await host.query(url: example, useDemoFallback: true)
-            draft.onboarding.completeDemoLookup(url: example, hasResults: draft.hasExampleResults(in: host))
+            await runDemo()
             XCTAssertEqual(draft.onboarding.step, .explore)
             XCTAssertNotNil(host.visibleReplaySections.first?.sectionModel.failureMessage)
         }
@@ -547,7 +554,7 @@ final class CachedLookupTests: XCTestCase {
                 return HostOnboardingQuerySnapshot(facts: [], source: "Local fixture", checkedAt: .now)
             }
             flow.step = .explore
-            flow.completeDemoLookup(url: example, hasResults: true)
+            flow.completeDemoLookup(url: example, hasResults: true, from: flow.navigationID)
             for step in [HostOnboardingStep.certificates, .email] {
                 flow.step = step
                 await flow.loadComparison()
@@ -556,7 +563,7 @@ final class CachedLookupTests: XCTestCase {
             let previousTask = flow.comparisonTaskID
             CacheTestProtocol.mode = .expired
             // A partial run still produces a local Parse URL row.
-            flow.completeDemoLookup(url: example, hasResults: true)
+            flow.completeDemoLookup(url: example, hasResults: true, from: flow.navigationID)
             XCTAssertEqual(flow.step, .email)
             XCTAssertNotEqual(flow.comparisonTaskID, previousTask)
             guard case .idle = flow.paidResult, case .idle = flow.freeResult else {

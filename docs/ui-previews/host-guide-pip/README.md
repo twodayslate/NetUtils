@@ -449,3 +449,15 @@ On iPhone 17, a test lookup opened with no results. The test saved a timeout for
 | --- | --- |
 | <img src="review-legacy-history.png" alt="History still shows 0 results after the timeout is saved" width="320"> | <img src="after-legacy-history.png" alt="History updates to Lookup failed for example.com" width="320"> |
 | <img src="review-legacy-timeline.png" alt="Time Machine still shows 0 results for the latest lookup" width="320"> | <img src="after-legacy-timeline.png" alt="Time Machine shows Lookup failed for the latest lookup and 1 result for the previous day" width="320"> |
+
+### Back during a demo lookup
+
+Both pairs show the iPhone 17 after a simulated DNS response arrived six seconds late. The lookup still finishes and saves its results.
+
+- **PiP** — Start a rerun on Email, then tap Back. In `92d10e2`, the guide jumped forward to Email. It now stays on A Case Study and highlights Parse URL.
+- **Full screen** — Start the first lookup, then tap Back. The welcome page now stays open so the user can choose a goal.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-back-during-rerun.png" alt="PiP jumped back to Email after the rerun" width="320"> | <img src="after-back-during-rerun.png" alt="PiP stays on A Case Study with Parse URL highlighted" width="320"> |
+| <img src="review-back-during-lookup.png" alt="The welcome page collapsed into PiP when the lookup finished" width="320"> | <img src="after-back-during-lookup.png" alt="The welcome page remains full screen with all four goal choices available" width="320"> |
