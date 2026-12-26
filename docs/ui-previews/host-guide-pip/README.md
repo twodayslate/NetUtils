@@ -1,0 +1,63 @@
+# Host guide before and after
+
+**Before** shows `master` at `82f4d4e`. **After** shows the app changes in `cfca0ba`. Both builds ran on the iPhone 17 simulator with iOS 27.3. The Infrastructure, Subdomains and Certificates pairs use the same local sample records, guide steps and pin positions in both builds.
+
+## Enter your domain
+
+With the keyboard open and larger accessibility text enabled, the last page keeps the step number, title and back button visible. The cursor shows where to type.
+
+| Before | After |
+| --- | --- |
+| <img src="before-keyboard.png" alt="The floating guide above the focused field has no title or step number" width="320"> | <img src="after-keyboard.png" alt="Step 7 of 7 shows Enter your domain and a back arrow above the focused field" width="320"> |
+
+## Infrastructure with the guide pinned at the bottom
+
+The guide scrolls to IP Netblocks and highlights the heading above the card.
+
+| Before | After |
+| --- | --- |
+| <img src="before-infrastructure.png" alt="The infrastructure question appears over Parse URL" width="320"> | <img src="after-infrastructure.png" alt="IP Netblocks and its sample record are visible above the Infrastructure step" width="320"> |
+
+## Subdomains with the guide pinned at the top
+
+The results leave room for the card so the highlighted heading stays visible below it.
+
+| Before | After |
+| --- | --- |
+| <img src="before-subdomains.png" alt="The floating question covers part of Parse URL" width="320"> | <img src="after-subdomains.png" alt="Domains and Subdomains Discovery is highlighted below the pinned guide" width="320"> |
+
+## Certificates in landscape
+
+When vertical space is tight, the guide sits beside the results. The step title and navigation remain visible.
+
+**Before**
+
+<img src="before-certificates.png" alt="The compact guide covers the right side of Parse URL and has no step title" width="720">
+
+**After**
+
+<img src="after-certificates.png" alt="Certificate issuer details appear beside the Certificates step and its navigation buttons" width="720">
+
+## Email with free tools only
+
+The guide names the topic and lets you move between steps or open the free and paid comparison. The lookup bar still flags missing data.
+
+| Before | After |
+| --- | --- |
+| <img src="before-basic-tools.png" alt="Host Guide shows an email question with Continue Investigation" width="320"> | <img src="after-basic-tools.png" alt="Email has back and next arrows and a Compare Free and Paid button" width="320"> |
+
+## Case study
+
+The lookup page introduces `example.com` directly under “A Case Study”.
+
+| Before | After |
+| --- | --- |
+| <img src="before-case-study.png" alt="Try a demo lookup with example.com below the introduction" width="320"> | <img src="after-case-study.png" alt="A Case Study with example.com as a blue monospaced subtitle" width="320"> |
+
+## How Host Works
+
+The instructions explain how to page through results, pin the guide and expand the comparison.
+
+| Before | After |
+| --- | --- |
+| <img src="before-guide-instructions.png" alt="Instructions for dragging and expanding the guide and running the free example" width="320"> | <img src="after-guide-instructions.png" alt="Shorter instructions introduce the arrows, pinning and the comparison" width="320"> |
