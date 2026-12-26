@@ -1,5 +1,16 @@
 import SwiftUI
 
+#if DEBUG
+    /// Local-only second section for the guide's rerun UI test.
+    final class HostDemoFixtureDNS: LocalDnsModel {
+        override func query(url: URL? = nil) async throws -> Data {
+            latestQueriedUrl = url
+            latestQueryDate = .now
+            return try configure(addresses: ["192.0.2.1"])
+        }
+    }
+#endif
+
 /// Opt-in diagnostics using the real discovery parser and host card hierarchy.
 /// Launch a Debug build with UI-Testing Host-Scroll-Repro. No lookup is submitted.
 enum HostScrollReproduction {

@@ -133,3 +133,13 @@ Scroll to the middle of a group of records, rotate to landscape and turn the pho
 | Reviewed build | After |
 | --- | --- |
 | <img src="review-rotation.png" alt="The list jumps to the Subdomains heading and record 1" width="320"> | <img src="after-rotation.png" alt="The list stays near record 20 after rotating" width="320"> |
+
+## Replaying all tools
+
+Both screenshots show step 3 after **Show Onboarding Again** in Host settings. Only Parse URL was enabled for personal lookups. On `master`, the repeated demo still showed only Parse URL. The updated guide restores Simple IP Lookup, scrolls to it and highlights the result above the floating guide.
+
+| Before | After |
+| --- | --- |
+| <img src="before-replay-tools.png" alt="Only Parse URL appears after repeating the demo" width="320"> | <img src="after-replay-tools.png" alt="Simple IP Lookup is visible and highlighted above the Email guide" width="320"> |
+
+The simulator uses a local two-tool fixture, so the missing-data warning stays visible. A separate test exercises all 27 tools with simulated hosted responses and verifies that no credits are used. Returning to a personal lookup restores its original selection and results.

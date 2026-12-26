@@ -58,6 +58,21 @@ struct HostView: View {
 
     private var usesOnlyFreeTools: Bool { !model.hasPaidTools(toolOverrides: draft.toolOverrides) }
 
+    private var showingReplay: Bool {
+        model.replaySections != nil && (isOnboardingDemo || !model.hasPersonalLookup)
+    }
+
+    private var displayedTools: Binding<[HostViewSection]> {
+        if showingReplay {
+            return Binding(get: { model.replaySections ?? [] }, set: { model.replaySections = $0 })
+        }
+        return $model.sections
+    }
+
+    private var hiddenTools: Binding<[String]> {
+        showingReplay ? $model.hiddenReplayTools : $model.hiddenTools
+    }
+
     private var scrollsOnboardingHeader: Bool {
         verticalSizeClass == .compact && dynamicTypeSize.isAccessibilitySize
     }
@@ -85,7 +100,7 @@ struct HostView: View {
                               hasSubscription: store.owns(.credits), isQuerying: model.isQuerying,
                               enablePaidTools: enablePaidTools, viewPlans: { showCreditPlans = true },
                               focusDomain: enterOwnDomain, continueWithFreeTools: continueWithFreeTools)
-            } else if model.sections.isEmpty {
+            } else if displayedTools.wrappedValue.isEmpty {
                 ContentUnavailableView {
                     Label("No Enabled Tools", systemImage: "wrench.and.screwdriver")
                 } description: {
@@ -93,13 +108,13 @@ struct HostView: View {
                 } actions: {
                     Button("Manage Tools") { showToolSettings = true }
                 }
-            } else if model.visibleSections.isEmpty {
+            } else if showingReplay ? model.visibleReplaySections.isEmpty : model.visibleSections.isEmpty {
                 ContentUnavailableView {
                     Label("All Tools Hidden", systemImage: "line.3.horizontal.decrease.circle")
                 } description: {
                     Text("Enabled tools still run during lookups.")
                 } actions: {
-                    Button("Show All Tools") { model.hiddenTools = [] }
+                    Button("Show All Tools") { hiddenTools.wrappedValue = [] }
                 }
             } else if isOnboardingDemo, hasLookupContent {
                 ContentUnavailableView("A Case Study", systemImage: "globe",
@@ -117,7 +132,12 @@ struct HostView: View {
     }
 
     var body: some View {
-        let request = draft.lookupRequest(demo: isOnboardingDemo, preferences: toolDefaults)
+        let rerun = isOnboardingDemo && model.willReplayDemo
+        let includesHostedResults = rerun && model.replaySections?.contains {
+            $0.sectionModel.service.creditServiceID != nil && $0.sectionModel.isExampleResult
+        } == true
+        let creditModels = rerun ? draft.onboarding.availableTools : model.sections.map(\.sectionModel)
+        let request = draft.lookupRequest(demo: isOnboardingDemo, preferences: toolDefaults, replay: rerun)
         let results = draft.results(in: model, demo: isOnboardingDemo)
         let besideGuide = guideStep != nil && resultsSize.width >= 600 && resultsSize.height < 240
         let companionColumnWidth = besideGuide ? min(380, resultsSize.width / 2) : 0
@@ -129,19 +149,19 @@ struct HostView: View {
         let queryBar = HostLookupBarView(text: isOnboardingDemo ? .constant(CachedLookupPolicy.exampleInput) : $draft.text,
                                          defaultText: CachedLookupPolicy.exampleInput, isQuerying: model.isQuerying,
                                          creditBalance: store.creditBalance,
-                                         isServerCached: model.usesFreeCache(for: lookupURL, toolOverrides: requestOptions),
-                                         usesOnlyFreeTools: usesOnlyFreeTools, isOnboardingDemo: isOnboardingDemo,
+                                         isServerCached: rerun || model.usesFreeCache(for: lookupURL, toolOverrides: requestOptions),
+                                         usesOnlyFreeTools: usesOnlyFreeTools && !includesHostedResults, isOnboardingDemo: isOnboardingDemo,
                                          sharesRowWithGuide: sharesQueryRow,
                                          welcomeFlow: showsStart && draft.onboarding.step == .welcome ? draft.onboarding : nil,
                                          queryButtonIsReady: $queryButtonIsReady,
                                          focusRequest: $focusDomainRequest,
-                                         creditTools: model.sections.map { section in
-                                             let configuration = section.sectionModel.service.hostTool.map {
+                                         creditTools: creditModels.map { section in
+                                             let configuration = section.service.hostTool.map {
                                                  requestOptions.configuration(for: $0, inheriting: toolDefaults)
                                              }
-                                             return HostCreditToolCost(name: section.sectionModel.title, sourceName: section.sectionModel.sourceLabel,
-                                                                       credits: section.sectionModel.creditCost(for: lookupURL, configuration: configuration),
-                                                                       normalCredits: section.sectionModel.creditCost(for: nil, configuration: configuration))
+                                             return HostCreditToolCost(name: section.title, sourceName: section.sourceLabel,
+                                                                       credits: section.creditCost(for: lookupURL, configuration: configuration),
+                                                                       normalCredits: section.creditCost(for: nil, configuration: configuration))
                                          }, configureTools: { showQueryTools = true }, explainMissingData: { showToolOnboarding = true }, scheduleQuery: {
                                              guard let url = lookupURL else {
                                                  errors = [URLError(.badURL)]
@@ -165,7 +185,7 @@ struct HostView: View {
                                             dragging = section
                                             return NSItemProvider(item: String(section.id) as NSString, typeIdentifier: "com.twodayslate.netutils.hostview.header")
                                         }
-                                        .onDrop(of: ["com.twodayslate.netutils.hostview.header"], delegate: HostDragRelocateDelegate(item: section, listData: $model.sections, current: $dragging)))
+                                        .onDrop(of: ["com.twodayslate.netutils.hostview.header"], delegate: HostDragRelocateDelegate(item: section, listData: displayedTools, current: $dragging)))
                                 }, lookupURL: lookupURL, toolOverrides: requestOptions, demoSheet: demoSheetModel,
                                 bottomOverlayHeight: queryBarHeight, bottomEdgeInteraction: queryEdgeInteraction,
                                 isCoveredByOnboarding: showsStart,
@@ -284,7 +304,8 @@ struct HostView: View {
                 }
             }
             ToolbarItem(id: "host-tool-filter", placement: .topBarTrailing) {
-                HostToolFilterMenu(showSettings: $showToolSettings, showToolOnboarding: $showToolOnboarding) {
+                HostToolFilterMenu(showSettings: $showToolSettings, showToolOnboarding: $showToolOnboarding,
+                                   sections: displayedTools.wrappedValue, hiddenTools: hiddenTools, inReplay: showingReplay) {
                     if hasLookupContent, !showFullOnboarding {
                         if draft.mode == .dismissed { draft.mode = .browsing }
                     } else {
@@ -400,7 +421,7 @@ struct HostView: View {
     private func selectExample(_ input: String) {
         guard !model.isQuerying, hasLookupContent, !showFullOnboarding,
               input == CachedLookupPolicy.exampleInput else { return }
-        let request = draft.lookupRequest(demo: true, preferences: toolDefaults)
+        let request = draft.lookupRequest(demo: true, preferences: toolDefaults, replay: model.willReplayDemo)
         Task { await lookup(request) }
     }
 
@@ -470,10 +491,13 @@ private struct HostToolFilterMenu: View {
     @EnvironmentObject private var model: HostViewModel
     @Binding var showSettings: Bool
     @Binding var showToolOnboarding: Bool
+    let sections: [HostViewSection]
+    @Binding var hiddenTools: [String]
+    let inReplay: Bool
     let showGuide: () -> Void
 
     private var isFiltered: Bool {
-        model.visibleSections.count != model.sections.count
+        sections.contains { hiddenTools.contains($0.sectionModel.service.name) }
     }
 
     var body: some View {
@@ -494,12 +518,12 @@ private struct HostToolFilterMenu: View {
             }
             .disabled(model.isQuerying)
             Section {
-                ForEach(model.sections) { section in
+                ForEach(sections) { section in
                     let name = section.sectionModel.service.name
                     Toggle(isOn: Binding(
-                        get: { !model.hiddenTools.contains(name) },
+                        get: { !hiddenTools.contains(name) },
                         set: { isVisible in
-                            withAnimation { model.setToolVisibility(name, isVisible: isVisible) }
+                            withAnimation { model.setToolVisibility(name, isVisible: isVisible, inReplay: inReplay) }
                         }
                     )) {
                         HostServiceTitle(serviceName: section.sectionModel.title,
@@ -509,14 +533,14 @@ private struct HostToolFilterMenu: View {
                     .menuActionDismissBehavior(.disabled)
                 }
                 Button("Show All Tools") {
-                    withAnimation { model.hiddenTools = [] }
+                    withAnimation { hiddenTools = [] }
                 }
                 .menuActionDismissBehavior(.disabled)
             } header: {
                 Text("Shown Tools · Hidden tools still run")
             }
         } label: {
-            HostToolFilterLabel()
+            HostToolFilterLabel(isFiltered: isFiltered)
         }
         .accessibilityIdentifier("host-tool-filter")
         .accessibilityValue(isFiltered ? "Filtered" : "All enabled tools shown")
@@ -526,10 +550,9 @@ private struct HostToolFilterMenu: View {
 /// Keep the base symbol stable so changing the filter state doesn't replace
 /// the open menu's presenting toolbar button.
 private struct HostToolFilterLabel: View {
-    @EnvironmentObject private var model: HostViewModel
+    let isFiltered: Bool
 
     var body: some View {
-        let isFiltered = model.visibleSections.count != model.sections.count
         Label("Filter Tools", systemImage: "line.3.horizontal.decrease")
             .symbolVariant(isFiltered ? .circle.fill : .none)
     }
@@ -551,8 +574,8 @@ struct HostDragRelocateDelegate: DropDelegate {
         }
 
         if item.id != current.id {
-            let from = listData.firstIndex(of: current)!
-            let to = listData.firstIndex(of: item)!
+            guard let from = listData.firstIndex(of: current),
+                  let to = listData.firstIndex(of: item) else { return }
             if listData[to] != current {
                 listData.move(fromOffsets: IndexSet(integer: from),
                               toOffset: to > from ? to + 1 : to)
@@ -643,10 +666,11 @@ final class HostPageState {
     /// A personal lookup replaces the live models in place. Keep one copy of the
     /// example's rendered rows so Back can show it without querying or changing history.
     func rememberExample(in model: HostViewModel) {
+        guard savedExample.isEmpty, model.replaySections == nil,
+              !model.hasRunDemo || model.lastLookupWasDemo else { return }
         let sources = model.resultSections.filter(\.sectionModel.isExampleResult)
         guard !sources.isEmpty else { return }
         let copies = Dictionary(uniqueKeysWithValues: HostSectionModel.availableModels().map { ($0.service.name, $0) })
-        savedExample.removeAll()
         for section in sources {
             let source = section.sectionModel
             guard let copy = copies[source.service.name] else { continue }
@@ -661,23 +685,30 @@ final class HostPageState {
     }
 
     func hasExampleResults(in model: HostViewModel) -> Bool {
-        model.resultSections.contains { $0.sectionModel.isExampleResult || savedExample[$0.id] != nil }
+        results(in: model, demo: true).contains(where: \.sectionModel.isExampleResult)
     }
 
     func results(in model: HostViewModel, demo: Bool) -> [HostViewSection] {
         if !demo, model.hasPersonalLookup { return model.visibleSections }
         guard demo, model.hasStartedLookup else { return model.visibleResultSections }
-        // A default Parse URL result does not qualify a custom paid request
-        // from the same lookup. Only reuse a tool's own free result.
-        return model.visibleResultSections.compactMap { section in
-            section.sectionModel.isExampleResult ? section : savedExample[section.id]
+        // A replay is authoritative, even if every tool failed. Never backfill
+        // a missing result from an older demo or a personal example.com lookup.
+        if model.replaySections != nil {
+            return model.visibleReplaySections.filter(\.sectionModel.isExampleResult)
         }
+        if !model.lastLookupWasDemo, model.hasRunDemo || !savedExample.isEmpty {
+            return model.visibleSections.compactMap { savedExample[$0.id] }
+        }
+        return model.visibleResultSections.filter(\.sectionModel.isExampleResult)
     }
 
     /// Capture the target and options together. A demo must never consume the user's next lookup.
-    func lookupRequest(demo: Bool, preferences: HostToolPreferences) -> LookupRequest {
+    func lookupRequest(demo: Bool, preferences: HostToolPreferences, replay: Bool = false) -> LookupRequest {
         var options = toolOverrides
-        if demo { options.useDefaultRequestSettings(inheriting: preferences) }
+        if demo {
+            if replay { options = .demoReplay }
+            else { options.useDefaultRequestSettings(inheriting: preferences) }
+        }
         let url = CachedLookupPolicy.inputURL(demo ? CachedLookupPolicy.exampleInput : text)
         return LookupRequest(url: url, options: options, isDemo: demo)
     }

@@ -100,7 +100,7 @@ final class HostToolSettingsTests: XCTestCase {
         defaults.set(names, forKey: HostViewModel.hiddenToolsKey)
         let saved = preferences(.reputation, ["mode": "full"])
         defaults.set(saved.rawValue, forKey: HostToolPreferences.defaultsKey)
-        let model = HostViewModel(defaults: defaults)
+        let model = HostViewModel(defaults: defaults, demoCatalog: { [UrlParsedModel()] })
         let order = model.order
         XCTAssertTrue(model.sections.isEmpty)
 
@@ -122,8 +122,10 @@ final class HostToolSettingsTests: XCTestCase {
         model.setToolVisibility(result.service.name, isVisible: false)
         XCTAssertNil(model.demoFallback, "Hide must also dismiss a temporary result")
         await model.query(url: URL(string: "https://example.com/"), useDemoFallback: true)
-        model.setToolEnabled(result.service.name, isEnabled: false)
-        XCTAssertNil(model.demoFallback, "Disable must also dismiss a temporary result")
+        XCTAssertNil(model.demoFallback)
+        XCTAssertEqual(model.visibleResultSections.count, 1)
+        model.setToolVisibility(result.service.name, isVisible: false, inReplay: true)
+        XCTAssertTrue(model.visibleResultSections.isEmpty)
         await model.query(url: URL(string: "https://example.com/"), useDemoFallback: true)
 
         await model.query(url: URL(string: "https://example.net/"))
@@ -133,11 +135,36 @@ final class HostToolSettingsTests: XCTestCase {
         XCTAssertNil(model.demoFallback, "Fallback is restricted to the allowlisted example")
     }
 
+    func testDemoRerunAfterRelaunchStartsVisibleAndExpandedWithoutChangingSavedTools() async throws {
+        let suite = "HostRerun.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let names = HostSectionModel.availableModels().map(\.service.name)
+        defaults.set(names, forKey: HostViewModel.disabledToolsKey)
+        defaults.set(names, forKey: HostViewModel.hiddenToolsKey)
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        let original = HostViewModel(defaults: defaults, demoCatalog: { [UrlParsedModel()] })
+        await original.query(url: example, useDemoFallback: true)
+        let relaunched = HostViewModel(defaults: defaults, demoCatalog: { [UrlParsedModel()] })
+        XCTAssertTrue(relaunched.willReplayDemo)
+        for _ in 0 ..< 2 {
+            await relaunched.query(url: example, useDemoFallback: true)
+            let section = try XCTUnwrap(relaunched.visibleReplaySections.first)
+            XCTAssertTrue(section.isExpanded)
+            section.isExpanded = false
+            XCTAssertFalse(section.isExpanded)
+            relaunched.setToolVisibility(section.sectionModel.service.name, isVisible: false, inReplay: true)
+            XCTAssertTrue(relaunched.visibleReplaySections.isEmpty)
+            XCTAssertEqual(relaunched.disabledTools, names)
+            XCTAssertEqual(relaunched.hiddenTools, names)
+        }
+    }
+
     func testDemoWithEveryToolExcludedPreservesInclusionAndAvoidsDuplicateRows() async throws {
         let suite = "HostExcludedDemo.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let model = HostViewModel(defaults: defaults)
+        let model = HostViewModel(defaults: defaults, demoCatalog: { [UrlParsedModel()] })
         var options = HostToolPreferences()
         for tool in HostTool.allCases {
             try options.set("0", for: tool, option: XCTUnwrap(tool.options.first { $0.id == "enabled" }))
@@ -160,8 +187,9 @@ final class HostToolSettingsTests: XCTestCase {
         model.sections = [HostViewSection(model: model, sectionModel: local)]
         await model.query(url: URL(string: "https://example.com/"), useDemoFallback: true)
         XCTAssertNil(model.demoFallback, "An enabled selection uses its own results")
-        XCTAssertTrue(model.resultSections.first?.sectionModel === local)
-        XCTAssertNotNil(local.latestData)
+        XCTAssertFalse(model.resultSections.first?.sectionModel === local)
+        XCTAssertNotNil(model.resultSections.first?.sectionModel.latestData)
+        XCTAssertNil(local.latestData)
     }
 
     func testDemoRequestKeepsPersonalTargetAndNextLookupOptionsSeparate() throws {

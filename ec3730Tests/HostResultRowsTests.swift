@@ -5,11 +5,28 @@ import XCTest
 
 final class HostResultRowsTests: XCTestCase {
     @MainActor
-    func testRepeatingDemoPreservesPersonalResultsIncludingAfterDismissal() async throws {
+    func testPreloadedExampleCanAdvanceWithoutRepeatingTheDemo() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let host = HostViewModel(defaults: defaults)
+        let draft = HostPageState(defaults: defaults)
+        XCTAssertFalse(draft.hasExampleResults(in: host))
+        let parser = try XCTUnwrap(host.sections.compactMap { $0.sectionModel as? UrlParsedModel }.first)
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        _ = try parser.configure(url: example)
+        parser.latestQueriedUrl = example
+        XCTAssertTrue(draft.hasExampleResults(in: host))
+        parser.latestQueriedUrl = CachedLookupPolicy.inputURL("example.net")
+        XCTAssertFalse(draft.hasExampleResults(in: host))
+    }
+
+    @MainActor
+    func testRepeatingDemoPreservesPersonalResultsIncludingAfterDismissal() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = HostViewModel(defaults: defaults, demoCatalog: { [UrlParsedModel()] })
         host.sections = host.sections.filter { $0.sectionModel.service.hostTool == .urlParse }
         let draft = HostPageState(defaults: defaults)
         let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))

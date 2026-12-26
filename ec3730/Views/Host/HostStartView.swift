@@ -3,6 +3,7 @@ import SwiftUI
 enum HostOnboardingPreferences {
     static let showFullKey = "host.onboarding.showFull"
     static let replayKey = "host.onboarding.replay"
+    static let ranDemoKey = "host.onboarding.ranDemo"
     static let dismissedKey = "host.onboarding.dismissed"
     static let completedKey = "host.onboarding.completed"
     static let goalKey = "host.onboarding.goal"
@@ -1184,7 +1185,7 @@ struct HostOnboardingCompanion: View {
                     if showsExample {
                         HostFreeExampleButton(isQuerying: isQuerying, selectExample: selectExample)
                             .buttonStyle(.bordered)
-                            .accessibilityHint("Runs example.com for free with standard tool options and keeps your enabled tools")
+                            .accessibilityHint("Runs example.com for free. Repeat the demo to try every tool.")
                     }
                 }
                 .labelStyle(HostCompanionLabelStyle())
@@ -1380,7 +1381,7 @@ private struct HostHowItWorks: View {
                 .accessibilityIdentifier("host-how-it-works-title")
 
             HostGuideStep(title: "Run the free demo", systemImage: "paperplane",
-                          detail: "Tap Lookup to check example.com with your enabled tools.\nYou can enter your own domain on the last page.")
+                          detail: "Tap Lookup to check example.com. Repeat to try all tools for free. Enter your domain on the last page.")
             HostGuideStep(title: "Review tools and credits", systemImage: "slider.horizontal.3",
                           detail: "Tap Tools beside Lookup to choose what runs next. Some tools use credits; tap the estimate to review the cost.")
             HostGuideStep(title: "Explore and revisit", systemImage: "clock.arrow.circlepath",

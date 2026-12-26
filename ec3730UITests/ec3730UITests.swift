@@ -287,14 +287,19 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(results.staticTexts["example.com"].waitForExistence(timeout: 5))
         XCTAssertFalse(results.staticTexts["example.net"].exists)
         XCTAssertFalse(app.buttons["host-use-example"].exists)
-        // Run the demo again while the personal result is offscreen.
+        // Repeating the demo adds the disabled fixture tool only to the guide.
+        let address = results.staticTexts["192.0.2.1"]
+        XCTAssertFalse(address.exists)
         app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        attachScreenshot("Host - all sections on demo rerun")
         XCTAssertTrue(results.staticTexts["example.com"].waitForExistence(timeout: 5))
         next.tap()
         XCTAssertTrue(field.isEnabled)
         XCTAssertEqual(field.value as? String, "example.net")
         XCTAssertTrue(results.staticTexts["example.net"].waitForExistence(timeout: 5))
         XCTAssertFalse(results.staticTexts["example.com"].exists)
+        XCTAssertFalse(address.exists)
         attachScreenshot("Host - personal result after repeating the demo")
         app.terminate()
         app.launchArguments.removeAll { $0 == "UI-Testing" }
@@ -512,7 +517,7 @@ class EC3730UITests: XCTestCase {
                              "Website Screenshot", "Domain Info", "VPN & Proxy Detection", "Website Technologies", "Typosquatting"]
         if includeReputation { excludedTools.removeAll { $0 == "Reputation" } }
         let disabled = "(" + excludedTools.map { "\"" + $0 + "\"" }.joined(separator: ",") + ")"
-        app.launchArguments += ["-hostviewmodel.hidden", disabled]
+        app.launchArguments += ["-hostviewmodel.hidden", disabled, "Host-Local-Demo"]
         app.launch()
         openVC("Host")
     }
@@ -770,6 +775,10 @@ class EC3730UITests: XCTestCase {
         let result = app.otherElements["host-tool-Parse URL"]
         let companion = app.buttons["host-companion-guide"]
         XCTAssertTrue(companion.waitForExistence(timeout: 5))
+        let address = app.tables["host-results-list"].staticTexts["192.0.2.1"]
+        XCTAssertFalse(address.exists)
+        XCTAssertTrue(app.buttons["host-limited-data-warning"].exists)
+        attachScreenshot("Host - selected sections on first demo")
         app.buttons["host-finish-onboarding"].tap()
         XCTAssertFalse(companion.exists)
 
@@ -796,6 +805,9 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["host-how-it-works-title"].exists)
         app.buttons["host-query-submit"].tap()
         XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.cells["host-guide-highlight"].waitForExistence(timeout: 5))
+        attachScreenshot("Host - restored sections after Settings replay")
         XCTAssertFalse(start.exists)
         XCTAssertTrue(companion.exists)
         XCTAssertFalse(app.buttons["host-use-example"].exists, "Replaying onboarding must not offer the example already being viewed")

@@ -56,28 +56,42 @@ class HostViewModel: ObservableObject {
     /// An empty demo selection may show a local result without enabling a saved tool.
     @Published private(set) var demoFallback: HostViewSection?
 
-    // Once a personal lookup has run, keep its models in sections. A replay
-    // writes to separate models so it cannot replace those results, even in flight.
+    // Keep an explicit demo separate from personal requests, even when both
+    // target example.com. Each new demo replaces its entire set of rows.
     private(set) var hasPersonalLookup = false
-    private var replaySections: [String: HostViewSection]?
+    private(set) var hasRunDemo = false
+    private(set) var lastLookupWasDemo = false
+    @Published var replaySections: [HostViewSection]?
+    @Published var hiddenReplayTools = [String]()
+    @Published var collapsedReplayTools = Set<String>()
+    private let demoCatalog: @MainActor () -> [HostSectionModel]
+
+    var willReplayDemo: Bool { hasRunDemo || defaults.bool(forKey: HostOnboardingPreferences.ranDemoKey) }
+
+    var visibleReplaySections: [HostViewSection] {
+        (replaySections ?? []).filter { !hiddenReplayTools.contains($0.sectionModel.service.name) }
+    }
 
     var resultSections: [HostViewSection] {
         if let demoFallback { return [demoFallback] }
-        guard let replaySections else { return sections }
-        return sections.compactMap { replaySections[$0.id] }
+        if lastLookupWasDemo, let replaySections { return replaySections }
+        return sections
     }
 
     var visibleResultSections: [HostViewSection] {
         if let demoFallback { return [demoFallback] }
-        return resultSections.filter { !hiddenTools.contains($0.sectionModel.service.name) }
+        if lastLookupWasDemo, replaySections != nil { return visibleReplaySections }
+        return visibleSections
     }
 
     private let defaults: UserDefaults
 
     var savedToolPreferences: HostToolPreferences { HostToolPreferences.load(from: defaults) }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard,
+         demoCatalog: @escaping @MainActor () -> [HostSectionModel] = { HostSectionModel.availableModels() }) {
         self.defaults = defaults
+        self.demoCatalog = demoCatalog
         let availableNames = Set(HostSectionModel.availableModels().map(\.service.name))
         order = (defaults.stringArray(forKey: Self.orderKey) ?? []).filter { availableNames.contains($0) }
         var disabled = (defaults.stringArray(forKey: Self.disabledToolsKey) ?? []).filter { availableNames.contains($0) }
@@ -97,9 +111,25 @@ class HostViewModel: ObservableObject {
         generateEnabledSections()
     }
 
-    static var shared: HostViewModel = .init()
+    static var shared: HostViewModel = {
+        #if DEBUG
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("UI-Testing"), arguments.contains("Host-Local-Demo") {
+                return HostViewModel(demoCatalog: { [UrlParsedModel(), HostDemoFixtureDNS()] })
+            }
+        #endif
+        return HostViewModel()
+    }()
 
-    func setToolVisibility(_ name: String, isVisible: Bool) {
+    func setToolVisibility(_ name: String, isVisible: Bool, inReplay: Bool = false) {
+        if inReplay {
+            if isVisible {
+                hiddenReplayTools.removeAll { $0 == name }
+            } else if !hiddenReplayTools.contains(name) {
+                hiddenReplayTools.append(name)
+            }
+            return
+        }
         if isVisible {
             hiddenTools.removeAll { $0 == name }
         } else if !hiddenTools.contains(name) {
@@ -136,33 +166,35 @@ class HostViewModel: ObservableObject {
         }
     }
 
-    func moveVisibleTool(_ name: String, by offset: Int) {
-        let visible = visibleSections
+    func moveVisibleTool(_ name: String, by offset: Int, inReplay: Bool = false) {
+        let visible = inReplay ? visibleReplaySections : visibleSections
+        let sourceSections = inReplay ? replaySections ?? [] : sections
         guard let index = visible.firstIndex(where: { $0.sectionModel.service.name == name }),
               visible.indices.contains(index + offset),
-              let source = sections.firstIndex(of: visible[index]),
-              let destination = sections.firstIndex(of: visible[index + offset]) else { return }
+              let source = sourceSections.firstIndex(of: visible[index]),
+              let destination = sourceSections.firstIndex(of: visible[index + offset]) else { return }
 
         // Swap visible neighbors while keeping hidden tools in their existing slots.
-        sections.swapAt(source, destination)
+        if inReplay {
+            replaySections?.swapAt(source, destination)
+        } else {
+            sections.swapAt(source, destination)
+        }
+    }
+
+    private func orderedTools(_ tools: [HostSectionModel]) -> [HostSectionModel] {
+        var remaining = tools
+        let ordered = order.compactMap { name -> HostSectionModel? in
+            guard let index = remaining.firstIndex(where: { $0.service.name == name }) else { return nil }
+            return remaining.remove(at: index)
+        }
+        return ordered + remaining
     }
 
     private func generateEnabledSections() {
-        var all_sections = HostSectionModel.availableModels()
-        all_sections.removeAll(where: { self.disabledTools.contains($0.service.name) })
-
-        var ordered_sections = [HostSectionModel]()
-
-        for sectionName in order {
-            if let section = all_sections.first(where: { $0.service.name == sectionName }) {
-                ordered_sections.append(section)
-                all_sections.removeAll(where: { $0 == section })
-            }
-        }
-        ordered_sections.append(contentsOf: all_sections)
-
+        let enabled = HostSectionModel.availableModels().filter { !disabledTools.contains($0.service.name) }
         let existing = Dictionary(uniqueKeysWithValues: sections.map { ($0.sectionModel.service.name, $0) })
-        sections = ordered_sections.map {
+        sections = orderedTools(enabled).map {
             existing[$0.service.name] ?? HostViewSection(model: self, sectionModel: $0)
         }
     }
@@ -204,22 +236,34 @@ class HostViewModel: ObservableObject {
         isQuerying = true
         let savedDefaults = HostToolPreferences.load(from: defaults)
         let isDemo = useDemoFallback && CachedLookupPolicy.target(for: url) != nil
+        let replay = isDemo && willReplayDemo
+        let options = replay ? HostToolPreferences.demoReplay : toolOverrides
         var querySections = sections
-        if isDemo, hasPersonalLookup {
-            let tools = Dictionary(uniqueKeysWithValues: HostSectionModel.availableModels().map { ($0.service.name, $0) })
-            querySections = sections.compactMap { section in
-                tools[section.sectionModel.service.name].map { HostViewSection(model: self, sectionModel: $0) }
-            }
+        if isDemo, replay || hasPersonalLookup {
+            let enabled = Set(sections.map(\.sectionModel.service.name))
+            querySections = orderedTools(demoCatalog())
+                .filter { replay || enabled.contains($0.service.name) }
+                .map { HostViewSection(model: self, sectionModel: $0, isReplay: true) }
         }
         // A blocked lookup must not relabel existing data with the attempted settings.
         let requests = querySections.map { section in
             let settings = section.sectionModel.service.hostTool.map {
-                toolOverrides.configuration(for: $0, inheriting: savedDefaults)
+                options.configuration(for: $0, inheriting: savedDefaults)
             }
             return (model: section.sectionModel, settings: settings)
         }
         func creditCost() -> Int {
             requests.reduce(0) { $0 + $1.model.creditCost(for: url, configuration: $1.settings) }
+        }
+        // Validate the actual catalog before any wallet or provider work.
+        if isDemo, requests.contains(where: {
+            $0.settings?.isEnabled != false && $0.model.service.creditServiceID != nil
+                && !$0.model.usesFreeCache(for: url, configuration: $0.settings)
+        }) {
+            isQuerying = false
+            latestRequestID = nil
+            block?(.blocked(CachedLookupPolicy.unavailable))
+            return
         }
         let store = StoreKitModel.shared
         if creditCost() > 0 {
@@ -241,14 +285,29 @@ class HostViewModel: ObservableObject {
         for request in requests {
             request.model.querySettings = request.settings
         }
-        replaySections = isDemo && hasPersonalLookup ? Dictionary(uniqueKeysWithValues: querySections.map { ($0.id, $0) }) : nil
-        if !isDemo { hasPersonalLookup = true }
+        lastLookupWasDemo = isDemo
+        if isDemo {
+            if replay || hasPersonalLookup {
+                replaySections = querySections
+                hiddenReplayTools = replay ? [] : hiddenTools
+                collapsedReplayTools.removeAll()
+            }
+            hasRunDemo = true
+            defaults.set(true, forKey: HostOnboardingPreferences.ranDemoKey)
+        } else {
+            hasPersonalLookup = true
+        }
         demoFallback = nil
         if isDemo, !requests.contains(where: { $0.settings?.isEnabled != false }) {
             let local = UrlParsedModel()
             local.querySettings = HostToolPreferences().configuration(for: .urlParse)
-            let fallback = HostViewSection(model: self, sectionModel: local)
-            demoFallback = fallback
+            let fallback = HostViewSection(model: self, sectionModel: local, isReplay: hasPersonalLookup)
+            if hasPersonalLookup {
+                replaySections = [fallback]
+                hiddenReplayTools = []
+            } else {
+                demoFallback = fallback
+            }
             querySections.append(fallback)
         }
         hasStartedLookup = true

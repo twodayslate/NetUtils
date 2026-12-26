@@ -221,7 +221,8 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         for section in configuration.sections {
             snapshot.appendSections([section.id])
             snapshot.appendItems([.header(section.id)])
-            let expanded = UserDefaults.standard.object(forKey: HostViewSection.expansionKey(section.sectionModel)) as? Bool ?? true
+            let expanded = section.isReplay ? section.isExpanded :
+                UserDefaults.standard.object(forKey: HostViewSection.expansionKey(section.sectionModel)) as? Bool ?? true
             let model = section.sectionModel
             let settings = model.service.hostTool.map {
                 configuration.toolOverrides.configuration(for: $0, inheriting: defaults)

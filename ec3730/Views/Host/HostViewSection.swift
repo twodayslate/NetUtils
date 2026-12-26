@@ -16,7 +16,16 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
         hasher.combine(sectionModel.service.name)
     }
 
-    @AppStorage var isExpanded: Bool
+    @AppStorage private var storedExpansion: Bool
+    var isExpanded: Bool {
+        get { isReplay ? !model.collapsedReplayTools.contains(id) : storedExpansion }
+        nonmutating set {
+            if !isReplay { storedExpansion = newValue }
+            else if newValue { model.collapsedReplayTools.remove(id) }
+            else { model.collapsedReplayTools.insert(id) }
+        }
+    }
+
     @State var shouldShare: Bool = false
     @State var focused: Bool = false
     @State private var showDisableConfirmation = false
@@ -26,6 +35,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
     @ObservedObject private var store = StoreKitModel.shared
     @Environment(\.hostUsesFreeCache) private var usesFreeCache
     private var rendersContent = true
+    let isReplay: Bool
 
     static func expansionKey(_ model: HostSectionModel) -> String {
         "\(Self.self).isExpanded." + model.service.name
@@ -42,10 +52,11 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
         usesFreeCache || sectionModel.canQuery
     }
 
-    init(model: HostViewModel, sectionModel: HostSectionModel) {
+    init(model: HostViewModel, sectionModel: HostSectionModel, isReplay: Bool = false) {
+        self.isReplay = isReplay
         self.model = model
         self.sectionModel = sectionModel
-        _isExpanded = AppStorage(wrappedValue: true, Self.expansionKey(sectionModel))
+        _storedExpansion = AppStorage(wrappedValue: true, Self.expansionKey(sectionModel))
     }
 
     var shouldDisable: Bool {
@@ -53,7 +64,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
     }
 
     var body: some View {
-        FSDisclosureGroup(isExpanded: $isExpanded,
+        FSDisclosureGroup(isExpanded: Binding(get: { isExpanded }, set: { isExpanded = $0 }),
                           content: {
                               VStack(spacing: 0) {
                                   Divider()
@@ -89,12 +100,12 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                                   Label(isExpanded ? "Collapse" : "Expand", systemImage: isExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
                               })
 
-                              let visible = model.visibleSections
+                              let visible = isReplay ? model.visibleReplaySections : model.visibleSections
                               if let index = visible.firstIndex(of: self) {
                                   if index > 0 {
                                       Button(action: {
                                           withAnimation {
-                                              model.moveVisibleTool(sectionModel.service.name, by: -1)
+                                              model.moveVisibleTool(sectionModel.service.name, by: -1, inReplay: isReplay)
                                           }
                                       }, label: {
                                           Label("Move Up", systemImage: "arrow.up.to.line")
@@ -103,7 +114,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                                   if index < visible.count - 1 {
                                       Button(action: {
                                           withAnimation {
-                                              model.moveVisibleTool(sectionModel.service.name, by: 1)
+                                              model.moveVisibleTool(sectionModel.service.name, by: 1, inReplay: isReplay)
                                           }
                                       }, label: {
                                           Label("Move Down", systemImage: "arrow.down.to.line")
@@ -112,16 +123,18 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                               }
                               Button(action: {
                                   withAnimation {
-                                      model.setToolVisibility(sectionModel.service.name, isVisible: false)
+                                      model.setToolVisibility(sectionModel.service.name, isVisible: false, inReplay: isReplay)
                                   }
                               }, label: {
                                   Label("Hide Tool", systemImage: "eye.slash")
                               })
-                              Button(role: .destructive, action: {
-                                  showDisableConfirmation = true
-                              }, label: {
-                                  Label("Disable Tool", systemImage: "power")
-                              })
+                              if !isReplay {
+                                  Button(role: .destructive, action: {
+                                      showDisableConfirmation = true
+                                  }, label: {
+                                      Label("Disable Tool", systemImage: "power")
+                                  })
+                              }
                               if !sectionModel.content.isEmpty, canQuery {
                                   Button(action: {
                                       withAnimation {

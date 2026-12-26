@@ -47,6 +47,123 @@ final class CachedLookupTests: XCTestCase {
         }
     }
 
+    func testDemoRerunRestoresAllToolsWithoutChangingPersonalChoicesOrSpendingCredits() async throws {
+        let storage = UnavailableCacheTestLedger()
+        try await withFixture(storage: storage) {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let catalog = HostSectionModel.availableModels()
+            let names = catalog.map(\.service.name)
+            let disabled = names.filter { $0 != HostTool.urlParse.serviceName }
+            let hidden = [HostTool.dns.serviceName]
+            defaults.set(disabled, forKey: HostViewModel.disabledToolsKey)
+            defaults.set(hidden, forKey: HostViewModel.hiddenToolsKey)
+            var saved = HostToolPreferences()
+            try saved.set("full", for: .reputation, option: XCTUnwrap(HostTool.reputation.options.first { $0.id == "mode" }))
+            try saved.set("0", for: .dns, option: XCTUnwrap(HostTool.dns.options.first { $0.id == "enabled" }))
+            defaults.set(saved.rawValue, forKey: HostToolPreferences.defaultsKey)
+            let model = HostViewModel(defaults: defaults, demoCatalog: {
+                catalog.map { tool in
+                    guard tool.service.creditServiceID == nil else { return tool }
+                    return CachedLocalLookupSpy(tool.dataFeed, service: tool.service)
+                }
+            })
+            let draft = HostPageState(defaults: defaults)
+            try draft.toolOverrides.set("0", for: .reputation, option: XCTUnwrap(HostTool.reputation.options.first { $0.id == "enabled" }))
+            let overrides = draft.toolOverrides
+            let first = draft.lookupRequest(demo: true, preferences: saved)
+            await model.query(url: first.url, toolOverrides: first.options, useDemoFallback: true)
+            XCTAssertEqual(draft.results(in: model, demo: true).map(\.sectionModel.service.hostTool), [.urlParse])
+            let rerun = draft.lookupRequest(demo: true, preferences: saved, replay: model.hasRunDemo)
+            for tool in HostTool.allCases {
+                let config = rerun.options.configuration(for: tool, inheriting: saved)
+                XCTAssertTrue(config.isEnabled && config.usesDefaultRequestSettings, tool.serviceName)
+            }
+            await model.query(url: rerun.url, toolOverrides: rerun.options, useDemoFallback: true) { outcome in
+                guard case let .completed(errors) = outcome else { return XCTFail("Free replay was blocked") }
+                XCTAssertTrue(errors.isEmpty, errors.map(\.localizedDescription).joined(separator: "\n"))
+            }
+            XCTAssertEqual(model.resultSections.count, 27)
+            XCTAssertEqual(Set(draft.results(in: model, demo: true).map(\.sectionModel.service.name)), Set(names))
+            XCTAssertTrue(model.resultSections.allSatisfy { $0.sectionModel.querySettings?.isEnabled != false })
+            let hosted = CacheTestProtocol.requests.filter { $0.url?.path != "/_gateway/cache" }
+            XCTAssertEqual(Set(hosted.compactMap { $0.value(forHTTPHeaderField: "x-gateway-service-id") }).count, 23)
+            XCTAssertTrue(hosted.allSatisfy { $0.value(forHTTPHeaderField: "x-gateway-cache-ttl") == "7776000" })
+            XCTAssertEqual(storage.calls, 0)
+            XCTAssertFalse(StoreKitModel.shared.hasCheckedEntitlements)
+            let order = model.order
+            model.moveVisibleTool(HostTool.urlParse.serviceName, by: 1, inReplay: true)
+            model.setToolVisibility(HostTool.urlParse.serviceName, isVisible: false, inReplay: true)
+            XCTAssertEqual(model.visibleReplaySections.count, 26)
+            XCTAssertEqual(model.order, order)
+            XCTAssertEqual(model.disabledTools, disabled)
+            XCTAssertEqual(model.hiddenTools, hidden)
+            XCTAssertEqual(model.savedToolPreferences, saved)
+            XCTAssertEqual(draft.toolOverrides, overrides)
+            XCTAssertEqual(model.visibleSections.map(\.sectionModel.service.hostTool), [.urlParse])
+        }
+    }
+
+    func testDemoRerunReplacesOldRowsEvenWhenTheDNSCacheExpires() async throws {
+        try await withFixture {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let host = HostViewModel(defaults: defaults, demoCatalog: { [UrlParsedModel(), WhoisXmlDnsSectionModel()] })
+            let draft = HostPageState(defaults: defaults)
+            host.sections = host.sections.filter { [.urlParse, .dns].contains($0.sectionModel.service.hostTool) }
+            let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+            let personal = try XCTUnwrap(CachedLookupPolicy.inputURL("example.net"))
+            await host.query(url: example, useDemoFallback: true)
+            XCTAssertEqual(draft.results(in: host, demo: true).count, 2)
+            draft.rememberExample(in: host)
+            var excluded = HostToolPreferences()
+            try excluded.set("0", for: .dns, option: XCTUnwrap(HostTool.dns.options.first { $0.id == "enabled" }))
+            await host.query(url: personal, toolOverrides: excluded)
+            XCTAssertEqual(draft.results(in: host, demo: true).count, 2)
+            await host.query(url: example, toolOverrides: excluded, useDemoFallback: true)
+            let rows = draft.results(in: host, demo: true)
+            let dns = try XCTUnwrap(HostOnboardingStep.email.resultSection(in: rows)?.sectionModel)
+            XCTAssertTrue(host.resultSections.contains { $0.sectionModel === dns })
+            XCTAssertTrue(try XCTUnwrap(dns.querySettings).isEnabled)
+
+            CacheTestProtocol.mode = .expired
+            await host.query(url: example, useDemoFallback: true) { outcome in
+                XCTAssertFalse(outcome.errors.isEmpty)
+            }
+            let retried = draft.results(in: host, demo: true)
+            XCTAssertEqual(retried.map(\.sectionModel.service.hostTool), [.urlParse])
+            XCTAssertNil(HostOnboardingStep.email.resultSection(in: retried))
+            draft.rememberExample(in: host)
+            await host.query(url: personal, toolOverrides: excluded)
+            XCTAssertEqual(draft.results(in: host, demo: true).map(\.sectionModel.service.hostTool), [.urlParse])
+        }
+    }
+
+    func testGuideKeepsTheWholeDemoAcrossPartialPersonalLookups() async throws {
+        try await withFixture {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let host = HostViewModel(defaults: defaults)
+            let draft = HostPageState(defaults: defaults)
+            host.sections = host.sections.filter { [.urlParse, .dns].contains($0.sectionModel.service.hostTool) }
+            let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+            let personal = try XCTUnwrap(CachedLookupPolicy.inputURL("example.net"))
+            await host.query(url: example, useDemoFallback: true)
+            var excluded = HostToolPreferences()
+            try excluded.set("0", for: .dns, option: XCTUnwrap(HostTool.dns.options.first { $0.id == "enabled" }))
+            for url in [example, personal] {
+                draft.rememberExample(in: host)
+                await host.query(url: url, toolOverrides: excluded)
+                let rows = draft.results(in: host, demo: true)
+                XCTAssertEqual(rows.count, 2)
+                XCTAssertEqual(HostOnboardingStep.email.resultSection(in: rows)?.sectionModel.latestQueriedUrl, example)
+            }
+        }
+    }
+
     func testBlockedLookupCannotMakePaidResultsEligibleForTheGuide() async throws {
         try await withFixture {
             let suite = UUID().uuidString
