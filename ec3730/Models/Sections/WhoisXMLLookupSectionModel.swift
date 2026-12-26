@@ -44,11 +44,8 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
                 Image(uiImage: image).resizable().scaledToFit()
                     .accessibilityLabel("Website screenshot")
             ))]
-        } else {
+        } else if hasRecords(object) {
             content = Self.rows(object)
-            if content.isEmpty {
-                content = [.row(title: String(localized: "Results"), content: String(localized: "No records found"))]
-            }
         }
         let saved = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
         latestData = saved
@@ -63,8 +60,9 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
         let requestID = UUID()
         latestRequestID = requestID
         reset()
-        guard let url, let rawHost = url.host, !rawHost.isEmpty,
-              ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { throw URLError(.badURL) }
+        guard let url, let rawHost = CachedLookupPolicy.supportedHost(for: url) else {
+            throw URLError(.badURL)
+        }
         latestQueriedUrl = url
         latestQueryDate = .now
         guard canQuery(url: url) else { throw MoreStoreKitError.NotPurchased }
@@ -101,6 +99,28 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
             }
             return String(cString: value)
         }.value
+    }
+
+    /// Counts and query metadata do not turn an empty record collection into a result.
+    private func hasRecords(_ object: Any) -> Bool {
+        guard let payload = object as? [String: Any] else { return Self.hasValues(object) }
+        let result = payload["result"] as? [String: Any]
+        let records: Any? = switch api {
+        case .discovery, .reverseWhois: payload["domainsList"]
+        case .subdomains: result?["records"]
+        case .reverseIP, .reverseMX, .reverseNS, .reverseDNS: payload["result"]
+        case .sslCertificates: payload["certificates"]
+        case .ipNetblocks: result?["inetnums"] ?? result?["records"]
+        default: nil
+        }
+        return Self.hasValues(records ?? object)
+    }
+
+    /// Empty containers and null values have no records to display.
+    private static func hasValues(_ value: Any) -> Bool {
+        if let object = value as? [String: Any] { return object.values.contains(where: hasValues) }
+        if let array = value as? [Any] { return array.contains(where: hasValues) }
+        return !(value is NSNull)
     }
 
     @MainActor

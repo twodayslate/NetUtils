@@ -160,6 +160,97 @@ final class ScheduledQueryTests: XCTestCase {
         }
     }
 
+    func testInvalidScheduleIsRejectedBeforeBilling() async throws {
+        var query = makeQuery(tools: [.dns, .sslCertificates])
+        let store = makeStore { _ in
+            XCTFail("Invalid schedule ran")
+            return .failed
+        }
+        for input in ["htps://example.com", "https://example.com%20/", "https://example.com:99999",
+                      "https://192.168.1.999", "https://https//example.com", "https://HTTP//example.org",
+                      "https://[fe80::1%25en0%20]/"] {
+            query.url = try XCTUnwrap(URL(string: input))
+            XCTAssertFalse(store.save(query), input)
+            let result = await ScheduledQueryRunner.run(query, loadBalance: {
+                XCTFail("Invalid schedule checked credits")
+                return nil
+            }, availableModels: {
+                XCTFail("Invalid schedule reached tool selection")
+                return []
+            }, saveResults: { _, _ in XCTFail("Invalid schedule saved history") })
+            XCTAssertEqual(result, .invalidURL, input)
+        }
+        XCTAssertTrue(store.queries.isEmpty)
+    }
+
+    func testReloadOnlyPausesMalformedTargets() throws {
+        var valid = makeQuery()
+        valid.url = try XCTUnwrap(URL(string: "http://[fe80::1%25en0]:8080/status"))
+        let inputs = ["https://[fe80::1%25en0%20]/", "https://192.168.1.999", "https://https//example.com"]
+        let invalid = try inputs.map { input in
+            var query = makeQuery(tools: [.dns])
+            query.url = try XCTUnwrap(URL(string: input))
+            return query
+        }
+        try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try JSONEncoder().encode([valid] + invalid).write(to: storageURL)
+
+        let store = makeStore { _ in .completed }
+        XCTAssertEqual(store.queries.map(\.id), ([valid] + invalid).map(\.id))
+        XCTAssertEqual(store.queries.filter(\.isEnabled), [valid])
+        for query in invalid {
+            XCTAssertFalse(store.save(query))
+        }
+        XCTAssertTrue(store.save(valid))
+    }
+
+    func testLegacyInvalidSchedulePausesBeforeWakeAndClearsOverdueReminders() async throws {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let center = ScheduledReminderTestCenter()
+        defaults.set(true, forKey: ScheduledQueryNotifications.reminderEnabledKey)
+        let notifications = ScheduledQueryNotifications(defaults: defaults, client: center.client,
+                                                        now: { now })
+        var invalid = makeQuery(tools: [.dns], frequency: .daily)
+        invalid.url = try XCTUnwrap(URL(string: "htps://example.com"))
+        invalid.nextRun = now.addingTimeInterval(-60)
+        invalid.lastAttempt = now.addingTimeInterval(-86460)
+        invalid.lastResult = .invalidURL
+        var valid = makeQuery()
+        valid.nextRun = now.addingTimeInterval(3600)
+        let previousID = ScheduledQueryNotifications.reminderID(for: invalid)
+        let validID = ScheduledQueryNotifications.reminderID(for: valid)
+        await notifications.updateReminders(for: [invalid, valid]).value
+        XCTAssertEqual(Set(center.pending.keys), [previousID, validID])
+
+        try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try JSONEncoder().encode([invalid, valid]).write(to: storageURL)
+        var nextWake: Date?
+        let store = ScheduledQueryStore(storageURL: storageURL, execute: { _ in
+            XCTFail("Invalid schedule reached the runner")
+            return .failed
+        }, notify: { _ in XCTFail("Invalid schedule sent a notification") }, scheduleBackground: { queries in
+            nextWake = queries.filter(\.isEnabled).map(\.nextRun).min()
+        }, updateReminders: { notifications.updateReminders(for: $0) })
+        var paused = invalid
+        paused.isEnabled = false
+        XCTAssertEqual(store.queries, [paused, valid])
+        _ = await store.runDueQueries(now: now)
+        XCTAssertEqual(store.queries, [paused, valid])
+        XCTAssertEqual(nextWake, valid.nextRun)
+        XCTAssertEqual(Set(center.pending.keys), [validID])
+        XCTAssertFalse(store.save(invalid), "An existing invalid URL cannot be re-enabled")
+
+        invalid.url = try XCTUnwrap(URL(string: "https://example.org:8443"))
+        invalid.nextRun = now.addingTimeInterval(7200)
+        XCTAssertTrue(store.save(invalid))
+        XCTAssertTrue(try XCTUnwrap(store.queries.first).isEnabled)
+        await notifications.updateReminders(for: store.queries).value
+        let correctedID = ScheduledQueryNotifications.reminderID(for: invalid)
+        XCTAssertEqual(Set(center.pending.keys), [validID, correctedID])
+    }
+
     func testEmptyUnavailableAndInsufficientBalanceIssueNoQueriesAndSaveNoHistory() async {
         let query = makeQuery(tools: [.whois, .urlParse])
         let section = ScheduledTestSection(tool: .whois)
@@ -329,7 +420,9 @@ final class ScheduledQueryTests: XCTestCase {
     func testErrorsAndHistoryFailureHaveDistinctResults() async {
         let section = ScheduledTestSection(tool: .urlParse)
         section.shouldFail = true
-        let partial = await ScheduledQueryRunner.run(makeQuery(), loadBalance: { 1 }, availableModels: { [section] }, saveResults: { _, _ in })
+        let partial = await ScheduledQueryRunner.run(makeQuery(), loadBalance: { 1 }, availableModels: { [section] }, saveResults: { sections, _ in
+            XCTAssertEqual((sections.first?.lookupFailure as? URLError)?.code, .notConnectedToInternet)
+        })
         XCTAssertEqual(partial, .completedWithErrors)
         section.shouldFail = false
         let unsaved = await ScheduledQueryRunner.run(makeQuery(), loadBalance: { 1 }, availableModels: { [section] }, saveResults: { _, _ in throw URLError(.cannotWriteToFile) })

@@ -5,9 +5,11 @@ struct HostLookupBarView: View {
     var defaultText: String
     var isQuerying: Bool
     var creditBalance: Int?
+    var hasValidURL = true
     var isServerCached = false
     var usesOnlyFreeTools = false
     var isOnboardingDemo = false
+    var sharesRowWithGuide = false
     var welcomeFlow: HostOnboardingFlow?
     @Binding var queryButtonIsReady: Bool
     @Binding var focusRequest: UUID?
@@ -47,8 +49,9 @@ struct HostLookupBarView: View {
         creditTools.reduce(0) { $0 + $1.normalCredits }
     }
 
-    private var canAffordLookup: Bool {
-        maximumCreditCost == 0 || creditBalance.map { $0 >= maximumCreditCost } == true
+    private var canSubmit: Bool {
+        // Invalid queries go straight to validation, before any credit check.
+        !hasValidURL || maximumCreditCost == 0 || creditBalance.map { $0 >= maximumCreditCost } == true
     }
 
     private var welcomeAnimation: Animation {
@@ -62,6 +65,12 @@ struct HostLookupBarView: View {
                 HostWelcomeActions(flow: welcomeFlow, transitionNamespace: actionTransition, continueGuide: advanceWelcome)
             } else {
                 queryControls
+            }
+        }
+        .onChange(of: isOnboardingDemo) { _, locked in
+            if locked {
+                focusRequest = nil
+                isFocused = false
             }
         }
         .animation(welcomeAnimation, value: welcomeFlow != nil)
@@ -94,7 +103,7 @@ struct HostLookupBarView: View {
                     .submitLabel(.go)
                     .focused($isFocused)
                     .task(id: focusRequest) {
-                        guard focusRequest != nil else { return }
+                        guard focusRequest != nil, !isOnboardingDemo else { return }
                         // The onboarding page can be replaced during this handoff.
                         // Request focus after the field has joined the new hierarchy.
                         await Task.yield()
@@ -205,13 +214,18 @@ struct HostLookupBarView: View {
                     .glassEffectTransition(reduceMotion ? .materialize : .identity)
                     .matchedGeometryEffect(id: "host-primary-action-frame", in: actionTransition,
                                            properties: reduceMotion ? [] : .frame)
-                    .disabled(!canAffordLookup)
+                    .disabled(!canSubmit)
                     .accessibilityIdentifier("host-query-submit")
-                    .accessibilityHint(isOnboardingDemo ? Text("Run the free example.com demo to continue onboarding") : Text("Run the selected tools for this URL"))
+                    .accessibilityHint(isOnboardingDemo
+                        ? Text("Run the free example.com demo")
+                        : Text("Run the selected tools for this URL"))
                     .anchorPreference(key: HostDemoLookupBounds.self, value: .bounds) { [.button: $0] }
                 }
                 .frame(maxWidth: stacksActions ? .infinity : nil, alignment: .trailing)
             }
+            // In the narrow landscape column the actions must fit in one row above
+            // the keyboard. The URL field keeps the reader's preferred text size.
+            .dynamicTypeSize(...(sharesRowWithGuide ? DynamicTypeSize.xxLarge : .accessibility5))
             .padding(.leading, 14)
         }
         .task {
@@ -239,7 +253,7 @@ struct HostLookupBarView: View {
     private func submit() {
         guard !isQuerying else { return }
         isFocused = false
-        guard canAffordLookup else {
+        guard canSubmit else {
             showCreditSummary = true
             return
         }

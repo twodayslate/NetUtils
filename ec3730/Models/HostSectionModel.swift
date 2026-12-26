@@ -4,7 +4,72 @@ import SwiftUI
 
 class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
     @MainActor
-    @Published var content = [CopyCellType]()
+    @Published var content = [CopyCellType]() {
+        didSet { collapsedGroups.removeAll() }
+    }
+
+    /// Row paths are meaningful only within this result's current content.
+    @MainActor var collapsedGroups = Set<HostResultRowID>()
+
+    /// A guide snapshot and its source represent the same failed attempt.
+    private struct FailedAttempt {
+        let id = UUID()
+        let error: Error
+    }
+
+    @MainActor @Published private var failedAttempt: FailedAttempt?
+    @MainActor var lookupFailure: Error? { failedAttempt?.error }
+    @MainActor var failureID: UUID? { failedAttempt?.id }
+
+    @MainActor
+    var failureMessage: String? {
+        guard let lookupFailure else { return nil }
+        let reason = HostLookupFailure(lookupFailure)
+        if reason == .other || reason == .insufficientCredits {
+            return (lookupFailure as? LocalizedError)?.errorDescription
+                ?? (lookupFailure as NSError).userInfo[NSLocalizedDescriptionKey] as? String
+                ?? reason.errorDescription
+        }
+        return reason.errorDescription
+    }
+
+    @MainActor
+    var hasNoRecords: Bool {
+        latestData != nil && content.isEmpty
+    }
+
+    /// A completed response can be saved even when it has nothing to show in the guide.
+    @MainActor
+    var isExampleResult: Bool {
+        latestData != nil && !content.isEmpty
+            && CachedLookupPolicy.target(for: latestQueriedUrl, configuration: querySettings) != nil
+    }
+
+    /// Keep empty and failed attempts in guide snapshots so their status stays visible.
+    @MainActor
+    var isExampleAttempt: Bool {
+        (latestData != nil || lookupFailure != nil) && CachedLookupPolicy.target(for: latestQueriedUrl, configuration: querySettings) != nil
+    }
+
+    @MainActor
+    func recordFailure(_ error: Error, for url: URL?) {
+        reset()
+        latestQueriedUrl = url
+        latestQueryDate = .now
+        failedAttempt = FailedAttempt(error: error)
+    }
+
+    @MainActor
+    func copyResult(from source: HostSectionModel) {
+        content = source.content
+        collapsedGroups = source.collapsedGroups
+        dataToCopy = source.dataToCopy
+        latestData = source.latestData
+        latestQueriedUrl = source.latestQueriedUrl
+        latestQueryDate = source.latestQueryDate
+        querySettings = source.querySettings
+        failedAttempt = source.failedAttempt
+    }
 
     @MainActor
     @Published var isVisible = false
@@ -139,7 +204,11 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
         for service in availableModels() {
             if result.service == service.service.name {
                 do {
-                    _ = try service.configure(with: result.data)
+                    if let failure = result.failure {
+                        service.failedAttempt = FailedAttempt(error: failure)
+                    } else {
+                        _ = try service.configure(with: result.data)
+                    }
                     service.latestQueriedUrl = group.url
                     service.latestQueryDate = group.date
                     return service
@@ -172,6 +241,7 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
     /// this must be called in the main queue
     @MainActor
     func reset() {
+        if failedAttempt != nil { failedAttempt = nil }
         dataToCopy = nil
         content.removeAll()
         latestData = nil

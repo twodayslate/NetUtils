@@ -13,6 +13,9 @@ struct HostResultsList: UIViewControllerRepresentable {
     var bottomOverlayHeight: CGFloat
     var bottomEdgeInteraction: UIScrollEdgeElementContainerInteraction
     var isCoveredByOnboarding = false
+    var guideStep: HostOnboardingStep?
+    var guidePin: HostOnboardingPin = .bottom
+    var guideHeight: CGFloat = 0
     @Environment(\.selectedScreen) private var selectedScreen
 
     func makeUIViewController(context _: Context) -> HostResultsController {
@@ -58,7 +61,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     }
 
     private struct SectionState: Equatable {
-        var model: ObjectIdentifier
+        var resultID: HostViewSection.ResultID
         var expanded: Bool
         var canQuery: Bool
         var creditCost: Int
@@ -74,7 +77,6 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     private var sectionStates: [String: SectionState] = [:]
     private var changedContent: Set<String> = []
     private var changedItems: Set<Item> = []
-    private var collapsed: Set<HostResultRowID> = []
     private var measuredHeights: [Item: CGFloat] = [:]
     private var measuredWidth: CGFloat = 0
     private var subscriptions: [String: AnyCancellable] = [:]
@@ -82,6 +84,10 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     private var storeSubscription: AnyCancellable?
     private var subscribedModels: [String: ObjectIdentifier] = [:]
     private var refreshScheduled = false
+    private var guideSection: String?
+    private var pendingGuideScroll = false
+    private var guideAnchor: Item?
+    private var guideSizing: AnyCancellable?
 
     override func loadView() {
         view = UIView()
@@ -117,10 +123,15 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
 
     func update(_ configuration: HostResultsList, selectedScreen: Binding<ScreenId>) {
         loadViewIfNeeded()
+        if self.configuration?.guideStep != configuration.guideStep {
+            guideAnchor = nil
+            pendingGuideScroll = true
+        }
         self.configuration = configuration
         // SwiftUI manages the controller's root view. Keep the table and its scroll
         // position, but detach it so covered cells cannot receive accessibility focus.
         if configuration.isCoveredByOnboarding {
+            guideSizing = nil
             if table.superview != nil {
                 setContentScrollView(nil, for: .all)
                 table.removeFromSuperview()
@@ -158,7 +169,6 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     private func contentDidChange(in section: String) {
         cachedRows[section] = nil
         changedContent.insert(section)
-        collapsed = collapsed.filter { $0.section != section }
         measuredHeights = measuredHeights.filter { item, _ in
             if case let .result(id) = item { return id.section != section }
             return item != .header(section) && item != .purchase(section)
@@ -183,6 +193,16 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         var nextStates: [String: SectionState] = [:]
         var reconfigure = changedItems
         changedItems.removeAll()
+        let target = configuration.guideStep?.resultSection(in: configuration.sections)?.id
+        if guideSection != target {
+            if let guideSection { reconfigure.insert(.header(guideSection)) }
+            if let target { reconfigure.insert(.header(target)) }
+            guideSection = target
+            guideAnchor = nil
+            pendingGuideScroll = true
+        }
+        updateGuideInsets(height: configuration.guideHeight, pin: configuration.guidePin)
+        if pendingGuideScroll { view.setNeedsLayout() }
         let defaults = HostToolPreferences.load(from: .standard)
         rows.removeAll(keepingCapacity: true)
         #if DEBUG
@@ -199,13 +219,14 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         for section in configuration.sections {
             snapshot.appendSections([section.id])
             snapshot.appendItems([.header(section.id)])
-            let expanded = UserDefaults.standard.object(forKey: HostViewSection.expansionKey(section.sectionModel)) as? Bool ?? true
+            let expanded = section.isReplay ? section.isExpanded :
+                UserDefaults.standard.object(forKey: HostViewSection.expansionKey(section.sectionModel)) as? Bool ?? true
             let model = section.sectionModel
             let settings = model.service.hostTool.map {
                 configuration.toolOverrides.configuration(for: $0, inheriting: defaults)
             }
             let canQuery = model.usesFreeCache(for: configuration.lookupURL, configuration: settings) || model.canQuery
-            let state = SectionState(model: ObjectIdentifier(model), expanded: expanded, canQuery: canQuery,
+            let state = SectionState(resultID: section.resultID, expanded: expanded, canQuery: canQuery,
                                      creditCost: model.creditCost(for: configuration.lookupURL, configuration: settings))
             nextStates[section.id] = state
             if let previous = sectionStates[section.id], previous != state {
@@ -213,12 +234,12 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 reconfigure.insert(.purchase(section.id))
                 measuredHeights[.header(section.id)] = nil
                 measuredHeights[.purchase(section.id)] = nil
-                if previous.model != state.model {
+                if previous.resultID != state.resultID {
                     cachedRows[section.id] = nil
                     changedContent.insert(section.id)
                 }
             }
-            guard expanded else { continue }
+            guard expanded, model.lookupFailure == nil, !model.hasNoRecords else { continue }
             if !canQuery, model.content.isEmpty, model.dataFeed is DataFeedPurchaseProtocol {
                 snapshot.appendItems([.purchase(section.id)])
             } else {
@@ -226,7 +247,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 if let cached = cachedRows[section.id] {
                     flattened = cached
                 } else {
-                    flattened = HostResultRow.flattened(model.content, section: section.id, collapsed: collapsed)
+                    flattened = HostResultRow.flattened(model.content, section: section.id, collapsed: model.collapsedGroups)
                     cachedRows[section.id] = flattened
                 }
                 for row in flattened { rows[row.id] = row }
@@ -261,6 +282,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         HostScrollDiagnostics.recordCellConfiguration()
         cell.selectionStyle = .none
         cell.accessoryType = .none
+        cell.accessibilityIdentifier = nil
         cell.backgroundColor = .secondarySystemGroupedBackground
         var content: AnyView
         switch item {
@@ -274,7 +296,18 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 .accessibilityIdentifier(item == .start ? "host-scroll-start" : "host-scroll-end"))
         case let .header(id):
             guard let section = sections[id] else { return }
-            content = configuration.header(section)
+            if id == guideSection {
+                cell.accessibilityIdentifier = "host-guide-highlight"
+                content = AnyView(configuration.header(section).overlay {
+                    RoundedRectangle(cornerRadius: 23)
+                        .fill(Color.accentColor.opacity(0.09))
+                        .strokeBorder(Color.accentColor.opacity(0.8), lineWidth: 1.5)
+                        .padding(3)
+                        .allowsHitTesting(false)
+                })
+            } else {
+                content = configuration.header(section)
+            }
         case let .purchase(id):
             guard let section = sections[id], let feed = section.sectionModel.dataFeed as? DataFeedPurchaseProtocol else { return }
             let model = section.sectionModel
@@ -292,16 +325,18 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 return
             }
             if case let .multiple(title, _) = row.value {
+                guard let section = sections[id.section] else { return }
+                let model = section.sectionModel
                 content = AnyView(HostResultGroupHeader(title: title, value: row.value,
-                                                        expanded: Binding(get: { [weak self] in
-                                                            self?.collapsed.contains(id) == false
+                                                        expanded: Binding(get: {
+                                                            !model.collapsedGroups.contains(id)
                                                         }, set: { [weak self] expanded in
-                                                            guard let self else { return }
-                                                            if expanded { collapsed.remove(id) } else { collapsed.insert(id) }
+                                                            guard let self, sections[id.section]?.sectionModel === model else { return }
+                                                            if expanded { model.collapsedGroups.remove(id) } else { model.collapsedGroups.insert(id) }
                                                             cachedRows[id.section] = nil
                                                             changedItems.insert(.result(id))
                                                             refresh()
-                                                        })))
+                                                        })).id(section.resultID))
             } else {
                 content = AnyView(row.value)
             }
@@ -374,13 +409,106 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         }
     }
 
+    /// Leave room for the card even when the step has no matching tool. Only a
+    /// change of page or target should take the reader back to a distant heading.
+    private func updateGuideInsets(height: CGFloat, pin: HostOnboardingPin) {
+        var insets = UIEdgeInsets.zero
+        if height > 0 {
+            insets.top = pin == .top ? height + 16 : 8
+            insets.bottom = pin == .bottom ? height + 16 : 0
+        }
+        guard table.contentInset != insets else { return }
+        let viewport = table.bounds.inset(by: table.adjustedContentInset)
+        let offset = table.contentOffset.y
+        table.contentInset = insets
+        guard !table.isTracking, !table.isDecelerating else { return }
+
+        let top = -table.adjustedContentInset.top
+        let bottom = max(top, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.height)
+        if viewport.minY <= 1 {
+            table.contentOffset.y = top
+        } else if viewport.maxY >= table.contentSize.height - 1 {
+            table.contentOffset.y = bottom
+        } else if let guideSection, let path = dataSource.indexPath(for: .header(guideSection)),
+                  let heading = table.cellForRow(at: path)?.frame, viewport.contains(heading) {
+            // Move only enough to keep a previously visible heading clear of the new pin.
+            let lower = heading.maxY - table.bounds.height + table.adjustedContentInset.bottom
+            let upper = heading.minY - table.adjustedContentInset.top
+            table.contentOffset.y = min(max(lower, offset), upper)
+        } else {
+            table.contentOffset.y = min(max(top, offset), bottom)
+        }
+    }
+
+    /// Retain the first readable row by identity. A pixel offset drifts as the
+    /// table remeasures wrapped cells when rotating or resizing the window.
+    private func rememberReadingPosition() {
+        guard guideSection != nil else { return }
+        let viewport = table.bounds.inset(by: table.adjustedContentInset)
+        let path = table.indexPathsForVisibleRows?.first {
+            let row = table.rectForRow(at: $0)
+            return row.minY >= viewport.minY - 1 && row.minY < viewport.maxY
+        }
+        guideAnchor = path.flatMap { dataSource.itemIdentifier(for: $0) }
+    }
+
+    private func stopFollowingGuideHeading() {
+        guideAnchor = nil
+        pendingGuideScroll = false
+        guideSizing = nil
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        if measuredWidth != table.bounds.width {
+        let widthChanged = measuredWidth != table.bounds.width
+        if widthChanged {
             measuredWidth = table.bounds.width
             measuredHeights.removeAll()
+            if guideAnchor != nil { pendingGuideScroll = true }
+        }
+        // Navigate once after the snapshot and safe-area changes, then leave manual scrolling alone.
+        if pendingGuideScroll, table.superview != nil, !table.bounds.isEmpty {
+            pendingGuideScroll = false
+            guideSizing = nil
+            if let guideSection {
+                let anchor = guideAnchor ?? .header(guideSection)
+                guard let path = dataSource.indexPath(for: anchor) else { return }
+                guideAnchor = anchor
+                let distance = abs(table.rectForRow(at: path).minY - table.contentOffset.y)
+                if widthChanged || UIAccessibility.isReduceMotionEnabled {
+                    jumpToGuideAnchor(anchor, at: path)
+                } else if distance > table.bounds.height * 3 {
+                    // A long scroll through estimated row heights can overshoot after rotation.
+                    // Lay out the destination directly and fade between the two sections.
+                    UIView.transition(with: table, duration: 0.22, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                        self.jumpToGuideAnchor(anchor, at: path)
+                    }
+                } else {
+                    table.scrollToRow(at: path, at: .top, animated: true)
+                }
+            }
         }
         HostScrollDiagnostics.record(table)
+    }
+
+    private func jumpToGuideAnchor(_ anchor: Item, at path: IndexPath) {
+        table.scrollToRow(at: path, at: .top, animated: false)
+        table.layoutIfNeeded()
+        // Deferred row measurements can move the anchor after the jump. Keep it
+        // visible until the reader takes control, without relying on a fixed delay.
+        guideSizing = table.publisher(for: \.contentSize)
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, guideAnchor == anchor, !pendingGuideScroll,
+                      table.window != nil, !table.isTracking, !table.isDecelerating,
+                      let current = dataSource.indexPath(for: anchor) else { return }
+                let viewport = table.bounds.inset(by: table.adjustedContentInset)
+                let row = table.rectForRow(at: current)
+                if row.minY < viewport.minY - 1 || row.minY >= viewport.maxY {
+                    table.scrollToRow(at: current, at: .top, animated: false)
+                }
+            }
     }
 
     func tableView(_: UITableView, estimatedHeightForRowAt indexPath: IndexPath) -> CGFloat {
@@ -395,11 +523,24 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
     func tableView(_: UITableView, heightForHeaderInSection _: Int) -> CGFloat { 16 }
     func tableView(_: UITableView, heightForFooterInSection _: Int) -> CGFloat { .leastNormalMagnitude }
 
+    func scrollViewWillBeginDragging(_: UIScrollView) { stopFollowingGuideHeading() }
+    func scrollViewShouldScrollToTop(_: UIScrollView) -> Bool {
+        stopFollowingGuideHeading()
+        return true
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) { HostScrollDiagnostics.record(scrollView) }
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { HostScrollDiagnostics.record(scrollView, save: true) }
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        rememberReadingPosition()
+        HostScrollDiagnostics.record(scrollView, save: true)
+    }
+
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { HostScrollDiagnostics.record(scrollView, save: true) }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate { HostScrollDiagnostics.record(scrollView, save: true) }
+        if !decelerate {
+            rememberReadingPosition()
+            HostScrollDiagnostics.record(scrollView, save: true)
+        }
     }
 }
 

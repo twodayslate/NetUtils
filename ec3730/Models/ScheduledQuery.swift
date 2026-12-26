@@ -26,7 +26,8 @@ struct ScheduledQuery: Codable, Equatable, Identifiable {
     }
 
     enum RunResult: String, Codable {
-        case completed, completedWithErrors, completedWithCreditErrors, insufficientCredits, balanceUnavailable, failed, interrupted
+        case completed, completedWithErrors, completedWithCreditErrors
+        case insufficientCredits, balanceUnavailable, invalidURL, failed, interrupted
 
         var title: LocalizedStringResource {
             switch self {
@@ -35,6 +36,7 @@ struct ScheduledQuery: Codable, Equatable, Identifiable {
             case .completedWithCreditErrors: "Completed with credit errors"
             case .insufficientCredits: "Skipped: not enough credits"
             case .balanceUnavailable: "Skipped: credit balance unavailable"
+            case .invalidURL: "Skipped invalid URL"
             case .failed: "Could not save results"
             case .interrupted: "Interrupted"
             }
@@ -61,6 +63,10 @@ struct ScheduledQuery: Codable, Equatable, Identifiable {
     var lastResult: RunResult?
     /// Older schedules were saved when hosted tools on several other URLs were free.
     var reviewedExampleOnlyPricing: Bool? = true
+
+    var hasValidURL: Bool {
+        CachedLookupPolicy.supportedHost(for: url) != nil
+    }
 
     var needsPricingReview: Bool {
         guard reviewedExampleOnlyPricing != true, CachedLookupPolicy.wasRemovedFromFreeCache(url) else { return false }

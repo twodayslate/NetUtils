@@ -134,6 +134,17 @@ struct HostToolPreferences: RawRepresentable, Equatable {
 
     init() {}
 
+    /// Explicit values keep a replay independent of custom saved defaults, including exclusions.
+    static let demoReplay: Self = {
+        var preferences = Self()
+        for tool in HostTool.allCases {
+            for option in tool.options {
+                preferences.set(option.defaultValue, for: tool, option: option)
+            }
+        }
+        return preferences
+    }()
+
     init(rawValue: String) {
         tools = (try? JSONDecoder().decode([String: [String: String]].self, from: Data(rawValue.utf8))) ?? [:]
     }

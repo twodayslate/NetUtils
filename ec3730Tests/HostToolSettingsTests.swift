@@ -19,7 +19,7 @@ final class HostToolSettingsTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: HostToolPreferences.defaultsKey), saved.rawValue)
         XCTAssertEqual(draft.text, "")
 
-        draft.restartOnboarding()
+        draft.restartOnboarding(in: HostViewModel(defaults: defaults))
         XCTAssertEqual(draft.onboarding.step, .welcome)
         XCTAssertEqual(draft.onboarding.goal, .research)
         draft.onboarding.goal = nil
@@ -45,7 +45,7 @@ final class HostToolSettingsTests: XCTestCase {
             XCTAssertEqual(flow.stepNumber, 2)
             flow.advance()
             XCTAssertEqual(flow.step, .explore, "Continue must not run or bypass the manual demo")
-            flow.completeDemoLookup(url: example, hasResults: true)
+            flow.completeDemoLookup(url: example, hasResults: true, from: flow.navigationID)
             for (index, investigation) in route.enumerated() {
                 XCTAssertEqual(flow.step, investigation)
                 XCTAssertEqual(flow.stepNumber, index + 3)
@@ -84,7 +84,7 @@ final class HostToolSettingsTests: XCTestCase {
 
         defaults.set(true, forKey: HostOnboardingPreferences.showFullKey)
         let replay = HostPageState(defaults: defaults)
-        replay.restartOnboarding()
+        replay.restartOnboarding(in: HostViewModel(defaults: defaults))
         defaults.set(false, forKey: HostOnboardingPreferences.showFullKey)
         XCTAssertEqual(replay.onboarding.step, .welcome)
         XCTAssertEqual(replay.mode, .guided)
@@ -100,7 +100,7 @@ final class HostToolSettingsTests: XCTestCase {
         defaults.set(names, forKey: HostViewModel.hiddenToolsKey)
         let saved = preferences(.reputation, ["mode": "full"])
         defaults.set(saved.rawValue, forKey: HostToolPreferences.defaultsKey)
-        let model = HostViewModel(defaults: defaults)
+        let model = HostViewModel(defaults: defaults, demoCatalog: { [UrlParsedModel()] })
         let order = model.order
         XCTAssertTrue(model.sections.isEmpty)
 
@@ -119,25 +119,53 @@ final class HostToolSettingsTests: XCTestCase {
         XCTAssertEqual(model.order, order)
         XCTAssertEqual(model.savedToolPreferences, saved)
 
-        model.setToolVisibility(result.service.name, isVisible: false)
-        XCTAssertNil(model.demoFallback, "Hide must also dismiss a temporary result")
+        XCTAssertTrue(try XCTUnwrap(model.visibleResultSections.first).isReplay)
+        model.setToolVisibility(result.service.name, isVisible: false, inReplay: true)
+        XCTAssertTrue(model.visibleResultSections.isEmpty, "Hide must also dismiss a temporary result")
+        XCTAssertEqual(model.hiddenTools, names)
         await model.query(url: URL(string: "https://example.com/"), useDemoFallback: true)
-        model.setToolEnabled(result.service.name, isEnabled: false)
-        XCTAssertNil(model.demoFallback, "Disable must also dismiss a temporary result")
+        XCTAssertFalse(model.resultSections.first?.sectionModel === result)
+        XCTAssertEqual(model.visibleResultSections.count, 1)
+        model.setToolVisibility(result.service.name, isVisible: false, inReplay: true)
+        XCTAssertTrue(model.visibleResultSections.isEmpty)
         await model.query(url: URL(string: "https://example.com/"), useDemoFallback: true)
 
         await model.query(url: URL(string: "https://example.net/"))
-        XCTAssertNil(model.demoFallback, "Personal requests must clear the temporary demo result")
-        XCTAssertTrue(model.resultSections.isEmpty)
+        XCTAssertTrue(model.resultSections.isEmpty, "Personal requests must clear the temporary demo result")
         await model.query(url: URL(string: "https://example.net/"), useDemoFallback: true)
-        XCTAssertNil(model.demoFallback, "Fallback is restricted to the allowlisted example")
+        XCTAssertTrue(model.resultSections.isEmpty, "Fallback is restricted to the allowlisted example")
+    }
+
+    func testDemoRerunAfterRelaunchStartsVisibleAndExpandedWithoutChangingSavedTools() async throws {
+        let suite = "HostRerun.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let names = HostSectionModel.availableModels().map(\.service.name)
+        defaults.set(names, forKey: HostViewModel.disabledToolsKey)
+        defaults.set(names, forKey: HostViewModel.hiddenToolsKey)
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        let original = HostViewModel(defaults: defaults, demoCatalog: { [UrlParsedModel()] })
+        await original.query(url: example, useDemoFallback: true)
+        let relaunched = HostViewModel(defaults: defaults, demoCatalog: { [UrlParsedModel()] })
+        XCTAssertTrue(relaunched.willReplayDemo)
+        for _ in 0 ..< 2 {
+            await relaunched.query(url: example, useDemoFallback: true)
+            let section = try XCTUnwrap(relaunched.visibleReplaySections.first)
+            XCTAssertTrue(section.isExpanded)
+            section.isExpanded = false
+            XCTAssertFalse(section.isExpanded)
+            relaunched.setToolVisibility(section.sectionModel.service.name, isVisible: false, inReplay: true)
+            XCTAssertTrue(relaunched.visibleReplaySections.isEmpty)
+            XCTAssertEqual(relaunched.disabledTools, names)
+            XCTAssertEqual(relaunched.hiddenTools, names)
+        }
     }
 
     func testDemoWithEveryToolExcludedPreservesInclusionAndAvoidsDuplicateRows() async throws {
         let suite = "HostExcludedDemo.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let model = HostViewModel(defaults: defaults)
+        let model = HostViewModel(defaults: defaults, demoCatalog: { [UrlParsedModel()] })
         var options = HostToolPreferences()
         for tool in HostTool.allCases {
             try options.set("0", for: tool, option: XCTUnwrap(tool.options.first { $0.id == "enabled" }))
@@ -150,7 +178,8 @@ final class HostToolSettingsTests: XCTestCase {
         }
         XCTAssertEqual(model.resultSections.count, 1)
         XCTAssertEqual(model.visibleResultSections.count, 1)
-        XCTAssertNotNil(model.demoFallback?.sectionModel.latestData)
+        let fallback = try XCTUnwrap(model.visibleReplaySections.first?.sectionModel)
+        XCTAssertNotNil(fallback.latestData)
         XCTAssertTrue(model.sections.allSatisfy { $0.sectionModel.latestData == nil })
         XCTAssertEqual(model.sections.map(\.id), selection)
         XCTAssertEqual(model.savedToolPreferences, saved)
@@ -159,9 +188,10 @@ final class HostToolSettingsTests: XCTestCase {
         let local = UrlParsedModel()
         model.sections = [HostViewSection(model: model, sectionModel: local)]
         await model.query(url: URL(string: "https://example.com/"), useDemoFallback: true)
-        XCTAssertNil(model.demoFallback, "An enabled selection uses its own results")
-        XCTAssertTrue(model.resultSections.first?.sectionModel === local)
-        XCTAssertNotNil(local.latestData)
+        XCTAssertFalse(model.resultSections.first?.sectionModel === fallback, "An enabled selection uses its own results")
+        XCTAssertFalse(model.resultSections.first?.sectionModel === local)
+        XCTAssertNotNil(model.resultSections.first?.sectionModel.latestData)
+        XCTAssertNil(local.latestData)
     }
 
     func testDemoRequestKeepsPersonalTargetAndNextLookupOptionsSeparate() throws {
@@ -202,7 +232,7 @@ final class HostToolSettingsTests: XCTestCase {
         let reopened = HostPageState(defaults: defaults)
         XCTAssertEqual(reopened.mode, .dismissed)
         XCTAssertEqual(reopened.onboardingReplay, 3)
-        reopened.restartOnboarding()
+        reopened.restartOnboarding(in: HostViewModel(defaults: defaults))
         XCTAssertEqual(reopened.mode, .guided)
         XCTAssertEqual(reopened.onboarding.step, .welcome)
         XCTAssertEqual(HostPageState(defaults: defaults).mode, .guided)
@@ -229,20 +259,46 @@ final class HostToolSettingsTests: XCTestCase {
         let flow = HostOnboardingFlow()
         let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
         XCTAssertEqual(flow.step, .welcome)
-        flow.completeDemoLookup(url: example, hasResults: true)
+        flow.completeDemoLookup(url: example, hasResults: true, from: flow.navigationID)
         XCTAssertEqual(flow.step, .welcome, "A lookup must not bypass the goal question")
         flow.advance()
         XCTAssertEqual(flow.step, .explore)
-        flow.completeDemoLookup(url: example, hasResults: false)
+        flow.completeDemoLookup(url: example, hasResults: false, from: flow.navigationID)
         XCTAssertEqual(flow.step, .explore, "Failed lookups must stay on the demo page")
-        try flow.completeDemoLookup(url: XCTUnwrap(URL(string: "https://customer.example")), hasResults: true)
+        let personal = try XCTUnwrap(URL(string: "https://customer.example"))
+        flow.completeDemoLookup(url: personal, hasResults: true, from: flow.navigationID)
         XCTAssertEqual(flow.step, .explore, "Only the example.com demo advances onboarding")
-        flow.completeDemoLookup(url: example, hasResults: true)
+        flow.completeDemoLookup(url: example, hasResults: true, from: flow.navigationID)
         XCTAssertEqual(flow.step, .email)
         XCTAssertFalse(flow.previewsPaidData, "Show the basic results before inviting the paid preview")
         flow.step = .personalize
-        flow.completeDemoLookup(url: example, hasResults: true)
+        flow.completeDemoLookup(url: example, hasResults: true, from: flow.navigationID)
         XCTAssertEqual(flow.step, .personalize, "Repeating the demo must not rewind later steps")
+    }
+
+    func testDemoCompletionRespectsBackToWelcomeAndReturningToTheCaseStudy() throws {
+        let flow = HostOnboardingFlow()
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        flow.advance()
+        let origin = flow.navigationID
+        flow.goBack()
+        XCTAssertFalse(flow.completeDemoLookup(url: example, hasResults: true, from: origin))
+        XCTAssertEqual(flow.step, .welcome)
+        flow.advance()
+        XCTAssertFalse(flow.completeDemoLookup(url: example, hasResults: true, from: origin))
+        XCTAssertEqual(flow.step, .explore)
+    }
+
+    func testDemoRetryRefreshesComparisonsWithoutUndoingPiPBack() throws {
+        let flow = HostOnboardingFlow()
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        flow.step = .email
+        let origin = flow.navigationID
+        flow.goBack()
+        let comparison = flow.comparisonTaskID
+        XCTAssertFalse(flow.completeDemoLookup(url: example, hasResults: true, from: origin))
+        XCTAssertEqual(flow.step, .explore)
+        XCTAssertNotEqual(flow.comparisonTaskID, comparison)
     }
 
     func testOnboardingQueriesPreserveFreeToolsAndUseTheSameExample() async throws {
@@ -355,7 +411,8 @@ final class HostToolSettingsTests: XCTestCase {
         XCTAssertEqual(flow.step, .explore)
         flow.advance()
         XCTAssertEqual(flow.step, .explore, "The demo step requires a completed manual lookup")
-        try flow.completeDemoLookup(url: XCTUnwrap(CachedLookupPolicy.inputURL("example.com")), hasResults: true)
+        let example = try XCTUnwrap(CachedLookupPolicy.inputURL("example.com"))
+        flow.completeDemoLookup(url: example, hasResults: true, from: flow.navigationID)
         let stories: [(HostOnboardingStep, HostOnboardingTopic)] = [
             (.email, .dns), (.certificates, .security), (.infrastructure, .infrastructure), (.connections, .connections),
         ]

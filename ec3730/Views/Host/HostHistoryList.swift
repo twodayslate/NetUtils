@@ -116,18 +116,61 @@ private struct HostHistoryThreadRow: View {
                     .lineLimit(2)
                 Text("Latest: \(latest.date, format: dateFormat)")
                     .font(.subheadline)
-                Group {
-                    if latest.results.count == 1 {
-                        Text("1 result")
-                    } else {
-                        Text("\(latest.results.count) results")
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                HostSavedResultSummary(group: latest)
             }
             .padding(.vertical, 6)
         }
+    }
+}
+
+struct HostSavedResultSummary: View {
+    @ObservedObject var group: HostDataGroup
+    @State private var legacy: (id: NSManagedObjectID, counts: HostDataGroup.ResultCounts)?
+
+    var body: some View {
+        if let counts = group.resultCounts {
+            summary(counts)
+        } else {
+            HStack {
+                if let legacy, legacy.id == group.objectID {
+                    summary(legacy.counts)
+                } else {
+                    Text(verbatim: "—")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .task(id: group.objectID) {
+                let identifier = group.objectID
+                await group.observeLegacyResultCounts { legacy = (identifier, $0) }
+            }
+        }
+    }
+
+    private func summary(_ counts: HostDataGroup.ResultCounts) -> some View {
+        let (successes, failed) = counts
+        return HStack {
+            if successes > 0 || failed == 0 {
+                if successes == 1 {
+                    Text("1 result")
+                } else {
+                    Text("\(successes) results")
+                }
+            }
+            if failed > 0 {
+                Label {
+                    if successes == 0 {
+                        Text("Lookup failed")
+                    } else {
+                        Text("\(failed) failed")
+                    }
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
     }
 }
 

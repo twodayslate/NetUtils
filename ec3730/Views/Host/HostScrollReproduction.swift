@@ -1,5 +1,45 @@
 import SwiftUI
 
+#if DEBUG
+    final class HostDemoFixtureDiscovery: WhoisXMLLookupSectionModel {
+        required init() { super.init(api: .discovery) }
+
+        override func query(url address: URL? = nil) async throws -> Data {
+            latestQueriedUrl = address
+            latestQueryDate = .now
+            let data = Data(#"{"domainsCount":0,"domainsList":[]}"#.utf8)
+            return try configure(with: data) ?? data
+        }
+    }
+
+    /// Local-only second section for the guide's rerun UI test.
+    final class HostDemoFixtureDNS: LocalDnsModel {
+        override func query(url: URL? = nil) async throws -> Data {
+            latestQueriedUrl = url
+            latestQueryDate = .now
+            if ProcessInfo.processInfo.arguments.contains("Host-Demo-Offline") {
+                throw URLError(.notConnectedToInternet)
+            }
+            if ProcessInfo.processInfo.arguments.contains("Host-Demo-Empty-DNS") {
+                return try configure(addresses: [])
+            }
+            if ProcessInfo.processInfo.arguments.contains("Host-Demo-Fail-After-Hide") {
+                // Keep the rerun in flight until the UI test changes the filter.
+                let parser = HostTool.urlParse.serviceName
+                for await hidden in HostViewModel.shared.$hiddenReplayTools.values
+                    where hidden.contains(parser) {
+                    throw DNSResolverError.timeout
+                }
+                throw CancellationError()
+            }
+            if ProcessInfo.processInfo.arguments.contains("Host-Demo-DNS-Failure") {
+                throw DNSResolverError.timeout
+            }
+            return try configure(addresses: ["192.0.2.1"])
+        }
+    }
+#endif
+
 /// Opt-in diagnostics using the real discovery parser and host card hierarchy.
 /// Launch a Debug build with UI-Testing Host-Scroll-Repro. No lookup is submitted.
 enum HostScrollReproduction {
@@ -18,7 +58,9 @@ enum HostScrollReproduction {
             guard isEnabled else { return }
             let host = HostViewModel.shared
             let parsed = UrlParsedModel()
-            _ = try? parsed.configure(url: URL(string: "https://google.com/")!)
+            let url = URL(string: includesAllCards ? "https://example.com/" : "https://google.com/")!
+            _ = try? parsed.configure(url: url)
+            parsed.latestQueriedUrl = url
             let discovery = WhoisXMLLookupSectionModel(api: .discovery)
             let domains = (1 ... 500).map { index in
                 let labels = index.isMultiple(of: 5)

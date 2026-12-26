@@ -39,7 +39,8 @@ final class ScheduledQueryStore {
         do {
             queries = try JSONDecoder().decode([ScheduledQuery].self, from: Data(contentsOf: storageURL))
             // Apply before the first foreground or background wake, even if storage is read-only.
-            for index in queries.indices where queries[index].needsPricingReview {
+            for index in queries.indices
+                where !queries[index].hasValidURL || queries[index].needsPricingReview {
                 queries[index].isEnabled = false
             }
         } catch CocoaError.fileReadNoSuchFile {
@@ -52,6 +53,7 @@ final class ScheduledQueryStore {
 
     @discardableResult
     func save(_ query: ScheduledQuery) -> Bool {
+        guard query.hasValidURL else { return false }
         var query = query
         if query.isEnabled { query.reviewedExampleOnlyPricing = true }
         var updated = queries
