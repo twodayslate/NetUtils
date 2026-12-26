@@ -21,6 +21,13 @@ public class HostDataGroup: NSManagedObject, Identifiable {
 extension HostDataGroup {
     var isAvailable: Bool { !isDeleted && managedObjectContext != nil }
 
+    @MainActor
+    convenience init?(context: NSManagedObjectContext, url: URL, sections: [HostSectionModel]) {
+        let results = Set(sections.compactMap { HostData(context: context, section: $0) })
+        guard !results.isEmpty else { return nil }
+        self.init(context: context, url: url, data: results)
+    }
+
     static func queriesRequest(for address: URL) -> NSFetchRequest<HostDataGroup> {
         let request = fetchAllRequest()
         request.predicate = NSPredicate(format: "url == %@", address as NSURL)
@@ -77,7 +84,13 @@ extension HostDataGroup {
             }
             return $0.date < $1.date
         }
-        return ordered.reduce(into: [:]) { $0[$1.service] = $1.data }
+        return ordered.reduce(into: [:]) { values, result in
+            if let failure = result.failure {
+                values[result.service] = Data(String(localized: "Lookup failed — \(failure.localizedDescription)").utf8)
+            } else {
+                values[result.service] = result.data
+            }
+        }
     }
 
     /// ❇️ The @FetchRequest property wrapper in the ContentView will call this function

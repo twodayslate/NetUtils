@@ -329,7 +329,9 @@ final class ScheduledQueryTests: XCTestCase {
     func testErrorsAndHistoryFailureHaveDistinctResults() async {
         let section = ScheduledTestSection(tool: .urlParse)
         section.shouldFail = true
-        let partial = await ScheduledQueryRunner.run(makeQuery(), loadBalance: { 1 }, availableModels: { [section] }, saveResults: { _, _ in })
+        let partial = await ScheduledQueryRunner.run(makeQuery(), loadBalance: { 1 }, availableModels: { [section] }, saveResults: { sections, _ in
+            XCTAssertEqual((sections.first?.lookupFailure as? URLError)?.code, .notConnectedToInternet)
+        })
         XCTAssertEqual(partial, .completedWithErrors)
         section.shouldFail = false
         let unsaved = await ScheduledQueryRunner.run(makeQuery(), loadBalance: { 1 }, availableModels: { [section] }, saveResults: { _, _ in throw URLError(.cannotWriteToFile) })

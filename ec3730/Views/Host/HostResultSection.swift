@@ -37,9 +37,7 @@ struct HostResultSection: View, Equatable, Identifiable, Hashable {
                           },
                           label: {
                               HStack(alignment: .center) {
-                                  HostServiceTitle(serviceName: sectionModel.title,
-                                                   sourceName: sectionModel.sourceLabel)
-                                      .font(.headline).padding()
+                                  HostResultTitle(sectionModel: sectionModel, isExpanded: isExpanded)
                                   Spacer()
                               }
                           })

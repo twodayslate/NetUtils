@@ -116,18 +116,41 @@ private struct HostHistoryThreadRow: View {
                     .lineLimit(2)
                 Text("Latest: \(latest.date, format: dateFormat)")
                     .font(.subheadline)
-                Group {
-                    if latest.results.count == 1 {
-                        Text("1 result")
-                    } else {
-                        Text("\(latest.results.count) results")
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                HostSavedResultSummary(group: latest)
             }
             .padding(.vertical, 6)
         }
+    }
+}
+
+struct HostSavedResultSummary: View {
+    @ObservedObject var group: HostDataGroup
+
+    var body: some View {
+        let failed = group.results.count { $0.failure != nil }
+        let successes = group.results.count - failed
+        HStack {
+            if successes > 0 || failed == 0 {
+                if successes == 1 {
+                    Text("1 result")
+                } else {
+                    Text("\(successes) results")
+                }
+            }
+            if failed > 0 {
+                Label {
+                    if successes == 0 {
+                        Text("Lookup failed")
+                    } else {
+                        Text("\(failed) failed")
+                    }
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
     }
 }
 

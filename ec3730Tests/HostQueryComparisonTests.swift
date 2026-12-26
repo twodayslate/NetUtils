@@ -84,6 +84,48 @@ final class HostQueryComparisonTests: XCTestCase {
 
 @MainActor
 final class HostQueryHistoryTests: XCTestCase {
+    func testFailedToolsSurviveReloadWithoutSavingProviderDetailsOrStaleResults() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let url = try XCTUnwrap(URL(string: "https://example.com"))
+        let parser = UrlParsedModel()
+        _ = try parser.configure(url: url)
+        let dns = LocalDnsModel()
+        _ = try dns.configure(addresses: ["192.0.2.1"])
+        let success = try XCTUnwrap(HostDataGroup(context: context, url: url, sections: [parser, dns]))
+        let previous = success.savedQueryResults
+        dns.recordFailure(URLError(.timedOut), for: url)
+        let mixed = try XCTUnwrap(HostDataGroup(context: context, url: url, sections: [parser, dns]))
+        parser.recordFailure(NSError(domain: "provider", code: 1, userInfo: [NSLocalizedDescriptionKey: "private token"]), for: url)
+        let failed = try XCTUnwrap(HostDataGroup(context: context, url: url, sections: [parser, dns]))
+        XCTAssertNil(HostDataGroup(context: context, url: url, sections: [UrlParsedModel()]))
+        try context.save()
+        let mixedID = mixed.objectID
+        let failedID = failed.objectID
+        context.reset()
+
+        let restored = try XCTUnwrap(context.existingObject(with: mixedID) as? HostDataGroup)
+        let change = HostQueryComparison(earlier: previous, later: restored.savedQueryResults)
+        XCTAssertEqual(change.changedServiceCount, 1)
+        let changed = try XCTUnwrap(change.services.first(where: \.hasChanges))
+        XCTAssertEqual(changed.availability, .both)
+        XCTAssertEqual(changed.service, dns.service.name)
+        XCTAssertTrue(try XCTUnwrap(changed.fields.first?.later).contains("Lookup failed"))
+        let group = try XCTUnwrap(context.existingObject(with: failedID) as? HostDataGroup)
+        XCTAssertEqual(group.results.count, 2)
+        for row in group.results {
+            XCTAssertFalse(String(decoding: row.data, as: UTF8.self).contains("private token"))
+            let tool = try XCTUnwrap(HostSectionModel.configure(with: row, group: group))
+            XCTAssertEqual(tool.latestQueriedUrl, url)
+            XCTAssertEqual(tool.latestQueryDate, group.date)
+            XCTAssertTrue(tool.content.isEmpty)
+            XCTAssertNil(tool.latestData)
+            XCTAssertNil(tool.dataToCopy)
+            XCTAssertEqual(row.failure, row.service == dns.service.name ? .timeout : .other)
+            XCTAssertEqual(tool.failureMessage, row.failure?.errorDescription)
+        }
+    }
+
     func testBaselineUsesExactURLAndOnlyEarlierDatesAfterReload() throws {
         let persistence = PersistenceController(inMemory: true)
         let context = persistence.container.viewContext

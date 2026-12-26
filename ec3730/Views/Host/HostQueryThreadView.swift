@@ -236,15 +236,7 @@ private struct HostQueryTimelineRow: View {
                     }
                     Text(lookup.date, format: .dateTime.hour().minute().second())
                         .font(.subheadline)
-                    Group {
-                        if lookup.results.count == 1 {
-                            Text("1 result")
-                        } else {
-                            Text("\(lookup.results.count) results")
-                        }
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    HostSavedResultSummary(group: lookup)
                 }
                 .padding(.vertical, 12)
                 Spacer(minLength: 0)

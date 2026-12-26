@@ -257,3 +257,37 @@ Hide both demo cards, close the guide, then reopen it from Filter Tools. The exi
 | Reviewed build | After |
 | --- | --- |
 | <img src="review-reopen-filters.png" alt="The reopened guide shows All Tools Hidden and asks to run example.com again" width="320"> | <img src="after-reopen-filters.png" alt="The reopened Email step highlights the saved IP address and offers Compare Free and Paid" width="320"> |
+
+## Reusing a lookup and saving failures
+
+These iPhone screenshots compare `2796af6` with the follow-up fixes. The tests use local responses.
+
+### Opening Host Guide during a lookup
+
+Start a regular `example.com` lookup, open Host Guide before it finishes and hide Parse URL in the guide. These screenshots show the personal results after closing the guide.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-pending-guide.png" alt="Closing the guide leaves all personal tools hidden" width="320"> | <img src="after-pending-guide.png" alt="Parse URL is still visible in the personal results" width="320"> |
+
+### Repeating an existing example
+
+With only Parse URL enabled, open the guide from an existing `example.com` result and advance to Email. Tap Lookup once. The guide now restores all tools on that first repeat. Reopening it also restores the original order of tools disabled for personal lookups.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-adopted-example.png" alt="The first repeat still shows only Parse URL" width="320"> | <img src="after-adopted-example.png" alt="Simple IP Lookup appears and is highlighted on the first repeat" width="320"> |
+
+### A lookup where every tool failed
+
+When Simple IP Lookup is the only tool and times out, History now flags the failed lookup.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-failed-history.png" alt="History says zero results" width="320"> | <img src="after-failed-history.png" alt="History marks the lookup as failed" width="320"> |
+
+Open that entry to see which tool failed and why. Older entries with no saved payloads show **No Saved Results** because the original failure details were never recorded.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-saved-timeout.png" alt="The saved lookup opens a blank results area" width="320"> | <img src="after-saved-timeout.png" alt="Simple IP Lookup shows Lookup failed and explains that the request timed out" width="320"> |

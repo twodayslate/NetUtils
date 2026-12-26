@@ -944,7 +944,6 @@ private struct HostPersonalizeStep: View {
 }
 
 struct HostFreeExampleButton: View {
-    var isQuerying = false
     let selectExample: (String) -> Void
 
     var body: some View {
@@ -954,7 +953,6 @@ struct HostFreeExampleButton: View {
             Label("Try example.com for Free", systemImage: "globe")
         }
         .frame(minHeight: 44)
-        .disabled(isQuerying)
         .accessibilityLabel("Try example.com for Free")
         .accessibilityIdentifier("host-use-example")
         .accessibilityHint("Run example.com with standard tool options at no credit cost")
@@ -1076,12 +1074,13 @@ struct HostOnboardingCompanion: View {
 
     private var usesCompactControls: Bool { compactControls || dynamicTypeSize.isAccessibilitySize }
     private var step: HostOnboardingStep { flow.step }
-    private var showsExample: Bool { !hasExampleResults && step != .welcome && step != .personalize }
+    private var showsExample: Bool { !isQuerying && !hasExampleResults && step != .welcome && step != .personalize }
     private var showsDetails: Bool { step != .personalize || usesOnlyFreeTools }
 
     private var message: LocalizedStringResource {
         switch step {
         case .welcome: "Tell us what brings you here so we can tailor your guide."
+        case .explore where isQuerying: "Waiting for lookup results…"
         case .explore: hasExampleResults ? "Explore the results for example.com." : "Run the free example.com lookup to start the case study."
         default: step.topic?.question ?? "Review your tools and credit estimate before Lookup."
         }
@@ -1195,7 +1194,7 @@ struct HostOnboardingCompanion: View {
                         .accessibilityIdentifier("host-companion-paid-tools")
                     }
                     if showsExample {
-                        HostFreeExampleButton(isQuerying: isQuerying, selectExample: selectExample)
+                        HostFreeExampleButton(selectExample: selectExample)
                             .buttonStyle(.bordered)
                             .accessibilityHint("Runs example.com for free. Repeat the demo to try every tool.")
                     }

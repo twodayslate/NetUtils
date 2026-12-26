@@ -62,6 +62,10 @@ struct HostView: View {
         isOnboardingDemo && draft.usesReplay(in: model)
     }
 
+    private var waitingForExample: Bool {
+        isOnboardingDemo && model.isQuerying && !showingReplay
+    }
+
     private var displayedTools: Binding<[HostViewSection]> {
         if showingReplay {
             return Binding(get: { model.replaySections ?? [] }, set: { model.replaySections = $0 })
@@ -100,6 +104,11 @@ struct HostView: View {
                               hasSubscription: store.owns(.credits), isQuerying: model.isQuerying,
                               enablePaidTools: enablePaidTools, viewPlans: { showCreditPlans = true },
                               focusDomain: enterOwnDomain, continueWithFreeTools: continueWithFreeTools)
+            } else if waitingForExample {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 32)
+                    .accessibilityLabel("Waiting for lookup results")
             } else if displayedTools.wrappedValue.isEmpty {
                 ContentUnavailableView {
                     Label("No Enabled Tools", systemImage: "wrench.and.screwdriver")
@@ -318,7 +327,7 @@ struct HostView: View {
                         showFullOnboarding = true
                     }
                 }
-                .disabled(showsStart)
+                .disabled(showsStart || waitingForExample)
             }
             ToolbarItem(placement: .navigationBarTrailing, content: {
                 Button {
@@ -472,8 +481,6 @@ struct HostView: View {
                     if startedInGuide, draft.onboarding.step != .explore || model.resultSections.contains(where: { $0.sectionModel.lookupFailure != nil }) {
                         resumeFromOnboarding()
                     }
-                } else {
-                    draft.toolOverrides = .init()
                 }
                 // Keep alerts for blocked lookups and errors the current table cannot show.
                 if !actualErrors.isEmpty, !showsStart {
@@ -482,18 +489,17 @@ struct HostView: View {
                         shown.contains(ObjectIdentifier($0.sectionModel)) ? nil : $0.sectionModel.lookupFailure
                     }
                 }
-                var datas = Set<HostData>()
-                for section in model.resultSections {
-                    if let str = section.sectionModel.dataToCopy, let data = str.data(using: .utf8) {
-                        datas.insert(HostData(context: PersistenceController.shared.container.viewContext, service: section.sectionModel.service, data: data))
-                    }
+                let context = PersistenceController.shared.container.viewContext
+                if HostDataGroup(context: context, url: url, sections: model.resultSections.map(\.sectionModel)) != nil {
+                    try? context.save()
                 }
-                let group = HostDataGroup(context: PersistenceController.shared.container.viewContext, url: url, data: datas)
-                try? group.managedObjectContext?.save()
             } else if wasShowingFullOnboarding {
                 showFullOnboarding = true
             }
 
+            if !request.isDemo {
+                draft.finishPersonalLookup(in: model, outcome: outcome)
+            }
             if !actualErrors.isEmpty {
                 errors = actualErrors
                 showErrors = true
@@ -684,9 +690,17 @@ final class HostPageState {
     /// Opening a new session resets temporary controls without issuing another lookup.
     func prepareGuide(in model: HostViewModel) {
         hasSavedExample = false
-        if model.lastLookupWasDemo, let replay = model.replaySections {
-            model.presentDemo(replay.map(\.sectionModel))
+        if model.lastLookupWasDemo {
+            model.resetDemoPresentation()
         } else if model.hasStartedLookup, !model.isQuerying {
+            rememberExample(in: model)
+        }
+    }
+
+    func finishPersonalLookup(in model: HostViewModel, outcome: HostViewModel.QueryOutcome) {
+        if case .completed = outcome { toolOverrides = .init() }
+        // The guide may have opened while these tools were still running.
+        if mode != .dismissed, model.hasStartedLookup, !usesReplay(in: model) {
             rememberExample(in: model)
         }
     }
@@ -721,10 +735,12 @@ final class HostPageState {
 
     func results(in model: HostViewModel, demo: Bool) -> [HostViewSection] {
         guard demo else { return model.personalResults }
-        guard model.hasStartedLookup else { return model.visibleResultSections }
         // A replay is authoritative, even if every tool failed. Never backfill
         // a missing result from an older demo or a personal example.com lookup.
         if usesReplay(in: model) { return model.visibleReplaySections }
+        // Wait for a complete snapshot before exposing any personal rows to guide actions.
+        guard !model.isQuerying else { return [] }
+        guard model.hasStartedLookup else { return model.visibleResultSections }
         // A regular lookup can already be showing eligible example.com rows.
         return model.visibleResultSections.filter(\.sectionModel.isExampleAttempt)
     }

@@ -7,6 +7,36 @@ extension EnvironmentValues {
     @Entry var hostToolCreditCost: Int?
 }
 
+struct HostResultTitle: View {
+    @ObservedObject var sectionModel: HostSectionModel
+    let isExpanded: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HostServiceTitle(serviceName: sectionModel.title,
+                             sourceName: sectionModel.sourceLabel)
+                .font(.headline)
+                .foregroundStyle(Color(uiColor: .label))
+            if let message = sectionModel.failureMessage {
+                Label {
+                    Text("Lookup failed").foregroundStyle(Color(uiColor: .label))
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+                .font(.subheadline.weight(.semibold))
+                if isExpanded {
+                    Text(verbatim: message)
+                        .font(.subheadline)
+                        .foregroundStyle(Color(uiColor: .secondaryLabel))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding()
+    }
+}
+
 struct HostViewSection: View, Equatable, Identifiable, Hashable {
     static func == (lhs: HostViewSection, rhs: HostViewSection) -> Bool {
         lhs.sectionModel.service.name == rhs.sectionModel.service.name
@@ -87,28 +117,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                           },
                           label: {
                               HStack(alignment: .center) {
-                                  VStack(alignment: .leading, spacing: 6) {
-                                      HostServiceTitle(serviceName: sectionModel.title,
-                                                       sourceName: sectionModel.sourceLabel)
-                                          .font(.headline)
-                                          .foregroundStyle(Color(uiColor: .label))
-                                      if let message = sectionModel.failureMessage {
-                                          Label {
-                                              Text("Lookup failed").foregroundStyle(Color(uiColor: .label))
-                                          } icon: {
-                                              Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                                          }
-                                          .font(.subheadline.weight(.semibold))
-                                          if isExpanded {
-                                              Text(verbatim: message)
-                                                  .font(.subheadline)
-                                                  .foregroundStyle(Color(uiColor: .secondaryLabel))
-                                                  .fixedSize(horizontal: false, vertical: true)
-                                          }
-                                      }
-                                  }
-                                  .multilineTextAlignment(.leading)
-                                  .padding()
+                                  HostResultTitle(sectionModel: sectionModel, isExpanded: isExpanded)
                                   Spacer()
                               }
                           })

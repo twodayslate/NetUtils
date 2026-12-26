@@ -62,6 +62,7 @@ class HostViewModel: ObservableObject {
     @Published var hiddenReplayTools = [String]()
     @Published var collapsedReplayTools = Set<String>()
     private let demoCatalog: @MainActor () -> [HostSectionModel]
+    private var demoTools = [HostSectionModel]()
 
     var willReplayDemo: Bool { hasRunDemo || defaults.bool(forKey: HostOnboardingPreferences.ranDemoKey) }
 
@@ -69,9 +70,17 @@ class HostViewModel: ObservableObject {
         (replaySections ?? []).filter { !hiddenReplayTools.contains($0.sectionModel.service.name) }
     }
 
-    /// A new guide session can reuse data, never the previous session's filters or order.
+    /// An eligible example adopted from a personal lookup counts as the first demo too.
     func presentDemo(_ tools: [HostSectionModel], hidden: [String] = []) {
-        replaySections = orderedTools(tools).map { HostViewSection(model: self, sectionModel: $0, isReplay: true) }
+        demoTools = tools
+        resetDemoPresentation(hidden: hidden)
+        hasRunDemo = true
+        defaults.set(true, forKey: HostOnboardingPreferences.ranDemoKey)
+    }
+
+    /// Rebuild from the original catalog order. Disabled tools have no entry in the personal order.
+    func resetDemoPresentation(hidden: [String] = []) {
+        replaySections = orderedTools(demoTools).map { HostViewSection(model: self, sectionModel: $0, isReplay: true) }
         hiddenReplayTools = hidden
         collapsedReplayTools.removeAll()
     }
@@ -310,8 +319,6 @@ class HostViewModel: ObservableObject {
             } else {
                 presentDemo(requests.map(\.model), hidden: replay ? [] : hiddenTools)
             }
-            hasRunDemo = true
-            defaults.set(true, forKey: HostOnboardingPreferences.ranDemoKey)
         } else {
             hasPersonalLookup = true
         }

@@ -33,9 +33,12 @@ enum ScheduledQueryRunner {
                     do {
                         _ = try await section.query(url: query.url)
                         return (false, false)
-                    } catch CreditError.insufficientBalance {
-                        return (true, true)
-                    } catch { return (true, false) }
+                    } catch {
+                        guard !Task.isCancelled, !(error is CancellationError) else { return (true, false) }
+                        section.recordFailure(error, for: query.url)
+                        if case CreditError.insufficientBalance = error { return (true, true) }
+                        return (true, false)
+                    }
                 }
             }
             var result = (failed: false, needsCredits: false)
@@ -68,11 +71,7 @@ enum ScheduledQueryRunner {
         // Use a separate context so a save failure cannot roll back edits in the UI.
         let context = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
         context.persistentStoreCoordinator = container.persistentStoreCoordinator
-        let results = Set(sections.compactMap { section -> HostData? in
-            guard let text = section.dataToCopy, let data = text.data(using: .utf8) else { return nil }
-            return HostData(context: context, service: section.service, data: data)
-        })
-        _ = HostDataGroup(context: context, url: url, data: results)
+        guard HostDataGroup(context: context, url: url, sections: sections) != nil else { return }
         let inserted = Array(context.insertedObjects)
         try context.save()
         NSManagedObjectContext.mergeChanges(fromRemoteContextSave: [NSInsertedObjectsKey: inserted.map(\.objectID)], into: [container.viewContext])

@@ -16,20 +16,13 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
     @MainActor
     var failureMessage: String? {
         guard let lookupFailure else { return nil }
-        if let network = lookupFailure as? URLError {
-            switch network.code {
-            case .timedOut: return String(localized: "The request timed out. Try again.")
-            case .notConnectedToInternet, .networkConnectionLost:
-                return String(localized: "Check your internet connection and try again.")
-            case .cannotFindHost, .dnsLookupFailed: return String(localized: "The host couldn’t be found.")
-            case .cannotConnectToHost: return String(localized: "The server couldn’t be reached.")
-            default: break
-            }
+        let reason = HostLookupFailure(lookupFailure)
+        if reason == .other || reason == .insufficientCredits {
+            return (lookupFailure as? LocalizedError)?.errorDescription
+                ?? (lookupFailure as NSError).userInfo[NSLocalizedDescriptionKey] as? String
+                ?? reason.errorDescription
         }
-        if lookupFailure is DecodingError { return String(localized: "The response couldn’t be read.") }
-        return (lookupFailure as? LocalizedError)?.errorDescription
-            ?? (lookupFailure as NSError).userInfo[NSLocalizedDescriptionKey] as? String
-            ?? String(localized: "Try the lookup again later.")
+        return reason.errorDescription
     }
 
     @MainActor
@@ -196,7 +189,11 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
         for service in availableModels() {
             if result.service == service.service.name {
                 do {
-                    _ = try service.configure(with: result.data)
+                    if let failure = result.failure {
+                        service.lookupFailure = failure
+                    } else {
+                        _ = try service.configure(with: result.data)
+                    }
                     service.latestQueriedUrl = group.url
                     service.latestQueryDate = group.date
                     return service

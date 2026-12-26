@@ -351,6 +351,56 @@ class EC3730UITests: XCTestCase {
         app.buttons["host-companion-next"].tap()
         XCTAssertTrue(status.exists)
         attachScreenshot("Host - moved failed tool")
+        app.buttons["host-query-history"].tap()
+        XCTAssertTrue(app.staticTexts["1 failed"].waitForExistence(timeout: 5))
+        app.staticTexts["https://example.com"].firstMatch.tap()
+        let saved = app.scrollViews["savedLookupResults"]
+        XCTAssertTrue(saved.staticTexts["example.com"].waitForExistence(timeout: 5))
+        XCTAssertTrue(saved.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Lookup failed")).firstMatch.exists)
+    }
+
+    func testHostOnboardingAllToolsFailedInHistory() {
+        app.launchArguments += ["Host-Demo-DNS-Failure"]
+        launchHostWithURLParsing(dnsOnly: true)
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(app.buttons["host-companion-guide"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-companion-next"].exists)
+        app.buttons["host-query-history"].tap()
+        XCTAssertTrue(app.staticTexts["Lookup failed"].waitForExistence(timeout: 5))
+        attachScreenshot("Host - failed lookup in history")
+        app.staticTexts["https://example.com"].firstMatch.tap()
+        let saved = app.scrollViews["savedLookupResults"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        for text in ["Simple IP Lookup", "Lookup failed", "The request timed out. Try again."] {
+            XCTAssertTrue(saved.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists)
+        }
+        attachScreenshot("Host - reopened failed lookup")
+    }
+
+    func testHostOnboardingRepeatAdoptedExampleRestoresAllTools() {
+        launchHostWithURLParsing()
+        app.buttons["host-onboarding-skip"].tap()
+        app.sheets["Skip the guide?"].buttons["Skip Guide"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["host-start-title"].waitForNonExistence(timeout: 5))
+        app.textFields["URL"].clearAndEnterText("example.com")
+        let submit = app.buttons["host-query-submit"]
+        let results = app.tables["host-results-list"]
+        submit.tap()
+        XCTAssertTrue(results.staticTexts["example.com"].waitForExistence(timeout: 5))
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["host-guide"].tap()
+        let next = app.buttons["host-companion-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
+        next.tap()
+        let address = results.staticTexts["192.0.2.1"]
+        XCTAssertFalse(address.exists)
+        submit.tap()
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        attachScreenshot("Host - first repeat of adopted example")
+        app.buttons["host-finish-onboarding"].tap()
+        XCTAssertTrue(address.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(results.staticTexts["example.com"].exists)
     }
 
     func testHostOnboardingFilterAfterClosingReplayPersistsForPersonalLookups() {
@@ -737,7 +787,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertEqual(estimate.label, "2,340 credits")
     }
 
-    private func launchHostWithURLParsing(includeReputation: Bool = false) {
+    private func launchHostWithURLParsing(includeReputation: Bool = false, dnsOnly: Bool = false) {
         app.terminate()
         // Most flows need only local URL parsing. The pricing test adds one hosted tool.
         var excludedTools = ["Simple IP Lookup", "Free WHOIS", "WHOIS", "DNS", "Reputation", "Contacts", "Geolocation",
@@ -746,6 +796,10 @@ class EC3730UITests: XCTestCase {
                              "Domains & Subdomains Discovery", "IP Netblocks", "SSL Certificates", "Threat Intelligence",
                              "Website Screenshot", "Domain Info", "VPN & Proxy Detection", "Website Technologies", "Typosquatting"]
         if includeReputation { excludedTools.removeAll { $0 == "Reputation" } }
+        if dnsOnly {
+            excludedTools.removeAll { $0 == "Simple IP Lookup" }
+            excludedTools.append("Parse URL")
+        }
         let disabled = "(" + excludedTools.map { "\"" + $0 + "\"" }.joined(separator: ",") + ")"
         app.launchArguments += ["-hostviewmodel.hidden", disabled, "Host-Local-Demo"]
         app.launch()
