@@ -130,18 +130,20 @@ struct HostSavedResultSummary: View {
     var body: some View {
         if let counts = group.resultCounts {
             summary(counts)
-        } else if let legacy, legacy.id == group.objectID {
-            summary(legacy.counts)
         } else {
-            Text(verbatim: "—")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .task(id: group.objectID) {
-                    let identifier = group.objectID
-                    guard let counts = try? await group.legacyResultCounts(),
-                          !Task.isCancelled else { return }
-                    legacy = (identifier, counts)
+            HStack {
+                if let legacy, legacy.id == group.objectID {
+                    summary(legacy.counts)
+                } else {
+                    Text(verbatim: "—")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
+            }
+            .task(id: group.objectID) {
+                let identifier = group.objectID
+                await group.observeLegacyResultCounts { legacy = (identifier, $0) }
+            }
         }
     }
 

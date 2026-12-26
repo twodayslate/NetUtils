@@ -1,3 +1,4 @@
+import Combine
 import CoreData
 
 public class HostDataGroup: NSManagedObject, Identifiable {
@@ -32,6 +33,49 @@ extension HostDataGroup {
         guard let total = storedResultCount?.intValue,
               let failed = storedFailureCount?.intValue else { return nil }
         return (total - failed, failed)
+    }
+
+    /// Synced results can arrive after their group. Observe committed changes because the
+    /// background count can't see pending edits. Child-only saves may omit the parent ID.
+    @MainActor
+    func observeLegacyResultCounts(_ update: (ResultCounts) -> Void) async {
+        guard let context = managedObjectContext, let coordinator = context.persistentStoreCoordinator else {
+            return
+        }
+        let identifier = objectID
+        let center = NotificationCenter.default
+        let saves = center.publisher(for: NSManagedObjectContext.didSaveObjectIDsNotification,
+                                     object: coordinator)
+        let merges = center.publisher(for: NSManagedObjectContext.didMergeChangesObjectIDsNotification,
+                                      object: context)
+        let remote = center.publisher(for: .NSPersistentStoreRemoteChange, object: coordinator)
+        let keys = [NSInsertedObjectIDsKey, NSUpdatedObjectIDsKey, NSDeletedObjectIDsKey,
+                    NSRefreshedObjectIDsKey, NSInvalidatedObjectIDsKey]
+
+        // Subscribe before counting and keep one pending refresh if a save races the fetch.
+        let (changes, signal) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let observer = saves.merge(with: merges)
+            .filter { @Sendable notification in
+                keys.contains { changeKey in
+                    let changed = notification.userInfo?[changeKey] as? Set<NSManagedObjectID>
+                    return changed?.contains {
+                        $0 == identifier || $0.entity.name == "HostDataEntity"
+                    } == true
+                }
+            }
+            .merge(with: remote)
+            .sink { @Sendable _ in signal.yield(()) }
+        defer { observer.cancel() }
+
+        var previous: ResultCounts?
+        signal.yield(())
+        for await _ in changes {
+            guard !Task.isCancelled, isAvailable, resultCounts == nil else { break }
+            guard let counts = try? await legacyResultCounts(), !Task.isCancelled else { continue }
+            if let previous, previous == counts { continue }
+            previous = counts
+            update(counts)
+        }
     }
 
     /// Older snapshots can include tagged failures. Count in the store off the main queue

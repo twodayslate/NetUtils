@@ -440,3 +440,12 @@ The iPhone 17 screenshots show Lookup and Schedule Query when the credit balance
 | --- | --- |
 | <img src="review-ipv6-scope-lookup.png" alt="Lookup is disabled with a 780-credit estimate for the malformed IPv6 address" width="320"> | <img src="after-ipv6-scope-lookup.png" alt="Lookup shows the invalid address alert and keeps the input available to edit" width="320"> |
 | <img src="review-ipv6-scope-schedule.png" alt="Schedule Query allows saving the malformed IPv6 address" width="320"> | <img src="after-ipv6-scope-schedule.png" alt="Schedule Query flags the invalid address before opening the editor" width="320"> |
+
+### Delayed results in History and Time Machine
+
+On iPhone 17, a test lookup opened with no results. The test saved a timeout for that lookup while the screen stayed open. In `8b4e3d0`, both screens still showed **0 results**. They now show **Lookup failed** without switching tabs or reopening the timeline. The previous day's successful lookup keeps its own count.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-legacy-history.png" alt="History still shows 0 results after the timeout is saved" width="320"> | <img src="after-legacy-history.png" alt="History updates to Lookup failed for example.com" width="320"> |
+| <img src="review-legacy-timeline.png" alt="Time Machine still shows 0 results for the latest lookup" width="320"> | <img src="after-legacy-timeline.png" alt="Time Machine shows Lookup failed for the latest lookup and 1 result for the previous day" width="320"> |
