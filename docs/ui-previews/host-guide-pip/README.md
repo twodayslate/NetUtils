@@ -69,3 +69,35 @@ The instructions explain how to page through results, pin the guide and expand t
 | Before | After |
 | --- | --- |
 | <img src="before-guide-instructions.png" alt="Instructions for dragging and expanding the guide and running the free example" width="320"> | <img src="after-guide-instructions.png" alt="Shorter instructions introduce the arrows, pinning and the comparison" width="320"> |
+
+## Review follow-up
+
+The next three comparisons start from the reviewed build at `9492e39`. They show the same actions on the iPhone 17 simulator before and after the fixes.
+
+### Entering a domain in landscape
+
+With the keyboard open, the guide moves beside the query bar. Back, Expand, Close and Review Paid Tools stay visible.
+
+**Reviewed build**
+
+<img src="review-landscape.png" alt="The query bar obscures the final step of the guide" width="720">
+
+**After**
+
+<img src="after-landscape.png" alt="The focused URL field and the guide sit side by side above the keyboard" width="720">
+
+### Pinning while reading Subdomains
+
+After scrolling to record 22 in a list of 500, choose Pin to Top. The guide moves and record 22 stays in view.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-scroll.png" alt="Pinning the guide jumps back to record 1" width="320"> | <img src="after-scroll.png" alt="Record 22 remains visible below the pinned guide" width="320"> |
+
+### Results without a highlighted tool
+
+On the last step, the first result remains readable below the top pin even though the guide has no section to highlight.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-personal.png" alt="The guide covers the Parse URL heading and host" width="320"> | <img src="after-personal.png" alt="Parse URL and the example.net result are visible below the guide" width="320"> |

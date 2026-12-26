@@ -300,6 +300,60 @@ class EC3730UITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["host-start-title"].exists)
     }
 
+    func testHostOnboardingKeepsThePinnedGuideClearOfLookupAndResults() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        launchHostWithURLParsing()
+        let guide = app.buttons["host-companion-guide"]
+        let back = app.buttons["host-companion-back"]
+        let next = app.buttons["host-companion-next"]
+        let details = app.buttons["host-companion-paid-tools"]
+        let header = app.otherElements["host-tool-Parse URL"]
+        let field = app.textFields["URL"]
+        let submit = app.buttons["host-query-submit"]
+        submit.tap()
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        back.tap()
+        guide.press(forDuration: 1)
+        app.buttons["Pin to Top"].tap()
+        next.tap()
+        XCTAssertTrue(guide.label.contains("Email"))
+        XCTAssertFalse(app.cells["host-guide-highlight"].exists)
+        XCTAssertGreaterThan(header.frame.minY, details.frame.maxY)
+
+        for _ in 3 ... 5 { next.tap() }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.app.frame.width > self.app.frame.height
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
+        next.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCTAssertTrue(guide.label.contains("Enter your domain"))
+        XCTAssertTrue(details.isHittable)
+        XCTAssertTrue(back.isHittable)
+        XCTAssertGreaterThanOrEqual(back.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+        XCTAssertGreaterThan(back.frame.minX, field.frame.maxX)
+        XCTAssertGreaterThan(details.frame.minX, submit.frame.maxX)
+        XCTAssertLessThan(details.frame.maxY, keyboard.frame.minY)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "Host - free tools and landscape keyboard"
+        shot.lifetime = .keepAlways
+        add(shot)
+        field.typeText("example.net")
+        back.tap()
+        XCTAssertFalse(field.isEnabled)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .portrait
+        next.tap()
+        XCTAssertEqual(field.value as? String, "example.net")
+        submit.tap()
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.net"].waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(header.frame.minY, details.frame.maxY)
+        attachScreenshot("Host - personal lookup below the pinned guide")
+    }
+
     func testHostOnboardingBackToStartUsesOnlyTheFreeDemo() {
         launchHostWithURLParsing()
         app.buttons["host-onboarding-skip"].tap()
@@ -820,7 +874,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(guide.frame.minY, navigationBar.frame.maxY)
         XCTAssertLessThan(guide.frame.minY, navigationBar.frame.maxY + 32, "The top pin must sit beside the navigation bar")
         XCTAssertLessThan(guide.frame.minY, initialGuideY - 100)
-        XCTAssertEqual(result.frame.minY, initialResultY, accuracy: 2, "Moving the overlay must not move the results")
+        XCTAssertGreaterThan(result.frame.minY, continueGuide.frame.maxY, "Keep the first result below the pinned guide")
         XCTAssertFalse(app.navigationBars["Host Guide"].exists, "Dragging must not open the guide")
         attachScreenshot("Host - guide pinned to top")
 
@@ -858,6 +912,7 @@ class EC3730UITests: XCTestCase {
                        withVelocity: .slow, thenHoldForDuration: 0.15)
         XCTAssertEqual(guide.value as? String, "Pinned to Bottom")
         XCTAssertFalse(app.buttons["host-minimize-onboarding"].exists)
+        XCTAssertEqual(result.frame.minY, initialResultY, accuracy: 2, "Release the space above the first result")
         XCTAssertTrue(continueGuide.isHittable)
         XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["host-use-example"].exists)

@@ -198,17 +198,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
             guideSection = target
             pendingGuideScroll = true
         }
-        // Leave room even for the first and last result when the card changes edges.
-        var insets = UIEdgeInsets.zero
-        if target != nil, configuration.guideHeight > 0 {
-            let clearance = configuration.guideHeight + 16
-            insets.top = configuration.guidePin == .top ? clearance : 8
-            insets.bottom = configuration.guidePin == .bottom ? clearance : 0
-        }
-        if table.contentInset != insets {
-            table.contentInset = insets
-            pendingGuideScroll = true
-        }
+        updateGuideInsets(height: configuration.guideHeight, pin: configuration.guidePin)
         if pendingGuideScroll { view.setNeedsLayout() }
         let defaults = HostToolPreferences.load(from: .standard)
         rows.removeAll(keepingCapacity: true)
@@ -410,6 +400,37 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                     present(share, animated: true)
                 },
             ])
+        }
+    }
+
+    /// Leave room for the card even when the step has no matching tool. Only a
+    /// change of page or target should take the reader back to a distant heading.
+    private func updateGuideInsets(height: CGFloat, pin: HostOnboardingPin) {
+        var insets = UIEdgeInsets.zero
+        if height > 0 {
+            insets.top = pin == .top ? height + 16 : 8
+            insets.bottom = pin == .bottom ? height + 16 : 0
+        }
+        guard table.contentInset != insets else { return }
+        let viewport = table.bounds.inset(by: table.adjustedContentInset)
+        let offset = table.contentOffset.y
+        table.contentInset = insets
+        guard !table.isTracking, !table.isDecelerating else { return }
+
+        let top = -table.adjustedContentInset.top
+        let bottom = max(top, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.height)
+        if viewport.minY <= 1 {
+            table.contentOffset.y = top
+        } else if viewport.maxY >= table.contentSize.height - 1 {
+            table.contentOffset.y = bottom
+        } else if let guideSection, let path = dataSource.indexPath(for: .header(guideSection)),
+                  let heading = table.cellForRow(at: path)?.frame, viewport.contains(heading) {
+            // Move only enough to keep a previously visible heading clear of the new pin.
+            let lower = heading.maxY - table.bounds.height + table.adjustedContentInset.bottom
+            let upper = heading.minY - table.adjustedContentInset.top
+            table.contentOffset.y = min(max(lower, offset), upper)
+        } else {
+            table.contentOffset.y = min(max(top, offset), bottom)
         }
     }
 

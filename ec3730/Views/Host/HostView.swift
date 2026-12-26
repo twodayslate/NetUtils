@@ -37,7 +37,7 @@ struct HostView: View {
     @State private var scheduledQuery: ScheduledQuery?
     @State private var queryBarHeight: CGFloat = 0
     @State private var companionHeight: CGFloat = 0
-    @State private var companionColumnWidth: CGFloat = 0
+    @State private var resultsSize: CGSize = .zero
     @State private var queryEdgeInteraction = UIScrollEdgeElementContainerInteraction()
     @AppStorage(HostToolPreferences.defaultsKey) private var toolDefaults = HostToolPreferences()
     @AppStorage(HostOnboardingPreferences.showFullKey) private var showFullOnboarding = false
@@ -119,7 +119,11 @@ struct HostView: View {
     var body: some View {
         let request = draft.lookupRequest(demo: isOnboardingDemo, preferences: toolDefaults)
         let results = draft.results(in: model, demo: isOnboardingDemo)
-        let besideGuide = guideStep != nil && companionColumnWidth > 0
+        let besideGuide = guideStep != nil && resultsSize.width >= 600 && resultsSize.height < 240
+        let companionColumnWidth = besideGuide ? min(380, resultsSize.width / 2) : 0
+        // A landscape keyboard can leave less than one row above the query bar.
+        // Extend the guide's column alongside the bar without replacing the focused field.
+        let sharesQueryRow = besideGuide && !showsStart && resultsSize.height < companionHeight + 16
         let lookupURL = request.url
         let requestOptions = request.options
         let queryBar = HostLookupBarView(text: isOnboardingDemo ? .constant(CachedLookupPolicy.exampleInput) : $draft.text,
@@ -165,7 +169,7 @@ struct HostView: View {
                                 bottomOverlayHeight: queryBarHeight, bottomEdgeInteraction: queryEdgeInteraction,
                                 isCoveredByOnboarding: showsStart,
                                 guideStep: model.isQuerying ? nil : guideStep,
-                                guidePin: draft.onboardingPin, guideHeight: besideGuide ? 0 : companionHeight)
+                                guidePin: draft.onboardingPin, guideHeight: guideStep == nil || besideGuide ? 0 : companionHeight)
                     // In the narrow results column UIKit doesn't inset the first row for
                     // the full-width navigation bar. Let SwiftUI reserve that space.
                     .ignoresSafeArea(.container, edges: besideGuide ? [.horizontal, .bottom] : .all)
@@ -206,6 +210,22 @@ struct HostView: View {
                 .transition(.opacity)
                 .zIndex(1)
             }
+        }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { resultsSize = $0 }
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            Group {
+                if showsStart {
+                    queryBar
+                } else {
+                    HostScrollEdgeBar(interaction: queryEdgeInteraction) { queryBar }
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { queryBarHeight = $0 }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(showsStart && draft.onboarding.step == .welcome ? "host-onboarding-goal-actions" : "host-query-bar")
+            .padding(.trailing, sharesQueryRow ? companionColumnWidth + 16 : 0)
+        }
+        .overlay {
             if !showsStart, guideStep != nil {
                 HostOnboardingOverlay(pinnedEdge: $draft.onboardingPin, cardHeight: $companionHeight,
                                       columnWidth: companionColumnWidth,
@@ -218,29 +238,12 @@ struct HostView: View {
                                       enterDomain: enterOwnDomain,
                                       expand: { showFullOnboarding = true },
                                       finish: skipOnboarding)
+                    .padding(.bottom, sharesQueryRow ? 0 : queryBarHeight)
                     .transition(.opacity)
-                    .zIndex(1)
             }
         }
-        // In landscape the card and a result heading may not fit vertically above Lookup.
-        .onGeometryChange(for: CGFloat.self) { geometry in
-            let size = geometry.size
-            return size.width >= 600 && size.height < 240 ? min(380, size.width / 2) : 0
-        } action: { companionColumnWidth = $0 }
         .animation(reduceMotion ? .easeInOut(duration: 0.18) : .spring(response: 0.46, dampingFraction: 0.88),
                    value: showsStart)
-        .safeAreaBar(edge: .bottom, spacing: 0) {
-            Group {
-                if showsStart {
-                    queryBar
-                } else {
-                    HostScrollEdgeBar(interaction: queryEdgeInteraction) { queryBar }
-                }
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { queryBarHeight = $0 }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier(showsStart && draft.onboarding.step == .welcome ? "host-onboarding-goal-actions" : "host-query-bar")
-        }
         .overlayPreferenceValue(HostDemoLookupBounds.self) { anchors in
             GeometryReader { geometry in
                 if showsStart, draft.onboarding.step == .explore, !model.isQuerying, queryButtonIsReady,

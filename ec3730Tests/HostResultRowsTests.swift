@@ -57,6 +57,27 @@ final class HostResultRowsTests: XCTestCase {
     }
 
     @MainActor
+    func testGuideClearanceFollowsTheCardEvenWithoutAMatchingSection() throws {
+        var configuration = HostResultsList(sections: [], preamble: nil, header: { _ in AnyView(EmptyView()) },
+                                            lookupURL: nil, toolOverrides: .init(), demoSheet: DemoSheet(),
+                                            bottomOverlayHeight: 0, bottomEdgeInteraction: UIScrollEdgeElementContainerInteraction(),
+                                            guideStep: .personalize, guidePin: .top, guideHeight: 120)
+        let controller = HostResultsController()
+        controller.update(configuration, selectedScreen: .constant(.host))
+        let table = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UITableView }.first)
+        XCTAssertGreaterThanOrEqual(table.contentInset.top, configuration.guideHeight)
+        XCTAssertEqual(table.contentInset.bottom, 0)
+        configuration.guidePin = .bottom
+        configuration.guideStep = .email
+        controller.update(configuration, selectedScreen: .constant(.host))
+        XCTAssertGreaterThanOrEqual(table.contentInset.bottom, configuration.guideHeight)
+        XCTAssertLessThan(table.contentInset.top, configuration.guideHeight)
+        configuration.guideHeight = 0
+        controller.update(configuration, selectedScreen: .constant(.host))
+        XCTAssertEqual(table.contentInset, .zero)
+    }
+
+    @MainActor
     func testExpandingOnboardingRemovesResultsAndRestoresTheSameTable() throws {
         var configuration = HostResultsList(sections: [], preamble: nil, header: { _ in AnyView(EmptyView()) },
                                             lookupURL: nil, toolOverrides: .init(), demoSheet: DemoSheet(),
