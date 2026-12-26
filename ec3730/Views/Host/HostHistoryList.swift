@@ -125,11 +125,29 @@ private struct HostHistoryThreadRow: View {
 
 struct HostSavedResultSummary: View {
     @ObservedObject var group: HostDataGroup
+    @State private var legacy: (id: NSManagedObjectID, counts: HostDataGroup.ResultCounts)?
 
     var body: some View {
-        let failed = group.results.count { $0.failure != nil }
-        let successes = group.results.count - failed
-        HStack {
+        if let counts = group.resultCounts {
+            summary(counts)
+        } else if let legacy, legacy.id == group.objectID {
+            summary(legacy.counts)
+        } else {
+            Text(verbatim: "—")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .task(id: group.objectID) {
+                    let identifier = group.objectID
+                    guard let counts = try? await group.legacyResultCounts(),
+                          !Task.isCancelled else { return }
+                    legacy = (identifier, counts)
+                }
+        }
+    }
+
+    private func summary(_ counts: HostDataGroup.ResultCounts) -> some View {
+        let (successes, failed) = counts
+        return HStack {
             if successes > 0 || failed == 0 {
                 if successes == 1 {
                     Text("1 result")

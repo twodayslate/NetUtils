@@ -67,14 +67,14 @@ struct HostView: View {
     }
 
     private var displayedTools: Binding<[HostViewSection]> {
-        if showingReplay {
+        if isOnboardingDemo {
             return Binding(get: { model.replaySections ?? [] }, set: { model.replaySections = $0 })
         }
         return $model.sections
     }
 
     private var hiddenTools: Binding<[String]> {
-        showingReplay ? $model.hiddenReplayTools : $model.hiddenTools
+        isOnboardingDemo ? $model.hiddenReplayTools : $model.hiddenTools
     }
 
     private var scrollsOnboardingHeader: Bool {
@@ -117,7 +117,7 @@ struct HostView: View {
                 } actions: {
                     Button("Manage Tools") { showToolSettings = true }
                 }
-            } else if showingReplay ? model.visibleReplaySections.isEmpty : model.visibleSections.isEmpty {
+            } else if isOnboardingDemo ? model.visibleReplaySections.isEmpty : model.visibleSections.isEmpty {
                 ContentUnavailableView {
                     Label("All Tools Hidden", systemImage: "line.3.horizontal.decrease.circle")
                 } description: {
@@ -133,7 +133,7 @@ struct HostView: View {
                 HStack {
                     Text("Tools").font(.title2.bold())
                     Spacer()
-                    Button("Back to Start") { draft.restartOnboarding() }
+                    Button("Back to Start") { draft.restartOnboarding(in: model) }
                         .accessibilityIdentifier("host-back-to-start")
                 }
             }
@@ -290,8 +290,7 @@ struct HostView: View {
         .onChange(of: onboardingReplay, initial: true) { _, replay in
             guard draft.onboardingReplay != replay else { return }
             draft.onboardingReplay = replay
-            draft.restartOnboarding()
-            draft.prepareGuide(in: model)
+            draft.restartOnboarding(in: model)
         }
         .navigationTitle(showsStart ? Text("Host Guide") : Text("Host Information"))
         .navigationBarTitleDisplayMode(.inline)
@@ -304,7 +303,10 @@ struct HostView: View {
                         } else {
                             resumeFromOnboarding()
                         }
-                        if !hasLookupContent { draft.mode = .browsing }
+                        if !hasLookupContent {
+                            model.previewDemoTools()
+                            draft.mode = .browsing
+                        }
                     } label: {
                         Label {
                             Text(hasLookupContent ? LocalizedStringResource("Back to Results") : LocalizedStringResource("Browse Tools"))
@@ -316,14 +318,15 @@ struct HostView: View {
             }
             ToolbarItem(id: "host-tool-filter", placement: .topBarTrailing) {
                 HostToolFilterMenu(showSettings: $showToolSettings, showToolOnboarding: $showToolOnboarding,
-                                   sections: displayedTools.wrappedValue, hiddenTools: hiddenTools, inReplay: showingReplay) {
+                                   sections: displayedTools.wrappedValue, hiddenTools: hiddenTools,
+                                   inReplay: isOnboardingDemo) {
                     if hasLookupContent, !showFullOnboarding {
                         if draft.mode == .dismissed {
                             draft.prepareGuide(in: model)
                             draft.mode = .browsing
                         }
                     } else {
-                        draft.restartOnboarding()
+                        draft.restartOnboarding(in: model)
                         showFullOnboarding = true
                     }
                 }
@@ -679,12 +682,12 @@ final class HostPageState {
     }
 
     @MainActor
-    func restartOnboarding() {
-        hasSavedExample = false
+    func restartOnboarding(in model: HostViewModel) {
         defaults.set(false, forKey: HostOnboardingPreferences.completedKey)
         defaults.set(false, forKey: HostOnboardingPreferences.dismissedKey)
         mode = .guided
         onboarding.step = .welcome
+        prepareGuide(in: model)
     }
 
     /// Opening a new session resets temporary controls without issuing another lookup.
@@ -692,8 +695,9 @@ final class HostPageState {
         hasSavedExample = false
         if model.lastLookupWasDemo {
             model.resetDemoPresentation()
-        } else if model.hasStartedLookup, !model.isQuerying {
-            rememberExample(in: model)
+        } else {
+            if model.hasStartedLookup, !model.isQuerying { rememberExample(in: model) }
+            if !hasSavedExample { model.previewDemoTools() }
         }
     }
 
@@ -725,7 +729,8 @@ final class HostPageState {
             return copy
         }
         guard !tools.isEmpty else { return }
-        model.presentDemo(tools, hidden: model.hiddenTools)
+        // Reopening the case study reveals eligible results, including personally hidden tools.
+        model.presentDemo(tools)
         hasSavedExample = true
     }
 
@@ -740,7 +745,9 @@ final class HostPageState {
         if usesReplay(in: model) { return model.visibleReplaySections }
         // Wait for a complete snapshot before exposing any personal rows to guide actions.
         guard !model.isQuerying else { return [] }
-        guard model.hasStartedLookup else { return model.visibleResultSections }
+        guard model.hasStartedLookup else {
+            return model.replaySections == nil ? model.visibleSections : model.visibleReplaySections
+        }
         // A regular lookup can already be showing eligible example.com rows.
         return model.visibleResultSections.filter(\.sectionModel.isExampleAttempt)
     }

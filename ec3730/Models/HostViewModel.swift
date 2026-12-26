@@ -62,7 +62,19 @@ class HostViewModel: ObservableObject {
     @Published var hiddenReplayTools = [String]()
     @Published var collapsedReplayTools = Set<String>()
     private let demoCatalog: @MainActor () -> [HostSectionModel]
-    private var demoTools = [HostSectionModel]()
+    private var demoTools: [HostSectionModel]?
+
+    /// Before there is an example, the guide still needs its own filter and order.
+    private var previewingTools: Bool { replaySections != nil && demoTools == nil }
+
+    func previewDemoTools() {
+        demoTools = nil
+        replaySections = sections.map {
+            HostViewSection(model: self, sectionModel: $0.sectionModel, isReplay: true)
+        }
+        hiddenReplayTools = hiddenTools
+        collapsedReplayTools.removeAll()
+    }
 
     var willReplayDemo: Bool { hasRunDemo || defaults.bool(forKey: HostOnboardingPreferences.ranDemoKey) }
 
@@ -71,16 +83,19 @@ class HostViewModel: ObservableObject {
     }
 
     /// An eligible example adopted from a personal lookup counts as the first demo too.
-    func presentDemo(_ tools: [HostSectionModel], hidden: [String] = []) {
+    func presentDemo(_ tools: [HostSectionModel], hidden: [String] = [], preferredOrder: [String]? = nil) {
         demoTools = tools
-        resetDemoPresentation(hidden: hidden)
+        resetDemoPresentation(hidden: hidden, preferredOrder: preferredOrder)
         hasRunDemo = true
         defaults.set(true, forKey: HostOnboardingPreferences.ranDemoKey)
     }
 
     /// Rebuild from the original catalog order. Disabled tools have no entry in the personal order.
-    func resetDemoPresentation(hidden: [String] = []) {
-        replaySections = orderedTools(demoTools).map { HostViewSection(model: self, sectionModel: $0, isReplay: true) }
+    func resetDemoPresentation(hidden: [String] = [], preferredOrder: [String]? = nil) {
+        guard let demoTools else { return }
+        replaySections = orderedTools(demoTools, preferredOrder: preferredOrder).map {
+            HostViewSection(model: self, sectionModel: $0, isReplay: true)
+        }
         hiddenReplayTools = hidden
         collapsedReplayTools.removeAll()
     }
@@ -98,7 +113,7 @@ class HostViewModel: ObservableObject {
     /// Until the first personal lookup, keep the latest example data on screen
     /// using the user's enabled tools, order, visibility and header actions.
     var personalResults: [HostViewSection] {
-        guard !hasPersonalLookup, let replaySections else { return visibleSections }
+        guard !hasPersonalLookup, !previewingTools, let replaySections else { return visibleSections }
         let results = Dictionary(uniqueKeysWithValues: replaySections.map { ($0.sectionModel.service.name, $0.sectionModel) })
         return visibleSections.map { section in
             var displayed = section
@@ -177,6 +192,7 @@ class HostViewModel: ObservableObject {
         disabledTools = available.filter { freeOnly && $0.service.creditServiceID != nil }.map(\.service.name)
         let included = Set(sections.map(\.sectionModel.service.name))
         hiddenTools.removeAll { included.contains($0) }
+        if previewingTools { hiddenReplayTools = [] }
     }
 
     /// Credit cost can be zero even when hosted tools still provide their full data.
@@ -203,9 +219,10 @@ class HostViewModel: ObservableObject {
         }
     }
 
-    private func orderedTools(_ tools: [HostSectionModel]) -> [HostSectionModel] {
+    private func orderedTools(_ tools: [HostSectionModel],
+                              preferredOrder: [String]? = nil) -> [HostSectionModel] {
         var remaining = tools
-        let ordered = order.compactMap { name -> HostSectionModel? in
+        let ordered = (preferredOrder ?? order).compactMap { name -> HostSectionModel? in
             guard let index = remaining.firstIndex(where: { $0.service.name == name }) else { return nil }
             return remaining.remove(at: index)
         }
@@ -218,6 +235,7 @@ class HostViewModel: ObservableObject {
         sections = orderedTools(enabled).map {
             existing[$0.service.name] ?? HostViewSection(model: self, sectionModel: $0)
         }
+        if previewingTools { previewDemoTools() }
     }
 
     @Published var isQuerying: Bool = false
@@ -310,6 +328,7 @@ class HostViewModel: ObservableObject {
         }
         // Even on the first run, an empty selection needs a demo-only parser.
         // Use the same temporary controls as a replay, including after Back.
+        let initialHidden = previewingTools ? hiddenReplayTools : hiddenTools
         lastLookupWasDemo = isDemo
         if isDemo {
             if requests.isEmpty {
@@ -317,7 +336,10 @@ class HostViewModel: ObservableObject {
                 local.querySettings = HostToolPreferences().configuration(for: .urlParse)
                 presentDemo([local])
             } else {
-                presentDemo(requests.map(\.model), hidden: replay ? [] : hiddenTools)
+                let usePreview = !replay && previewingTools
+                let previewOrder = usePreview ? replaySections?.map(\.sectionModel.service.name) : nil
+                presentDemo(requests.map(\.model), hidden: replay ? [] : initialHidden,
+                            preferredOrder: previewOrder)
             }
         } else {
             hasPersonalLookup = true
@@ -355,7 +377,7 @@ class HostViewModel: ObservableObject {
         guard latestRequestID == requestID else { return }
         // If the visible tools failed or were excluded, the only usable example
         // may be hidden. Reveal it in this guide without changing saved filters.
-        if isDemo, !replay, !hiddenReplayTools.isEmpty, hiddenReplayTools == hiddenTools,
+        if isDemo, !replay, !hiddenReplayTools.isEmpty, hiddenReplayTools == initialHidden,
            !visibleReplaySections.contains(where: \.sectionModel.isExampleResult) {
             let successes = querySections.filter(\.sectionModel.isExampleResult)
             let reveal = Set((successes.isEmpty ? querySections : successes).map(\.sectionModel.service.name))

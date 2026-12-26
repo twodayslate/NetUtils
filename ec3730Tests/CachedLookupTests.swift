@@ -113,6 +113,41 @@ final class CachedLookupTests: XCTestCase {
         }
     }
 
+    func testBrowsingToolsBeforeLookupKeepsFiltersAndOrderLocalThroughTheFirstDemo() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let draft = HostPageState(defaults: defaults)
+        let host = HostViewModel(defaults: defaults, demoCatalog: {
+            let local = LocalDnsModel()
+            return [UrlParsedModel(), CachedLocalLookupSpy(local.dataFeed, service: local.service)]
+        })
+        host.sections = host.sections.filter {
+            [.urlParse, .localDNS].contains($0.sectionModel.service.hostTool)
+        }
+        let original = host.order
+        let second = try XCTUnwrap(original.dropFirst().first)
+        draft.prepareGuide(in: host)
+        draft.mode = .browsing
+        let preview = draft.results(in: host, demo: true)
+        let first = try XCTUnwrap(preview.first)
+        XCTAssertTrue(preview.allSatisfy(\.isReplay))
+        XCTAssertFalse(host.willReplayDemo)
+        XCTAssertFalse(draft.usesReplay(in: host))
+        first.isExpanded = false
+        XCTAssertTrue(host.collapsedReplayTools.contains(first.id))
+        host.moveVisibleTool(first.sectionModel.service.name, by: 1, inReplay: first.isReplay)
+        host.setToolVisibility(first.sectionModel.service.name, isVisible: false, inReplay: first.isReplay)
+        XCTAssertEqual(draft.results(in: host, demo: true).map(\.sectionModel.service.name), [second])
+        XCTAssertEqual(draft.results(in: host, demo: false).map(\.sectionModel.service.name), original)
+        await host.query(url: CachedLookupPolicy.inputURL("example.com"), useDemoFallback: true)
+        XCTAssertEqual(host.resultSections.map(\.sectionModel.service.name), Array(original.reversed()))
+        XCTAssertEqual(draft.results(in: host, demo: true).map(\.sectionModel.service.name), [second])
+        XCTAssertEqual(draft.results(in: host, demo: false).map(\.sectionModel.service.name), original)
+        XCTAssertEqual(defaults.stringArray(forKey: HostViewModel.orderKey), original)
+        XCTAssertEqual(defaults.stringArray(forKey: HostViewModel.hiddenToolsKey), [])
+    }
+
     func testOpeningGuideDuringPersonalExampleWaitsForIsolatedResults() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -126,6 +161,7 @@ final class CachedLookupTests: XCTestCase {
             return [UrlParsedModel(), CachedLocalLookupSpy(local.dataFeed, service: local.service)]
         })
         host.sections = [HostViewSection(model: host, sectionModel: spy)]
+        host.hiddenTools = [parser.service.name]
         spy.beforeReturning = {
             XCTAssertTrue(host.isQuerying)
             draft.prepareGuide(in: host)
@@ -143,7 +179,9 @@ final class CachedLookupTests: XCTestCase {
         XCTAssertTrue(host.willReplayDemo)
         host.setToolVisibility(saved.sectionModel.service.name, isVisible: false, inReplay: saved.isReplay)
         XCTAssertTrue(host.visibleReplaySections.isEmpty)
-        XCTAssertTrue(host.hiddenTools.isEmpty)
+        XCTAssertEqual(host.hiddenTools, [parser.service.name])
+        XCTAssertTrue(host.personalResults.isEmpty)
+        host.setToolVisibility(parser.service.name, isVisible: true)
         XCTAssertEqual(host.personalResults.first?.id, saved.id)
         await host.query(url: example, useDemoFallback: true)
         XCTAssertEqual(host.visibleReplaySections.map(\.sectionModel.service.hostTool), [.urlParse, .localDNS])

@@ -456,7 +456,7 @@
             {
               "kind": "version-group",
               "path": "DataModel.xcdatamodeld",
-              "current-version": "DataModel.xcdatamodel",
+              "current-version": "DataModelV2.xcdatamodel",
               "type": "wrapper.xcdatamodel",
               "target-membership": [
                 "ec3730/compile-sources",
@@ -464,6 +464,8 @@
               "children": [
                 {
                   "path": "DataModel.xcdatamodel",
+                }, {
+                  "path": "DataModelV2.xcdatamodel",
                 },
               ],
             },

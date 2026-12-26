@@ -23,6 +23,8 @@
     "CD_HostDataGroup": {
       "CD_date": "TIMESTAMP",
       "CD_entityName": "STRING",
+      "CD_storedFailureCount": "INT64",
+      "CD_storedResultCount": "INT64",
       "CD_url": "STRING"
     },
     "CD_PingItem": {

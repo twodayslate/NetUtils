@@ -93,6 +93,8 @@ final class HostQueryHistoryTests: XCTestCase {
         let dns = LocalDnsModel()
         _ = try dns.configure(addresses: ["192.0.2.1"])
         let success = try XCTUnwrap(HostDataGroup(context: context, url: url, sections: [parser, dns]))
+        XCTAssertEqual(success.resultCounts?.successes, 2)
+        XCTAssertEqual(success.resultCounts?.failed, 0)
         let previous = success.savedQueryResults
         dns.recordFailure(URLError(.timedOut), for: url)
         let mixed = try XCTUnwrap(HostDataGroup(context: context, url: url, sections: [parser, dns]))
@@ -105,6 +107,8 @@ final class HostQueryHistoryTests: XCTestCase {
         context.reset()
 
         let restored = try XCTUnwrap(context.existingObject(with: mixedID) as? HostDataGroup)
+        XCTAssertEqual(restored.resultCounts?.successes, 1)
+        XCTAssertEqual(restored.resultCounts?.failed, 1)
         let change = HostQueryComparison(earlier: previous, later: restored.savedQueryResults)
         XCTAssertEqual(change.changedServiceCount, 1)
         let changed = try XCTUnwrap(change.services.first(where: \.hasChanges))
@@ -112,6 +116,8 @@ final class HostQueryHistoryTests: XCTestCase {
         XCTAssertEqual(changed.service, dns.service.name)
         XCTAssertTrue(try XCTUnwrap(changed.fields.first?.later).contains("Lookup failed"))
         let group = try XCTUnwrap(context.existingObject(with: failedID) as? HostDataGroup)
+        XCTAssertEqual(group.resultCounts?.successes, 0)
+        XCTAssertEqual(group.resultCounts?.failed, 2)
         XCTAssertEqual(group.results.count, 2)
         for row in group.results {
             XCTAssertFalse(String(decoding: row.data, as: UTF8.self).contains("private token"))
@@ -124,6 +130,76 @@ final class HostQueryHistoryTests: XCTestCase {
             XCTAssertEqual(row.failure, row.service == dns.service.name ? .timeout : .other)
             XCTAssertEqual(tool.failureMessage, row.failure?.errorDescription)
         }
+    }
+
+    func testHistoryCountsDoNotLoadToolRowsOrLargePayloads() throws {
+        let persistence = PersistenceController(inMemory: true)
+        let context = persistence.container.viewContext
+        let address = try XCTUnwrap(URL(string: "https://example.com"))
+        let screenshot = Data(repeating: 65, count: 2_500_000)
+        let service = LocalDns.lookupService
+        for _ in 0 ..< 3 {
+            let large = HostData(context: context, service: service, data: screenshot)
+            let payload = HostData.failurePayload(.timeout)
+            let timeout = HostData(context: context, service: service, data: payload)
+            _ = HostDataGroup(context: context, url: address, data: [large, timeout])
+        }
+        try context.save()
+        context.reset()
+
+        let snapshots = try context.fetch(HostDataGroup.fetchAllRequest())
+        XCTAssertEqual(snapshots.count, 3)
+        for snapshot in snapshots {
+            XCTAssertEqual(snapshot.resultCounts?.successes, 1)
+            XCTAssertEqual(snapshot.resultCounts?.failed, 1)
+            XCTAssertTrue(snapshot.hasFault(forRelationshipNamed: "results"))
+        }
+        XCTAssertFalse(context.registeredObjects.contains { $0 is HostData })
+    }
+
+    func testHistoryCountsMigrateWithoutLoadingLegacyPayloads() async throws {
+        let bundle = Bundle(for: AppDelegate.self)
+        let models = try XCTUnwrap(bundle.url(forResource: "DataModel", withExtension: "momd"))
+        let original = models.appendingPathComponent("DataModel.mom")
+        let oldModel = try XCTUnwrap(NSManagedObjectModel(contentsOf: original))
+        let currentModel = try XCTUnwrap(NSManagedObjectModel(contentsOf: models))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let storeURL = directory.appendingPathComponent("history.sqlite")
+        let coordinator = NSPersistentStoreCoordinator(managedObjectModel: oldModel)
+        let store = try coordinator.addPersistentStore(type: .sqlite, at: storeURL)
+        let oldContext = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+        oldContext.persistentStoreCoordinator = coordinator
+        let group = NSEntityDescription.insertNewObject(forEntityName: "HostDataGroup", into: oldContext)
+        let address = try XCTUnwrap(URL(string: "https://example.com"))
+        group.setValue(address, forKey: "url")
+        group.setValue(Date(), forKey: "date")
+        let payloads = [Data("success".utf8)] + HostLookupFailure.allCases.map(HostData.failurePayload)
+        for payload in payloads {
+            let result = HostData(context: oldContext, service: LocalDns.lookupService, data: payload)
+            result.setValue(group, forKey: "relationship")
+        }
+        try oldContext.save()
+        oldContext.reset()
+        try coordinator.remove(store)
+
+        let migrated = NSPersistentStoreCoordinator(managedObjectModel: currentModel)
+        let newStore = try migrated.addPersistentStore(type: .sqlite, at: storeURL, options: [
+            NSMigratePersistentStoresAutomaticallyOption: true, NSInferMappingModelAutomaticallyOption: true,
+        ])
+        defer { try? migrated.remove(newStore) }
+        let context = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+        context.persistentStoreCoordinator = migrated
+        let snapshot = try XCTUnwrap(context.fetch(HostDataGroup.fetchAllRequest()).first)
+        XCTAssertEqual(snapshot.url, address)
+        XCTAssertNil(snapshot.resultCounts)
+        let counts = try await snapshot.legacyResultCounts()
+        XCTAssertEqual(counts.successes, 1)
+        XCTAssertEqual(counts.failed, HostLookupFailure.allCases.count)
+        XCTAssertTrue(snapshot.hasFault(forRelationshipNamed: "results"))
+        XCTAssertFalse(context.registeredObjects.contains { $0 is HostData })
+        XCTAssertFalse(context.hasChanges)
     }
 
     func testBaselineUsesExactURLAndOnlyEarlierDatesAfterReload() throws {

@@ -291,3 +291,23 @@ Open that entry to see which tool failed and why. Older entries with no saved pa
 | Reviewed build | After |
 | --- | --- |
 | <img src="review-saved-timeout.png" alt="The saved lookup opens a blank results area" width="320"> | <img src="after-saved-timeout.png" alt="Simple IP Lookup shows Lookup failed and explains that the request timed out" width="320"> |
+
+## Filters before the first demo
+
+These iPhone 17 screenshots compare `acd6c50` with the fix, using Parse URL as the only enabled tool. The lookups run locally.
+
+### Return to a personal lookup
+
+Open Host Guide over `example.net`, hide Parse URL in the filter menu, then close the guide without running the demo. The original result stays visible.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-before-demo-filter.png" alt="The guide filter leaves the personal lookup showing All Tools Hidden" width="320"> | <img src="after-before-demo-filter.png" alt="Parse URL still shows example.net after closing the guide" width="320"> |
+
+### Reuse a hidden example
+
+Look up `example.com`, hide Parse URL, then open Host Guide. The guide reveals the existing result and enables Next. It skips the repeat lookup prompt. Closing the guide restores the personal filter.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-hidden-example.png" alt="The guide shows All Tools Hidden and asks to run example.com again" width="320"> | <img src="after-hidden-example.png" alt="The guide highlights the existing Parse URL result and shows the Next arrow" width="320"> |

@@ -1,7 +1,7 @@
 import CoreData
 
 /// Only save a reason code. Provider error text can contain request details.
-enum HostLookupFailure: String, LocalizedError {
+enum HostLookupFailure: String, LocalizedError, CaseIterable {
     case timeout, offline, hostNotFound, connection, decoding, insufficientCredits, other
 
     init(_ error: Error) {
@@ -43,6 +43,10 @@ public class HostData: NSManagedObject {
     /// provider data without changing the existing CloudKit record type.
     private static let failureTag = Data([0xFF]) + Data("HostFailure/1/".utf8)
 
+    static func failurePayload(_ failure: HostLookupFailure) -> Data {
+        failureTag + Data(failure.rawValue.utf8)
+    }
+
     var failure: HostLookupFailure? {
         guard data.starts(with: Self.failureTag) else { return nil }
         let code = String(decoding: data.dropFirst(Self.failureTag.count), as: UTF8.self)
@@ -53,7 +57,7 @@ public class HostData: NSManagedObject {
     convenience init?(context: NSManagedObjectContext, section: HostSectionModel) {
         let payload: Data
         if let error = section.lookupFailure {
-            payload = Self.failureTag + Data(HostLookupFailure(error).rawValue.utf8)
+            payload = Self.failurePayload(HostLookupFailure(error))
         } else if let text = section.dataToCopy {
             payload = Data(text.utf8)
         } else {

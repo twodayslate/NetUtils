@@ -377,16 +377,70 @@ class EC3730UITests: XCTestCase {
         attachScreenshot("Host - reopened failed lookup")
     }
 
-    func testHostOnboardingRepeatAdoptedExampleRestoresAllTools() {
+    private func runPersonalParserLookup(_ domain: String) {
         launchHostWithURLParsing()
         app.buttons["host-onboarding-skip"].tap()
         app.sheets["Skip the guide?"].buttons["Skip Guide"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["host-start-title"].waitForNonExistence(timeout: 5))
-        app.textFields["URL"].clearAndEnterText("example.com")
+        app.textFields["URL"].clearAndEnterText(domain)
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts[domain].waitForExistence(timeout: 5))
+    }
+
+    private func hideParserUsingFilterMenu() {
+        app.buttons["host-tool-filter"].tap()
+        let parser = app.collectionViews.buttons["Parse URL"].firstMatch
+        XCTAssertTrue(parser.waitForExistence(timeout: 5))
+        parser.tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.55)).tap()
+        XCTAssertTrue(app.staticTexts["All Tools Hidden"].waitForExistence(timeout: 5))
+    }
+
+    func testHostOnboardingBrowseToolsKeepsFiltersTemporary() {
+        launchHostWithURLParsing()
+        browseHostTools()
+        hideParserUsingFilterMenu()
+        app.buttons["host-back-to-start"].tap()
+        continueHostWelcomeIfNeeded()
+        app.buttons["host-onboarding-skip"].tap()
+        app.sheets["Skip the guide?"].buttons["Skip Guide"].firstMatch.tap()
+        XCTAssertTrue(app.otherElements["host-tool-Parse URL"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["All Tools Hidden"].exists)
+    }
+
+    func testHostOnboardingGuideFiltersBeforeDemoStayInGuide() {
+        runPersonalParserLookup("example.net")
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["host-guide"].tap()
+        XCTAssertTrue(app.buttons["host-use-example"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textFields["URL"].isEnabled)
+        hideParserUsingFilterMenu()
+        app.buttons["host-finish-onboarding"].tap()
+        XCTAssertTrue(app.textFields["URL"].isEnabled)
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.net"].waitForExistence(timeout: 5))
+        attachScreenshot("Host - personal result after filtering before demo")
+    }
+
+    func testHostOnboardingRevealsHiddenPersonalExampleOnlyInGuide() {
+        runPersonalParserLookup("example.com")
+        hideHostParser(inGuide: false)
+        let hidden = app.staticTexts["All Tools Hidden"]
+        XCTAssertTrue(hidden.waitForExistence(timeout: 5))
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["host-guide"].tap()
+        XCTAssertTrue(app.buttons["host-companion-next"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["host-use-example"].exists)
+        attachScreenshot("Host - guide reuses personally hidden example")
+        app.buttons["host-finish-onboarding"].tap()
+        XCTAssertTrue(hidden.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.otherElements["host-tool-Parse URL"].exists)
+    }
+
+    func testHostOnboardingRepeatAdoptedExampleRestoresAllTools() {
+        runPersonalParserLookup("example.com")
         let submit = app.buttons["host-query-submit"]
         let results = app.tables["host-results-list"]
-        submit.tap()
-        XCTAssertTrue(results.staticTexts["example.com"].waitForExistence(timeout: 5))
         app.buttons["host-tool-filter"].tap()
         app.buttons["host-guide"].tap()
         let next = app.buttons["host-companion-next"]

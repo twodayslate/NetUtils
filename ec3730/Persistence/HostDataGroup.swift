@@ -5,6 +5,8 @@ public class HostDataGroup: NSManagedObject, Identifiable {
     @NSManaged public var url: URL
     /// would be great if this was an ordered set but obj-c and nsmanaged doesn't like that
     @NSManaged public var results: Set<HostData>
+    @NSManaged private var storedResultCount: NSNumber?
+    @NSManaged private var storedFailureCount: NSNumber?
 
     convenience init(context: NSManagedObjectContext, url: URL, data: Set<HostData> = Set<HostData>()) {
         guard let entity = NSEntityDescription.entity(forEntityName: "HostDataGroup", in: context) else {
@@ -13,6 +15,8 @@ public class HostDataGroup: NSManagedObject, Identifiable {
         self.init(entity: entity, insertInto: context)
 
         results = data
+        storedResultCount = NSNumber(value: data.count)
+        storedFailureCount = NSNumber(value: data.count { $0.failure != nil })
         self.url = url
         date = Date()
     }
@@ -20,6 +24,36 @@ public class HostDataGroup: NSManagedObject, Identifiable {
 
 extension HostDataGroup {
     var isAvailable: Bool { !isDeleted && managedObjectContext != nil }
+
+    typealias ResultCounts = (successes: Int, failed: Int)
+
+    /// New snapshots can render without fetching the results relationship.
+    var resultCounts: ResultCounts? {
+        guard let total = storedResultCount?.intValue,
+              let failed = storedFailureCount?.intValue else { return nil }
+        return (total - failed, failed)
+    }
+
+    /// Older snapshots can include tagged failures. Count in the store off the main queue
+    /// without loading payloads into memory or rewriting the user's synced history.
+    @MainActor
+    func legacyResultCounts() async throws -> ResultCounts {
+        guard isAvailable, let coordinator = managedObjectContext?.persistentStoreCoordinator else {
+            throw CancellationError()
+        }
+        let identifier = objectID
+        let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
+        context.persistentStoreCoordinator = coordinator
+        return try await context.perform {
+            let request = NSFetchRequest<HostData>(entityName: "HostDataEntity")
+            request.predicate = NSPredicate(format: "relationship == %@", identifier)
+            let total = try context.count(for: request)
+            let failures = HostLookupFailure.allCases.map(HostData.failurePayload)
+            request.predicate = NSPredicate(format: "relationship == %@ AND data IN %@", identifier, failures)
+            let failed = try context.count(for: request)
+            return (total - failed, failed)
+        }
+    }
 
     @MainActor
     convenience init?(context: NSManagedObjectContext, url: URL, sections: [HostSectionModel]) {

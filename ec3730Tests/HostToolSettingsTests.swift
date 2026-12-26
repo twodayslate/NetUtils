@@ -19,7 +19,7 @@ final class HostToolSettingsTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: HostToolPreferences.defaultsKey), saved.rawValue)
         XCTAssertEqual(draft.text, "")
 
-        draft.restartOnboarding()
+        draft.restartOnboarding(in: HostViewModel(defaults: defaults))
         XCTAssertEqual(draft.onboarding.step, .welcome)
         XCTAssertEqual(draft.onboarding.goal, .research)
         draft.onboarding.goal = nil
@@ -84,7 +84,7 @@ final class HostToolSettingsTests: XCTestCase {
 
         defaults.set(true, forKey: HostOnboardingPreferences.showFullKey)
         let replay = HostPageState(defaults: defaults)
-        replay.restartOnboarding()
+        replay.restartOnboarding(in: HostViewModel(defaults: defaults))
         defaults.set(false, forKey: HostOnboardingPreferences.showFullKey)
         XCTAssertEqual(replay.onboarding.step, .welcome)
         XCTAssertEqual(replay.mode, .guided)
@@ -232,7 +232,7 @@ final class HostToolSettingsTests: XCTestCase {
         let reopened = HostPageState(defaults: defaults)
         XCTAssertEqual(reopened.mode, .dismissed)
         XCTAssertEqual(reopened.onboardingReplay, 3)
-        reopened.restartOnboarding()
+        reopened.restartOnboarding(in: HostViewModel(defaults: defaults))
         XCTAssertEqual(reopened.mode, .guided)
         XCTAssertEqual(reopened.onboarding.step, .welcome)
         XCTAssertEqual(HostPageState(defaults: defaults).mode, .guided)
