@@ -377,3 +377,32 @@ When Simple IP Lookup stays on screen, the card explains the timeout without an 
 | --- | --- |
 | <img src="review-resolver-timeout.png" alt="The live card gives a generic retry message" width="320"> | <img src="after-resolver-timeout.png" alt="Simple IP Lookup explains that the request timed out" width="320"> |
 | <img src="review-resolver-timeout-history.png" alt="The saved lookup gives a generic retry message" width="320"> | <img src="after-resolver-timeout-history.png" alt="The saved lookup retains the timeout explanation" width="320"> |
+
+## URL validation and Back to Start
+
+Both builds ran on the iPhone 17 simulator. The reviewed build is `0f8202e`.
+
+### Lookup and Schedule Query
+
+With an unavailable credit balance, the reviewed build disabled Lookup for `htps://example.com` and allowed scheduling. Both actions now explain the invalid address and keep it available for correction. In a separate test with a funded mock wallet, DNS spent 20 credits before SSL Certificates rejected the address on the reviewed build. The corrected build blocked both tools and spent zero credits.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-scheme-lookup.png" alt="A mistyped scheme leaves Lookup disabled beside a 780-credit estimate" width="320"> | <img src="after-scheme-lookup.png" alt="Lookup asks for a valid domain or URL before checking credits" width="320"> |
+| <img src="review-scheme-schedule.png" alt="Schedule Query accepts the typo and enables Save" width="320"> | <img src="after-scheme-schedule.png" alt="Schedule Query shows the invalid address alert before opening the editor" width="320"> |
+
+### Previously saved schedule
+
+This example uses only Parse URL. The same invalid address now skips the scheduled run before any tool starts. The app keeps the saved schedule and shows the reason in History under Schedules.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-legacy-schedule.png" alt="The invalid URL appears as Completed in Schedules" width="320"> | <img src="after-legacy-schedule.png" alt="The same schedule shows Skipped invalid URL" width="320"> |
+
+### Back to Start with all tools disabled
+
+Disable the last tool in Browse Tools, then tap Back to Start. The full guide now opens at step 1. The case study keeps `example.com` locked and runs with a temporary parser. Closing the guide leaves personal tools disabled.
+
+| Reviewed build | After |
+| --- | --- |
+| <img src="review-empty-restart.png" alt="Back to Start leaves No Enabled Tools and an editable URL field" width="320"> | <img src="after-empty-restart.png" alt="Back to Start opens the goal question on step 1 of 7" width="320"> |

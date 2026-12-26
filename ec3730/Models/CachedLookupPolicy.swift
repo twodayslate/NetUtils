@@ -18,8 +18,15 @@ enum CachedLookupPolicy {
         guard let components = URLComponents(string: value) else { return nil }
         if components.scheme == nil, !value.contains("://") { value = "https://" + value }
         guard let target = URL(string: value)?.standardized,
-              let host = target.host, !host.isEmpty else { return nil }
+              supportedHost(for: target) != nil else { return nil }
         return target
+    }
+
+    /// A domain-only tool can spend credits even when another tool rejects the URL's scheme.
+    static func supportedHost(for address: URL?) -> String? {
+        guard let address, let scheme = address.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = address.host, !host.isEmpty else { return nil }
+        return host
     }
 
     static func target(for url: URL?, configuration: HostToolConfiguration? = nil) -> URL? {

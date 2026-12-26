@@ -26,7 +26,8 @@ struct ScheduledQuery: Codable, Equatable, Identifiable {
     }
 
     enum RunResult: String, Codable {
-        case completed, completedWithErrors, completedWithCreditErrors, insufficientCredits, balanceUnavailable, failed, interrupted
+        case completed, completedWithErrors, completedWithCreditErrors
+        case insufficientCredits, balanceUnavailable, invalidURL, failed, interrupted
 
         var title: LocalizedStringResource {
             switch self {
@@ -35,6 +36,7 @@ struct ScheduledQuery: Codable, Equatable, Identifiable {
             case .completedWithCreditErrors: "Completed with credit errors"
             case .insufficientCredits: "Skipped: not enough credits"
             case .balanceUnavailable: "Skipped: credit balance unavailable"
+            case .invalidURL: "Skipped invalid URL"
             case .failed: "Could not save results"
             case .interrupted: "Interrupted"
             }

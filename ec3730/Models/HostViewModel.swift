@@ -306,6 +306,10 @@ class HostViewModel: ObservableObject {
     /// Keep the tools that ran with their outcome, even if the user changed the catalog mid-lookup.
     func query(url: URL? = nil, toolOverrides: HostToolPreferences = .init(), useDemoFallback: Bool = false,
                completion block: (QueryOutcome, [HostSectionModel]) -> Void) async {
+        guard CachedLookupPolicy.supportedHost(for: url) != nil else {
+            block(.blocked(HostLookupFailure.invalidURL), [])
+            return
+        }
         cancel()
         let requestID = UUID()
         latestRequestID = requestID

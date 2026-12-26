@@ -376,16 +376,24 @@ class EC3730UITests: XCTestCase {
     func testHostInvalidURLShowsAlertBeforeCheckingCredits() {
         launchHostWithURLParsing(includeReputation: true)
         let field = app.textFields["URL"]
-        field.clearAndEnterText("https://")
-        app.buttons["host-query-submit"].tap()
+        let submit = app.buttons["host-query-submit"]
         let alert = app.alerts["Error"]
         let message = alert.staticTexts["Enter a valid domain or URL and try again."]
-        XCTAssertTrue(message.waitForExistence(timeout: 5))
-        attachScreenshot("Host - invalid domain alert")
-        alert.buttons["OK"].tap()
-        XCTAssertEqual(field.value as? String, "https://")
-        app.buttons["host-schedule-query"].tap()
-        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        let cases = [("https://", "invalid domain"), ("htps://example.com", "unsupported scheme")]
+        for (input, reason) in cases {
+            field.clearAndEnterText(input)
+            XCTAssertTrue(submit.isEnabled)
+            submit.tap()
+            XCTAssertTrue(message.waitForExistence(timeout: 5))
+            attachScreenshot("Host - \(reason) lookup")
+            alert.buttons["OK"].tap()
+            XCTAssertEqual(field.value as? String, input)
+            app.buttons["host-schedule-query"].tap()
+            XCTAssertTrue(message.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["save-scheduled-query"].exists)
+            attachScreenshot("Host - \(reason) schedule")
+            alert.buttons["OK"].tap()
+        }
     }
 
     func testHostOnboardingAllToolsFailedInHistory() {
@@ -804,6 +812,32 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.net"].waitForExistence(timeout: 5))
         XCTAssertGreaterThan(header.frame.minY, details.frame.maxY)
         attachScreenshot("Host - personal lookup below the pinned guide")
+    }
+
+    func testHostOnboardingBackToStartAfterDisablingTheLastTool() {
+        launchHostWithURLParsing()
+        browseHostTools()
+        app.buttons["host-tool-filter"].tap()
+        app.buttons["Manage Tools"].tap()
+        let parser = app.switches["host-tool-enabled-Parse URL"].firstMatch
+        XCTAssertTrue(parser.waitForExistence(timeout: 5))
+        parser.tap()
+        app.buttons["close-host-tool-settings"].tap()
+        XCTAssertTrue(app.staticTexts["No Enabled Tools"].waitForExistence(timeout: 5))
+        let field = app.textFields["URL"]
+        XCTAssertFalse(field.isEnabled)
+        app.buttons["host-back-to-start"].tap()
+        XCTAssertTrue(app.buttons["host-onboarding-goal-skip"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["host-onboarding-progress"].label.contains("1 of 7"))
+        XCTAssertFalse(field.exists)
+        attachScreenshot("Host - Back to Start without enabled tools")
+        continueHostWelcomeIfNeeded()
+        XCTAssertEqual(field.value as? String, "example.com")
+        XCTAssertFalse(field.isEnabled)
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(app.tables["host-results-list"].staticTexts["example.com"].waitForExistence(timeout: 5))
+        app.buttons["host-finish-onboarding"].tap()
+        XCTAssertTrue(app.staticTexts["No Enabled Tools"].waitForExistence(timeout: 5))
     }
 
     func testHostOnboardingBackToStartUsesOnlyTheFreeDemo() {

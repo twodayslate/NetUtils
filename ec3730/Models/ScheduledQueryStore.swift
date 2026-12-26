@@ -61,6 +61,7 @@ final class ScheduledQueryStore {
             }
             updated[index] = query
         } else {
+            guard CachedLookupPolicy.supportedHost(for: query.url) != nil else { return false }
             updated.append(query)
         }
         guard persist(updated) else { return false }

@@ -63,8 +63,9 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
         let requestID = UUID()
         latestRequestID = requestID
         reset()
-        guard let url, let rawHost = url.host, !rawHost.isEmpty,
-              ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { throw URLError(.badURL) }
+        guard let url, let rawHost = CachedLookupPolicy.supportedHost(for: url) else {
+            throw URLError(.badURL)
+        }
         latestQueriedUrl = url
         latestQueryDate = .now
         guard canQuery(url: url) else { throw MoreStoreKitError.NotPurchased }

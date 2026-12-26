@@ -653,11 +653,47 @@ final class CachedLookupTests: XCTestCase {
         }
     }
 
+    func testUnsupportedSchemeBlocksAllToolsBeforeWalletOrProviderAccess() async throws {
+        let ledger = UnavailableCacheTestLedger()
+        try await withFixture(storage: ledger) {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let model = HostViewModel(defaults: defaults)
+            model.sections = model.sections.filter {
+                [.dns, .sslCertificates].contains($0.sectionModel.service.hostTool)
+            }
+            XCTAssertEqual(model.sections.count, 2)
+            let draft = HostPageState(defaults: defaults)
+            draft.text = "htps://example.com"
+            XCTAssertNil(draft.lookupRequest(demo: false, preferences: .init()).url)
+
+            // A caller with a URL already in hand must hit the same gate as the query bar.
+            let address = try XCTUnwrap(URL(string: draft.text))
+            var result: HostViewModel.QueryOutcome?
+            await model.query(url: address) { outcome, tools in
+                result = outcome
+                XCTAssertTrue(tools.isEmpty)
+            }
+            guard case let .blocked(error) = result else { return XCTFail("Expected an invalid URL") }
+            XCTAssertEqual(HostLookupFailure(error), .invalidURL)
+            XCTAssertFalse(model.hasStartedLookup)
+            XCTAssertFalse(model.isQuerying)
+            XCTAssertFalse(StoreKitModel.shared.hasCheckedEntitlements)
+            XCTAssertEqual(ledger.calls, 0)
+            XCTAssertTrue(CacheTestProtocol.requests.isEmpty)
+        }
+    }
+
     func testExactAllowlistAndInputNormalization() {
-        for value in ["https://", "https:///path", "/path", "not a domain"] {
+        let invalid = ["https://", "https:///path", "/path", "not a domain", "htps://example.com",
+                       "ftp://example.com"]
+        for value in invalid {
             XCTAssertNil(CachedLookupPolicy.inputURL(value), value)
         }
-        for value in ["localhost", "127.0.0.1", "https://[::1]:8080/path"] {
+        let valid = ["localhost", "127.0.0.1", "https://[::1]:8080/path", "http://example.net",
+                     "HtTpS://example.net"]
+        for value in valid {
             XCTAssertNotNil(CachedLookupPolicy.inputURL(value), value)
         }
         XCTAssertEqual(Set(CachedLookupPolicy.exampleInputs.compactMap {

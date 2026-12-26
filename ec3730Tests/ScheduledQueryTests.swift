@@ -160,6 +160,33 @@ final class ScheduledQueryTests: XCTestCase {
         }
     }
 
+    func testUnsupportedURLCannotBeScheduledAndLegacyEntrySkipsBeforeBilling() async throws {
+        var query = makeQuery(tools: [.dns, .sslCertificates])
+        query.url = try XCTUnwrap(URL(string: "htps://example.com"))
+        let store = makeStore { _ in
+            XCTFail("Invalid schedule ran")
+            return .failed
+        }
+        XCTAssertFalse(store.save(query))
+        XCTAssertTrue(store.queries.isEmpty)
+
+        // Reproduce a schedule written by a version that only checked the host.
+        try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try JSONEncoder().encode([query]).write(to: storageURL)
+        let restored = makeStore(execute: { saved in
+            await ScheduledQueryRunner.run(saved, loadBalance: {
+                XCTFail("Invalid schedule checked credits")
+                return nil
+            }, availableModels: {
+                XCTFail("Invalid schedule reached tool selection")
+                return []
+            }, saveResults: { _, _ in XCTFail("Invalid schedule saved history") })
+        }, notify: { _ in XCTFail("A skipped query sent a completion notification") })
+        _ = await restored.runDueQueries()
+        XCTAssertEqual(restored.queries.first?.lastResult, .invalidURL)
+    }
+
     func testEmptyUnavailableAndInsufficientBalanceIssueNoQueriesAndSaveNoHistory() async {
         let query = makeQuery(tools: [.whois, .urlParse])
         let section = ScheduledTestSection(tool: .whois)

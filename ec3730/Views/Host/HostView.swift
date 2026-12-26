@@ -133,7 +133,7 @@ struct HostView: View {
                 HStack {
                     Text("Tools").font(.title2.bold())
                     Spacer()
-                    Button("Back to Start") { draft.restartOnboarding(in: model) }
+                    Button("Back to Start", action: restartOnboarding)
                         .accessibilityIdentifier("host-back-to-start")
                 }
             }
@@ -326,8 +326,7 @@ struct HostView: View {
                             draft.mode = .browsing
                         }
                     } else {
-                        draft.restartOnboarding(in: model)
-                        showFullOnboarding = true
+                        restartOnboarding()
                     }
                 }
                 .disabled(showsStart || waitingForExample)
@@ -406,6 +405,12 @@ struct HostView: View {
     private func showError(_ message: String) {
         errorMessage = message
         showErrors = true
+    }
+
+    private func restartOnboarding() {
+        draft.restartOnboarding(in: model)
+        // An explicit restart also works when Browse Tools disabled the last personal tool.
+        showFullOnboarding = true
     }
 
     private func resumeFromOnboarding() {
