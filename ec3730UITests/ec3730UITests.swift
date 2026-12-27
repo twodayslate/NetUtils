@@ -2075,6 +2075,59 @@ class EC3730UITests: XCTestCase {
         attachScreenshot("WHOIS providers in recent tool uses")
     }
 
+    func testUsageWarnsWhenRemovingKeyForPaidSchedule() throws {
+        app.terminate()
+        app.launchArguments += ["CreditUsage-Demo", "-host.onboarding.completed", "YES"]
+        app.launch()
+        openVC("Host")
+        let field = app.textFields["URL"]
+        field.tap()
+        field.typeText("example.net")
+        app.buttons["host-schedule-query"].tap()
+        let save = app.buttons["save-scheduled-query"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+
+        openVC("Settings")
+        app.buttons["settings-credit-usage"].tap()
+        let warning = app.alerts["Scheduled queries may use credits"]
+        let key = app.textFields["API Key"]
+        for provider in ["WhoisXML API", "Google Web Risk API"] {
+            func openEditor() {
+                app.buttons["Usage options"].tap()
+                app.buttons["API Keys"].tap()
+                app.buttons[provider + " Key"].tap()
+                XCTAssertTrue(key.waitForExistence(timeout: 5))
+            }
+            openEditor()
+            let existing = key.value as? String ?? ""
+            try XCTSkipUnless(existing.isEmpty || existing == key.placeholderValue, "Leave existing API keys untouched")
+            key.tap()
+            key.typeText("testkey")
+            app.buttons["Save"].tap()
+            XCTAssertTrue(key.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(warning.exists)
+            openEditor()
+            key.tap()
+            key.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7))
+            if provider == "WhoisXML API" {
+                app.buttons["Save"].tap()
+            } else {
+                // A short swipe on the navigation bar can snap back with the keyboard open.
+                let bar = app.navigationBars[provider]
+                let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.4))
+                start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9)))
+                XCTAssertTrue(key.waitForNonExistence(timeout: 5))
+            }
+            XCTAssertTrue(warning.waitForExistence(timeout: 5))
+            XCTAssertTrue(warning.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", provider)).firstMatch.exists)
+            attachScreenshot("Usage warns after removing a scheduled \(provider) key")
+            warning.buttons["OK"].tap()
+            XCTAssertTrue(app.navigationBars["Usage"].exists)
+        }
+    }
+
     func testUnifiedUsageCountsFreeToolsAndKeepsSelectionWhenSwitchingMetrics() {
         app.terminate()
         app.launchArguments += ["CreditUsage-Demo"]

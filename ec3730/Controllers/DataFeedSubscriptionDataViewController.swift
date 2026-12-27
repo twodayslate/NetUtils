@@ -182,11 +182,10 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
 extension DataFeedSubscriptionTableViewController: DataFeedUserApiKeyDelegate {
     func didUpdateUserApiKey(_: DataFeed) { reloadStore() }
 
-    func didRemoveUserApiKey(_ feed: DataFeed) {
-        guard ScheduledQueryStore.shared.queries.contains(where: { $0.usesCredits(for: feed) }) else { return }
+    func showKeyRemovalWarning(_ message: String) {
         let alert = UIAlertController(
             title: String(localized: "Scheduled queries may use credits"),
-            message: String(localized: "You removed your \(feed.name) API key. Scheduled queries that use this provider can now spend NetUtils credits automatically. Review your scheduled queries to pause them."),
+            message: message,
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))

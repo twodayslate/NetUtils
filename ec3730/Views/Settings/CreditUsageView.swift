@@ -6,7 +6,9 @@ import SwiftUI
 struct CreditUsageView: View {
     @ObservedObject private var wallet: CreditWallet
     @State private var model: CreditUsageModel
+    @State private var keyEdit: DataFeedKeyEdit?
     @State private var keyProvider: UsageKeyProvider?
+    @State private var keyRemovalWarning: String?
     @State private var confirmsClear = false
     @State private var clearError: String?
     @Environment(\.scenePhase) private var scenePhase
@@ -122,7 +124,7 @@ struct CreditUsageView: View {
                     CreditUsageActivitySection(entries: model.focusedEntries)
                 }
             }
-            UsageAPIKeysSection(selection: $keyProvider)
+            UsageAPIKeysSection(editKey: editKey)
             Section {
                 Text("Tool uses count completed lookups, including cached results, personal API keys, and free tools. Opening a saved result does not add a use. Older feed history is preserved; tools without previous tracking start counting with this update.")
                 Text("Only completed credit charges appear here. Failed lookups, cached results, personal API keys, and released reservations use no credits. Purchases and subscription grants are not spending.")
@@ -147,7 +149,7 @@ struct CreditUsageView: View {
                 Menu("Usage options", systemImage: "ellipsis") {
                     Menu("API Keys", systemImage: "key") {
                         ForEach(UsageKeyProvider.allCases) { provider in
-                            Button { keyProvider = provider } label: { Text(provider.title) }
+                            Button { editKey(provider) } label: { Text(provider.title) }
                         }
                     }
                     Button("Clear Tool Use History", systemImage: "trash", role: .destructive) { confirmsClear = true }
@@ -156,9 +158,17 @@ struct CreditUsageView: View {
                     .accessibilityIdentifier("credit-usage-current")
             }
         }
-        .sheet(item: $keyProvider) { provider in
+        .sheet(item: $keyProvider, onDismiss: {
+            keyRemovalWarning = keyEdit?.removalWarning
+            keyEdit = nil
+        }) { provider in
             UIViewControllerView(DataFeedUserApiKeyController(subscriber: provider.feed))
         }
+        .alert("Scheduled queries may use credits", isPresented: Binding(
+            get: { keyRemovalWarning != nil }, set: { if !$0 { keyRemovalWarning = nil } }
+        )) {
+            Button("OK") { keyRemovalWarning = nil }
+        } message: { Text(keyRemovalWarning ?? "") }
         .confirmationDialog("Clear tool use history?", isPresented: $confirmsClear, titleVisibility: .visible) {
             Button("Clear Tool Use History", role: .destructive) {
                 Task {
@@ -191,6 +201,11 @@ struct CreditUsageView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.reload() } }
         }
+    }
+
+    private func editKey(_ provider: UsageKeyProvider) {
+        keyEdit = DataFeedKeyEdit(provider.feed)
+        keyProvider = provider
     }
 
     private func toolRow(_ tool: CreditToolUsage) -> some View {
@@ -321,12 +336,12 @@ private enum UsageKeyProvider: String, CaseIterable, Identifiable {
 }
 
 private struct UsageAPIKeysSection: View {
-    @Binding var selection: UsageKeyProvider?
+    let editKey: (UsageKeyProvider) -> Void
 
     var body: some View {
         Section {
             ForEach(UsageKeyProvider.allCases) { provider in
-                Button { selection = provider } label: {
+                Button { editKey(provider) } label: {
                     HStack {
                         Text(provider.title)
                         Spacer()
