@@ -258,7 +258,7 @@ final class StoreKitModel: ObservableObject {
 
     private func process(_ transaction: Transaction) async {
         try? await loadPendingRequests()
-        guard await isConfirmedDelivery(transaction) else { return }
+        guard await deliveryStatus(transaction) != .unconfirmed else { return }
         do {
             _ = try await reconcile(transaction)
         } catch {
@@ -338,29 +338,62 @@ final class StoreKitModel: ObservableObject {
 // MARK: - Purchase history
 
 extension StoreKitModel {
-    private func isConfirmedDelivery(_ transaction: Transaction) async -> Bool {
-        // During Ask to Buy, StoreKit can briefly put the pending subscription
-        // in both unfinished and currentEntitlements. Leave it unfinished until
-        // StoreKit confirms this paid period, so a later delivery can recover it.
-        guard transaction.productType == .autoRenewable, matchingRequest(transaction) != nil else { return true }
+    private enum DeliveryStatus {
+        case confirmed, pastPeriod, unconfirmed
+    }
+
+    private func deliveryStatus(_ transaction: Transaction) async -> DeliveryStatus {
+        // Ask to Buy can briefly surface an initial subscription in both queues.
+        // Another device won't have the request marker, so check every new plan.
+        guard transaction.productType == .autoRenewable, transaction.reason == .purchase,
+              CreditCatalog.activeProductIDs.contains(transaction.productID),
+              transaction.revocationDate == nil, !transaction.isUpgraded else { return .confirmed }
         guard let status = await transaction.subscriptionStatus,
-              status.state == .subscribed || status.state == .inGracePeriod,
-              case let .verified(active) = status.transaction else { return false }
-        return active.id == transaction.id
+              case let .verified(latest) = status.transaction else { return .unconfirmed }
+
+        if latest.id == transaction.id {
+            switch status.state {
+            case .subscribed, .inGracePeriod: return .confirmed
+            case .expired, .inBillingRetryPeriod: return .pastPeriod
+            default: return .unconfirmed
+            }
+        }
+
+        // The first delivery may still be unfinished when its renewal arrives.
+        // Only a later renewal of the same wallet's subscription proves that payment.
+        guard latest.reason == .renewal, latest.originalID == transaction.originalID,
+              latest.appAccountToken == transaction.appAccountToken,
+              latest.purchaseDate >= transaction.purchaseDate else { return .unconfirmed }
+        return .pastPeriod
     }
 
     private func readEntitlements() async {
         try? await loadPendingRequests()
+        let now = Date.now
+        let validRequests = pendingRequests.filter { $0.value.addingTimeInterval(Self.requestLifetime) > now }
+        if validRequests.count != pendingRequests.count {
+            pendingRequests = validRequests
+            await savePendingRequests()
+        }
+
+        // Use one status per transaction throughout this snapshot, even if
+        // approval arrives between the unfinished and current entitlement scans.
+        var statuses = [UInt64: DeliveryStatus]()
+        func status(for transaction: Transaction) async -> DeliveryStatus {
+            if let cached = statuses[transaction.id] { return cached }
+            let result = await deliveryStatus(transaction)
+            statuses[transaction.id] = result
+            return result
+        }
+
         var identifiers = Set<String>()
         var transactions = [UInt64: Transaction]()
         var pendingEntitlements = Set<UInt64>()
         var nextExpiration: Date?
-        // A pending request can already appear in signed history. Delivery is
-        // affirmative evidence even after losing local preferences or relaunching.
         for await result in Transaction.unfinished {
             guard case let .verified(transaction) = result,
                   PurchaseGroup.allProductIDs.contains(transaction.productID),
-                  await isConfirmedDelivery(transaction) else { continue }
+                  await status(for: transaction) != .unconfirmed else { continue }
             transactions[transaction.id] = transaction
         }
         let delivered = Set(transactions.keys)
@@ -370,13 +403,14 @@ extension StoreKitModel {
         for await result in Transaction.currentEntitlements {
             guard case let .verified(transaction) = result,
                   PurchaseGroup.allProductIDs.contains(transaction.productID),
-                  transaction.revocationDate == nil, !transaction.isUpgraded else { continue }
+                  transaction.revocationDate == nil, !transaction.isUpgraded,
+                  await status(for: transaction) == .confirmed else { continue }
             if !delivered.contains(transaction.id), matchingRequest(transaction) != nil {
                 pendingEntitlements.insert(transaction.id)
             } else {
                 identifiers.insert(transaction.productID)
             }
-            transactions[transaction.id] = transaction
+            if !delivered.contains(transaction.id) { transactions[transaction.id] = transaction }
             if let date = transaction.expirationDate, date > Date() {
                 nextExpiration = min(nextExpiration ?? date, date)
             }
@@ -393,11 +427,15 @@ extension StoreKitModel {
         for await result in Transaction.all {
             guard case let .verified(transaction) = result,
                   PurchaseGroup.allProductIDs.contains(transaction.productID) else { continue }
-            if matchingRequest(transaction) == nil { foundPurchases = true }
-            // History can supply a newer refund, even for a finished purchase.
-            if transactions[transaction.id]?.revocationDate == nil {
-                transactions[transaction.id] = transaction
+            if !foundPurchases, matchingRequest(transaction) == nil, await status(for: transaction) != .unconfirmed {
+                foundPurchases = true
             }
+            // Finish the queued delivery itself. Only a refund or upgrade in
+            // history should supersede a transaction we already collected.
+            if let existing = transactions[transaction.id] {
+                guard existing.revocationDate == nil, transaction.revocationDate != nil || transaction.isUpgraded else { continue }
+            }
+            transactions[transaction.id] = transaction
         }
         if hasPurchaseHistory != foundPurchases {
             hasPurchaseHistory = foundPurchases
@@ -426,16 +464,10 @@ extension StoreKitModel {
             }
         }
 
-        let previousCount = pendingRequests.count
-        for (request, start) in pendingRequests {
+        if let start = pendingRequests.values.min() {
             let deadline = start.addingTimeInterval(Self.requestLifetime)
-            if deadline <= .now {
-                pendingRequests.removeValue(forKey: request)
-            } else {
-                nextExpiration = min(nextExpiration ?? deadline, deadline)
-            }
+            nextExpiration = min(nextExpiration ?? deadline, deadline)
         }
-        if previousCount != pendingRequests.count { await savePendingRequests() }
         monitorPendingDeliveries()
         expiration?.cancel()
         if let nextExpiration {

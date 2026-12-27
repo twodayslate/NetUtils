@@ -477,20 +477,47 @@ extension StoreKitCreditRegressionTests {
     }
 
     @MainActor
+    func testDeclinedSubscriptionDoesNotFundEitherDeviceAfterRequestExpires() async throws {
+        let id = "credits.monthly"
+        let ledger = MemoryCreditLedgerStorage()
+        let account = await ledger.accountToken()
+        _ = try await requestPurchase(id, ledger: ledger)
+        let request = try XCTUnwrap(session.allTransactions().first(where: \.pendingAskToBuyConfirmation))
+        try session.declineAskToBuyTransaction(identifier: request.identifier)
+        try await AppStore.sync()
+        try await device.save([account.uuidString + "." + id: Date.now.addingTimeInterval(-86401)])
+
+        for storage in [device, PendingPurchaseStore(service: UUID().uuidString)] {
+            let store = try makeStore(storage: ledger, pendingStore: storage)
+            await store.refreshEntitlements()
+            XCTAssertFalse(store.hasPendingPurchase)
+            XCTAssertFalse(store.owns(.credits))
+            XCTAssertEqual(store.creditBalance, 0)
+        }
+    }
+
+    @MainActor
     private func checkFinishedElsewhere(_ id: String, amount: Int, subscription: Bool) async throws {
         let ledger = MemoryCreditLedgerStorage()
+        // The second device has the same wallet but no record of this request.
+        let other = try makeStore(storage: ledger, pendingStore: PendingPurchaseStore(service: UUID().uuidString))
         let original = try await requestPurchase(id, ledger: ledger)
         let request = try XCTUnwrap(session.allTransactions().first(where: \.pendingAskToBuyConfirmation))
+        await other.refreshEntitlements()
+        XCTAssertEqual(session.allTransactions().filter(\.pendingAskToBuyConfirmation).count, 1)
+        XCTAssertFalse(other.owns(.credits))
+        XCTAssertEqual(other.creditBalance, 0)
+        if subscription { XCTAssertEqual(other.hasPurchaseHistory, false) }
+
         try session.approveAskToBuyTransaction(identifier: request.identifier)
         try await AppStore.sync()
         let queued = await Transaction.unfinished.first { $0.unsafePayloadValue.productID == id }
         let approval = try XCTUnwrap(queued).payloadValue
         XCTAssertEqual(approval.environment, .xcode)
 
-        // The other device uses the same wallet but has no local pending marker.
-        let other = try makeStore(storage: ledger, pendingStore: PendingPurchaseStore(service: UUID().uuidString))
         await other.refreshEntitlements()
         XCTAssertEqual(other.creditBalance, amount)
+        XCTAssertEqual(other.owns(.credits), subscription)
         try await waitForFinish(approval)
         XCTAssertTrue(original.hasPendingPurchase)
 
@@ -509,6 +536,59 @@ extension StoreKitCreditRegressionTests {
         XCTAssertFalse(returning.hasPendingPurchase)
         XCTAssertEqual(returning.hasPurchaseHistory, true)
         XCTAssertEqual(returning.owns(.credits), subscription)
+    }
+
+    @MainActor
+    func testApprovalFollowedByRenewalBeforeFirstRefresh() async throws {
+        try await checkDelayedApproval(renewed: true, expiredRequest: false)
+    }
+
+    @MainActor
+    func testApprovalAndRenewalAfterRequestDeadline() async throws {
+        try await checkDelayedApproval(renewed: true, expiredRequest: true)
+    }
+
+    @MainActor
+    func testApprovedPeriodStillFundsWalletAfterExpiration() async throws {
+        try await checkDelayedApproval(renewed: false, expiredRequest: true)
+    }
+
+    @MainActor
+    private func checkDelayedApproval(renewed: Bool, expiredRequest: Bool) async throws {
+        let id = "credits.monthly"
+        let ledger = MemoryCreditLedgerStorage()
+        let account = await ledger.accountToken()
+        _ = try await requestPurchase(id, ledger: ledger)
+        let request = try XCTUnwrap(session.allTransactions().first(where: \.pendingAskToBuyConfirmation))
+        try session.approveAskToBuyTransaction(identifier: request.identifier)
+        try await AppStore.sync()
+        let queued = await Transaction.unfinished.first { $0.unsafePayloadValue.productID == id }
+        let approval = try XCTUnwrap(queued).payloadValue
+        XCTAssertEqual(approval.appAccountToken, account)
+
+        // No observer has processed the approval when the next period starts or the plan ends.
+        session.askToBuyEnabled = false
+        if renewed {
+            try session.forceRenewalOfSubscription(productIdentifier: id)
+        } else {
+            try session.expireSubscription(productIdentifier: id)
+        }
+        try await AppStore.sync()
+        if expiredRequest {
+            try await device.save([account.uuidString + "." + id: Date.now.addingTimeInterval(-86401)])
+        }
+        let store = try makeStore(storage: ledger)
+        await store.refreshEntitlements()
+        let expected = renewed ? 22000 : 11000
+        XCTAssertEqual(store.creditBalance, expected)
+        XCTAssertEqual(store.owns(.credits), renewed)
+        XCTAssertFalse(store.hasPendingPurchase)
+        let markers = try await device.load()
+        XCTAssertTrue(markers.isEmpty)
+        try await waitForFinish(approval)
+        try await store.restore()
+        XCTAssertEqual(store.creditBalance, expected)
+        XCTAssertFalse(store.hasPendingPurchase)
     }
 
     @MainActor
