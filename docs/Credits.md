@@ -38,7 +38,11 @@ When delivery completes, the app saves the release in the same journal update th
 
 A purchase result, live update, foreground refresh, poll or Restore enters the same queue. Each pass combines verified unfinished transactions, current entitlements and history by transaction ID. A refund or upgrade takes precedence over older copies. The app refreshes the wallet and its shared requests before deciding which receipts match a request. It publishes purchase history, owned products and pending requests together in one `PurchaseState` after completing the wallet work.
 
+If a previously observed shared request disappears or changes identity during a refresh, another device may have finished the purchase since the balance was read. The app checks StoreKit and the wallet again before clearing the pending indicator. When a shared read fails during delivery, the app retries once and keeps polling if the outage continues. This works even on a device that never held the original checkout ID.
+
 If the initial wallet read fails while processing receipts, the app retries once unless signed out. An unidentified wallet leaves the purchase queued. Each receipt produces a `DeliveryOutcome` that controls checkout, transaction completion and the next refresh. A signed purchase with a durable grant reports success even if the shared release needs a retry.
+
+Each confirmed grant or reversal updates an in-memory `DeliveryRecord` keyed by wallet and StoreKit transaction ID. The checkout keeps a reference to that identity after its claim is released. A callback that arrives after foreground delivery can return the recorded result without another wallet read. A newer refund takes precedence, including when approval and refund both precede an Ask to Buy callback. The record tracks which installments were applied, so a new installment still goes through the ledger. Changing iCloud accounts clears the records. After relaunch the ledger provides durable payment evidence.
 
 | Outcome | Action |
 | --- | --- |

@@ -79,6 +79,52 @@ enum DeliveryOutcome {
     }
 }
 
+/// A receipt the ledger has acknowledged in this session. The ledger remains
+/// authoritative after relaunch and for any additional annual installments.
+struct DeliveryRecord {
+    struct Identifier: Hashable {
+        let account: UUID
+        let transactionID: UInt64
+    }
+
+    enum Status {
+        case funded, reversed
+    }
+
+    let status: Status
+    private let applied: Set<String>
+
+    var outcome: DeliveryOutcome {
+        status == .funded ? .alreadyGranted : .reversed
+    }
+
+    init?(outcome: DeliveryOutcome, receipt: PurchaseReceipt) {
+        switch outcome {
+        case .granted, .alreadyGranted:
+            status = .funded
+        case .reversed:
+            status = .reversed
+        default:
+            return nil
+        }
+        // A stale delivery can discover a reversal in the ledger without
+        // having processed the full refund plan itself.
+        applied = outcome.funded || receipt.transaction.revocationDate != nil
+            ? Set(receipt.plan.mutations.map(\.id)) : []
+    }
+
+    func covers(_ receipt: PurchaseReceipt) -> Bool {
+        let refund = receipt.transaction.revocationDate != nil
+        if status == .reversed, !refund { return true }
+        return !receipt.transaction.isUpgraded && !receipt.plan.mutations.isEmpty
+            && receipt.plan.mutations.allSatisfy { includes($0, refund: refund) }
+    }
+
+    func includes(_ mutation: CreditLedgerMutation, refund: Bool) -> Bool {
+        (status == .reversed) == refund && applied.contains(mutation.id)
+    }
+}
+
 /// Each receipt gets one status and one decision, regardless of how many
 /// StoreKit sequences (or direct callbacks) supplied it.
 struct PurchaseReceipt {
@@ -111,6 +157,7 @@ struct PurchaseReceipt {
 @MainActor
 struct PurchaseReconciliation {
     let receipts: [PurchaseReceipt]
+    private let timestamp: Date
     private(set) var nextExpiration: Date?
     private(set) var needsInstallmentRetry = false
     private(set) var owned = Set<String>()
@@ -159,7 +206,7 @@ struct PurchaseReconciliation {
                                           plan: CreditGrantPlanner.plan(for: transaction.creditPurchase, at: timestamp))
             receipts.append(receipt)
         }
-        return Self(receipts: receipts)
+        return Self(receipts: receipts, timestamp: timestamp)
     }
 
     private mutating func schedule(_ date: Date?) {
@@ -169,7 +216,7 @@ struct PurchaseReconciliation {
     /// A failed grant read is different from an authoritative missing grant.
     /// Retain an indicator only for the same funded, still-current receipt.
     mutating func record(_ outcome: DeliveryOutcome, for receipt: PurchaseReceipt, matchingRequest: Bool,
-                         previous: PurchaseState, account: UUID?, at timestamp: Date) {
+                         previous: PurchaseState, account: UUID?) {
         let transaction = receipt.transaction
         let expires = transaction.expirationDate
         if receipt.current, let expires, expires > timestamp { schedule(expires) }

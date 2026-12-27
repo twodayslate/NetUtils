@@ -513,6 +513,7 @@
         { "path": "ec3730Tests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "StoreKitCreditRegressionTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "PurchaseRecoveryTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
+        { "path": "TransactionDeliveryTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CreditLedgerTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "HostToolSettingsTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "HostMoreChecksTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },

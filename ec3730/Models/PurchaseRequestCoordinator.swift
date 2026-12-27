@@ -4,9 +4,21 @@ import StoreKit
 /// Owns checkout lifetimes and cross-device coordination. It never grants credits.
 @MainActor
 final class PurchaseRequestCoordinator {
-    struct Checkout {
+    /// The sheet and the update listener share this handle until purchase()
+    /// returns, even if the listener has already released the cloud claim.
+    final class Checkout {
         let claimKey: String
         let request: WalletPurchaseRequest
+        fileprivate(set) var delivery: DeliveryRecord.Identifier?
+
+        init(claimKey: String, request: WalletPurchaseRequest) {
+            self.claimKey = claimKey
+            self.request = request
+        }
+    }
+
+    enum SharedRead {
+        case current, requestDisappeared, unavailable
     }
 
     private static let defaultsKey = "credits.pendingRequests"
@@ -17,6 +29,7 @@ final class PurchaseRequestCoordinator {
     private var active: Checkout?
     private var journal: PurchaseRequestJournal
     private var shared = WalletPurchaseRequests()
+    private(set) var needsSharedRead = false
 
     init(wallet: CreditWallet, storage: PendingPurchaseStore, defaults: UserDefaults) {
         self.wallet = wallet
@@ -81,17 +94,13 @@ final class PurchaseRequestCoordinator {
         return checkout
     }
 
-    func isActive(_ checkout: Checkout) -> Bool {
-        active?.request.id == checkout.request.id
-    }
-
     func stopTracking(_ checkout: Checkout) {
-        if isActive(checkout) { active = nil }
+        if active === checkout { active = nil }
     }
 
     func wait(_ checkout: Checkout, verificationID: UInt64?) async {
         // A live update may already have completed the request.
-        guard isActive(checkout) else { return }
+        guard active === checkout else { return }
         var request = checkout.request
         request.waitForDelivery(verificationID: verificationID)
         journal.pending[checkout.claimKey] = request
@@ -101,7 +110,7 @@ final class PurchaseRequestCoordinator {
     }
 
     func release(_ checkout: Checkout) async {
-        guard isActive(checkout) else { return }
+        guard active === checkout else { return }
         active = nil
         await release(checkout.claimKey, id: checkout.request.id)
     }
@@ -135,12 +144,29 @@ final class PurchaseRequestCoordinator {
         if requests != shared { shared = requests }
     }
 
-    func refresh() async throws {
-        try await update(.read)
-        guard let account = wallet.accountToken else { return }
-        for (claimKey, identifier) in journal.releases where claimKey.hasPrefix(account.uuidString + ".") {
-            try await retryRelease(claimKey, id: identifier)
+    func refresh(retryRead: Bool) async -> SharedRead {
+        guard let account = wallet.accountToken else {
+            needsSharedRead = !wallet.isSignedOut
+            return .unavailable
         }
+        let previous = shared
+        var latest = try? await wallet.purchaseRequests(.read)
+        if latest == nil, retryRead { latest = try? await wallet.purchaseRequests(.read) }
+        guard let latest, wallet.accountToken == account else {
+            // An unseen approval may exist even on a device with no journal.
+            needsSharedRead = true
+            return .unavailable
+        }
+        shared = latest
+        needsSharedRead = false
+        let disappeared = previous.contains { claimKey, request in
+            claimKey.hasPrefix(account.uuidString + ".") && shared[claimKey]?.id != request.id
+        }
+        for (claimKey, identifier) in journal.releases where claimKey.hasPrefix(account.uuidString + ".") {
+            // A failed release stays in the journal independently of the read.
+            try? await retryRelease(claimKey, id: identifier)
+        }
+        return disappeared ? .requestDisappeared : .current
     }
 
     /// Migrate only unresolved local requests, after reconciling finished receipts.
@@ -181,6 +207,7 @@ final class PurchaseRequestCoordinator {
     }
 
     var needsRefresh: Bool {
+        if needsSharedRead, !wallet.isSignedOut { return true }
         guard let account = wallet.accountToken else { return snapshot.hasPending || !journal.releases.isEmpty }
         let prefix = account.uuidString + "."
         return journal.releases.keys.contains { $0.hasPrefix(prefix) }
@@ -211,14 +238,16 @@ final class PurchaseRequestCoordinator {
     }
 
     /// Called only after the wallet accepted a grant or recorded its reversal.
-    func complete(_ transaction: Transaction, account: UUID?, matching matches: Set<UUID>) async {
-        guard let account, !matches.isEmpty else { return }
-        let claimKey = requestKey(transaction.productID, account: account)
+    func complete(_ transaction: Transaction, delivery: DeliveryRecord.Identifier,
+                  matching matches: Set<UUID>) async {
+        guard !matches.isEmpty else { return }
+        let claimKey = requestKey(transaction.productID, account: delivery.account)
         // A missing cached record does not prove the claim was released.
         // Prefer a matching shared UUID, then the matching local copy.
         var releaseID = shared[claimKey].flatMap { matches.contains($0.id) ? $0.id : nil }
         if let active, active.claimKey == claimKey, matches.contains(active.request.id) {
             releaseID = releaseID ?? active.request.id
+            active.delivery = delivery
             self.active = nil
         }
         if let local = journal.pending[claimKey], matches.contains(local.id) {
