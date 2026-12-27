@@ -1,10 +1,9 @@
-import Combine
 import Foundation
 import StoreKit
 
 /// Owns checkout lifetimes and cross-device coordination. It never grants credits.
 @MainActor
-final class PurchaseRequestCoordinator: ObservableObject {
+final class PurchaseRequestCoordinator {
     struct Checkout {
         let claimKey: String
         let request: WalletPurchaseRequest
@@ -16,8 +15,8 @@ final class PurchaseRequestCoordinator: ObservableObject {
     private let defaults: UserDefaults
     private var loaded = false
     private var active: Checkout?
-    @Published private var journal: PurchaseRequestJournal
-    @Published private var shared = WalletPurchaseRequests()
+    private var journal: PurchaseRequestJournal
+    private var shared = WalletPurchaseRequests()
 
     init(wallet: CreditWallet, storage: PendingPurchaseStore, defaults: UserDefaults) {
         self.wallet = wallet
@@ -177,7 +176,7 @@ final class PurchaseRequestCoordinator: ObservableObject {
     }
 
     var needsRefresh: Bool {
-        guard let account = wallet.accountToken else { return hasPending || !journal.releases.isEmpty }
+        guard let account = wallet.accountToken else { return snapshot.hasPending || !journal.releases.isEmpty }
         let prefix = account.uuidString + "."
         return journal.releases.keys.contains { $0.hasPrefix(prefix) }
             || journal.unpublished.contains { $0.hasPrefix(prefix) }
@@ -188,21 +187,31 @@ final class PurchaseRequestCoordinator: ObservableObject {
         return shared != latest
     }
 
-    func matchingKey(for transaction: Transaction) -> String? {
-        guard transaction.reason == .purchase, !transaction.isUpgraded,
-              let account = transaction.appAccountToken ?? wallet.accountToken else { return nil }
-        let claimKey = requestKey(transaction.productID, account: account)
-        let request = [active?.claimKey == claimKey ? active?.request : nil, journal.pending[claimKey],
-                       shared[claimKey]].compactMap { $0 }.max { $0.start < $1.start }
-        // StoreKit timestamps have millisecond precision. Earlier receipts and
-        // ordinary renewals cannot complete a new purchase of the same product.
-        guard let request, transaction.purchaseDate.timeIntervalSince(request.start) > -0.001 else { return nil }
-        return claimKey
+    /// Decisions within a refresh must all see the same request IDs, even
+    /// when finishing one receipt removes a shared checkout.
+    var snapshot: PurchaseRequestSnapshot {
+        var entries = shared
+        if let active, entries[active.claimKey] == nil {
+            entries[active.claimKey] = active.request
+        }
+        for (claimKey, local) in journal.pending {
+            if let remote = entries[claimKey], remote.start > local.start { continue }
+            entries[claimKey] = local
+        }
+        guard let account = wallet.accountToken else {
+            return PurchaseRequestSnapshot(unidentifiedDeadline: journal.pending.values.map(\.deadline).max())
+        }
+        var products = WalletPurchaseRequests()
+        for productID in CreditCatalog.activeProductIDs {
+            products[productID] = entries[requestKey(productID, account: account)]
+        }
+        return PurchaseRequestSnapshot(account: account, products: products)
     }
 
     /// Called only after the wallet accepted a grant or recorded its reversal.
     func complete(_ transaction: Transaction) async {
-        guard let claimKey = matchingKey(for: transaction) else { return }
+        guard let account = wallet.accountToken, snapshot.matches(transaction) else { return }
+        let claimKey = requestKey(transaction.productID, account: account)
         let identifier = shared[claimKey]?.id ?? (active?.claimKey == claimKey ? active?.request.id : nil)
         if active?.claimKey == claimKey { active = nil }
         if journal.pending.removeValue(forKey: claimKey) != nil {
@@ -210,19 +219,6 @@ final class PurchaseRequestCoordinator: ObservableObject {
             await persist()
         }
         if let identifier { await release(claimKey, id: identifier) }
-    }
-
-    func phase(_ productID: String, at date: Date = .now) -> WalletPurchaseRequest.Phase? {
-        guard let account = wallet.accountToken else { return nil }
-        let claimKey = requestKey(productID, account: account)
-        if let local = journal.pending[claimKey], local.deadline > date { return local.phase }
-        if let remote = shared[claimKey], remote.deadline > date { return remote.phase }
-        return nil
-    }
-
-    var hasPending: Bool {
-        guard wallet.accountToken != nil else { return journal.pending.values.contains { $0.deadline > .now } }
-        return CreditCatalog.activeProductIDs.contains { phase($0) != nil }
     }
 
     var deadline: Date? {

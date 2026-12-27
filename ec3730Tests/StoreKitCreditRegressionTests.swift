@@ -44,6 +44,38 @@ class StoreKitCreditTestCase: XCTestCase {
                                  return .success(.verified(transaction))
                              })
     }
+
+    @MainActor
+    func waitForFinish(_ transaction: Transaction) async throws {
+        // StoreKitTest can return a stale queue snapshot just after finish().
+        let deadline = ContinuousClock.now + .seconds(3)
+        while await Transaction.unfinished.first(where: { $0.unsafePayloadValue.id == transaction.id }) != nil {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("StoreKit still reports the transaction as unfinished")
+                return
+            }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+    }
+
+    @MainActor
+    func requestPurchase(_ id: String, ledger: MemoryCreditLedgerStorage,
+                         pollDelay: StoreKitModel.PollDelay? = nil) async throws -> StoreKitModel {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let store = StoreKitModel(wallet: CreditWallet(storage: ledger), defaults: defaults,
+                                  pendingStore: device, pollDelay: pollDelay)
+        await store.loadProducts()
+        await store.refreshEntitlements()
+        session.askToBuyEnabled = true
+        let product = try XCTUnwrap(store.products[id])
+        let outcome = try await store.purchase(product)
+        XCTAssertEqual(outcome, .pending)
+        XCTAssertTrue(store.isPurchasePending(id))
+        XCTAssertFalse(store.canPurchase(product))
+        XCTAssertEqual(store.creditBalance, 0)
+        XCTAssertEqual(session.allTransactions().filter(\.pendingAskToBuyConfirmation).count, 1)
+        return store
+    }
 }
 
 final class StoreKitCreditRegressionTests: StoreKitCreditTestCase {
@@ -58,13 +90,13 @@ final class StoreKitCreditRegressionTests: StoreKitCreditTestCase {
         let reopened = try makeStore()
         XCTAssertNil(reopened.hasPurchaseHistory)
         let scanning = expectation(description: "Consumable history is checked after current entitlements")
-        let observation = reopened.$hasCheckedEntitlements.first(where: { $0 }).sink { _ in
+        let observation = reopened.$purchaseState.first(where: { $0.hasHistory != nil }).sink { _ in
             XCTAssertFalse(reopened.owns(.credits))
             XCTAssertNil(reopened.hasPurchaseHistory)
             scanning.fulfill()
         }
         let loading = reopened.wallet.$isRefreshing.first(where: { $0 }).sink { _ in
-            XCTAssertEqual(reopened.hasPurchaseHistory, true, "History should be available before the iCloud balance")
+            XCTAssertEqual(reopened.historyForOffers, true, "History should be available before the iCloud balance")
         }
         defer {
             observation.cancel()
@@ -578,7 +610,9 @@ extension StoreKitCreditRegressionTests {
         let ticks = AsyncStream<Void>.makeStream()
         defer { ticks.continuation.finish() }
         let original = try await requestPurchase(id, ledger: ledger, pollDelay: { _ in
-            for await _ in ticks.stream { return }
+            for await _ in ticks.stream {
+                return
+            }
             throw CancellationError()
         })
         let updates = AsyncStream<VerificationResult<Transaction>>.makeStream()
@@ -728,38 +762,6 @@ extension StoreKitCreditRegressionTests {
     }
 
     @MainActor
-    private func waitForFinish(_ transaction: Transaction) async throws {
-        // StoreKitTest can return a stale queue snapshot just after finish().
-        let deadline = ContinuousClock.now + .seconds(3)
-        while await Transaction.unfinished.first(where: { $0.unsafePayloadValue.id == transaction.id }) != nil {
-            guard ContinuousClock.now < deadline else {
-                XCTFail("StoreKit still reports the transaction as unfinished")
-                return
-            }
-            try await Task.sleep(for: .milliseconds(30))
-        }
-    }
-
-    @MainActor
-    private func requestPurchase(_ id: String, ledger: MemoryCreditLedgerStorage,
-                                 pollDelay: StoreKitModel.PollDelay? = nil) async throws -> StoreKitModel {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
-        let store = StoreKitModel(wallet: CreditWallet(storage: ledger), defaults: defaults,
-                                  pendingStore: device, pollDelay: pollDelay)
-        await store.loadProducts()
-        await store.refreshEntitlements()
-        session.askToBuyEnabled = true
-        let product = try XCTUnwrap(store.products[id])
-        let outcome = try await store.purchase(product)
-        XCTAssertEqual(outcome, .pending)
-        XCTAssertTrue(store.isPurchasePending(id))
-        XCTAssertFalse(store.canPurchase(product))
-        XCTAssertEqual(store.creditBalance, 0)
-        XCTAssertEqual(session.allTransactions().filter(\.pendingAskToBuyConfirmation).count, 1)
-        return store
-    }
-
-    @MainActor
     func testPendingCheckoutRecoversAfterFirstCloudKitUpdateFails() async throws {
         let database = FakeCreditRecordDatabase()
         let ledger = CloudKitCreditLedgerStorage(environment: "Xcode", database: database)
@@ -786,9 +788,9 @@ extension StoreKitCreditRegressionTests {
         let ledger = MemoryCreditLedgerStorage()
         let original = try await requestPurchase("credits.tier1", ledger: ledger)
         let pack = try XCTUnwrap(original.products["credits.tier1"])
-        let reset = StoreKitModel(wallet: CreditWallet(storage: ledger),
-                                  defaults: try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)),
-                                  pendingStore: PendingPurchaseStore(service: service))
+        let reset = try StoreKitModel(wallet: CreditWallet(storage: ledger),
+                                      defaults: XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)),
+                                      pendingStore: PendingPurchaseStore(service: service))
         // Even a direct purchase before the initial refresh checks the device record.
         let retry = try await reset.purchase(pack)
         XCTAssertEqual(retry, .pending)
@@ -805,8 +807,8 @@ extension StoreKitCreditRegressionTests {
         let token = await ledger.accountToken()
         let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
         let start = Date.now.addingTimeInterval(-3600)
-        let key = token.uuidString + ".credits.tier1"
-        defaults.set([key: start], forKey: "credits.pendingRequests")
+        let claimKey = token.uuidString + ".credits.tier1"
+        defaults.set([claimKey: start], forKey: "credits.pendingRequests")
         let upgraded = try makeStore(storage: ledger, defaults: defaults)
         await upgraded.refreshEntitlements()
         let reopened = try makeStore(storage: ledger, pendingStore: PendingPurchaseStore(service: service))
@@ -916,10 +918,10 @@ extension StoreKitCreditRegressionTests {
         store.start(observing: updates.stream)
         await store.refreshEntitlements()
         // The balance changes before the Keychain write and transaction.finish().
-        // Wait for the listener's subsequent refresh before resetting the test session.
+        // Wait for the committed result before resetting the test session.
         let resolved = expectation(description: "Delivery finishes and refreshes the wallet")
-        let observation = store.wallet.$isRefreshing.first { [weak store] refreshing in
-            !refreshing && store?.hasPendingPurchase == false && store?.creditBalance == 500
+        let observation = store.$purchaseState.first { [weak store] state in
+            !state.pending.hasPending && state.hasHistory == true && store?.creditBalance == 500
         }.sink { _ in resolved.fulfill() }
         defer { observation.cancel() }
         let request = try XCTUnwrap(session.allTransactions().first(where: \.pendingAskToBuyConfirmation))

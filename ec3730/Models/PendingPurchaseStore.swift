@@ -42,6 +42,23 @@ struct WalletPurchaseRequest: Codable, Equatable {
 
 typealias WalletPurchaseRequests = [String: WalletPurchaseRequest]
 
+/// Only requests belonging to the selected wallet are visible to the UI.
+struct PurchaseRequestSnapshot: Equatable {
+    var account: UUID?
+    var products = WalletPurchaseRequests()
+    var unidentifiedDeadline: Date?
+
+    func phase(_ productID: String, at date: Date = .now) -> WalletPurchaseRequest.Phase? {
+        guard let request = products[productID], request.deadline > date else { return nil }
+        return request.phase
+    }
+
+    var hasPending: Bool {
+        if let unidentifiedDeadline, unidentifiedDeadline > .now { return true }
+        return products.values.contains { $0.deadline > .now }
+    }
+}
+
 enum PurchaseRequestUpdate {
     case read
     case claim(String, WalletPurchaseRequest)

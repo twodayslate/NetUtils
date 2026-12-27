@@ -502,7 +502,7 @@ struct HostView: View {
             && !showCreditSummary && !showCreditPlans && scheduledQuery == nil
             && demoSheetModel.model == nil && moreChecks == nil
             && !store.isProcessing && !store.hasPendingPurchase
-            && store.hasPurchaseHistory == false && !store.owns(.credits)
+            && store.historyForOffers == false && !store.owns(.credits)
             && WhoisXml.current.userKey == nil
     }
 
