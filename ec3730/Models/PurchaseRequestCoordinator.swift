@@ -190,35 +190,33 @@ final class PurchaseRequestCoordinator {
     /// Decisions within a refresh must all see the same request IDs, even
     /// when finishing one receipt removes a shared checkout.
     var snapshot: PurchaseRequestSnapshot {
-        var entries = shared
-        if let active, entries[active.claimKey] == nil {
-            entries[active.claimKey] = active.request
-        }
-        for (claimKey, local) in journal.pending {
-            if let remote = entries[claimKey], remote.start > local.start { continue }
-            entries[claimKey] = local
-        }
         guard let account = wallet.accountToken else {
             return PurchaseRequestSnapshot(unidentifiedDeadline: journal.pending.values.map(\.deadline).max())
         }
-        var products = WalletPurchaseRequests()
+        var products = [String: [WalletPurchaseRequest]]()
         for productID in CreditCatalog.activeProductIDs {
-            products[productID] = entries[requestKey(productID, account: account)]
+            let claimKey = requestKey(productID, account: account)
+            var entries = [shared[claimKey], journal.pending[claimKey]].compactMap { $0 }
+            if let active, active.claimKey == claimKey, !entries.contains(where: { $0.id == active.request.id }) {
+                entries.append(active.request)
+            }
+            if !entries.isEmpty { products[productID] = entries }
         }
         return PurchaseRequestSnapshot(account: account, products: products)
     }
 
     /// Called only after the wallet accepted a grant or recorded its reversal.
-    func complete(_ transaction: Transaction) async {
-        guard let account = wallet.accountToken, snapshot.matches(transaction) else { return }
+    func complete(_ transaction: Transaction, matching matches: Set<UUID>) async {
+        guard let account = wallet.accountToken, !matches.isEmpty else { return }
         let claimKey = requestKey(transaction.productID, account: account)
-        let identifier = shared[claimKey]?.id ?? (active?.claimKey == claimKey ? active?.request.id : nil)
-        if active?.claimKey == claimKey { active = nil }
-        if journal.pending.removeValue(forKey: claimKey) != nil {
+        let remoteID = shared[claimKey]?.id
+        if let active, active.claimKey == claimKey, matches.contains(active.request.id) { self.active = nil }
+        if let local = journal.pending[claimKey], matches.contains(local.id) {
+            journal.pending[claimKey] = nil
             journal.unpublished.remove(claimKey)
             await persist()
         }
-        if let identifier { await release(claimKey, id: identifier) }
+        if let remoteID, matches.contains(remoteID) { await release(claimKey, id: remoteID) }
     }
 
     var deadline: Date? {

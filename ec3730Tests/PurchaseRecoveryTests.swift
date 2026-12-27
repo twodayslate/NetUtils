@@ -1,3 +1,4 @@
+import CloudKit
 import Combine
 import StoreKit
 import StoreKitTest
@@ -364,5 +365,232 @@ final class PurchaseRecoveryTests: StoreKitCreditTestCase {
         XCTAssertTrue(shared.isEmpty)
         let saved = try await device.readJournal()
         XCTAssertTrue(saved.releases.isEmpty)
+    }
+}
+
+// MARK: - Delivery decisions
+
+extension PurchaseRecoveryTests {
+    func testFirstGrantWaitsForItsDueDateAndRetriesWithoutRestore() async throws {
+        let ledger = MemoryCreditLedgerStorage()
+        let session = try XCTUnwrap(session)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        var clock: Date?
+        let store = StoreKitModel(wallet: CreditWallet(storage: ledger), defaults: defaults, pendingStore: device,
+                                  currentDate: { clock ?? .now }, purchaseProduct: { product, options in
+                                      let receipt = try await session.buyProduct(identifier: product.id, options: options)
+                                      try await AppStore.sync()
+                                      clock = receipt.purchaseDate.addingTimeInterval(-1)
+                                      return .success(.verified(receipt))
+                                  })
+        await store.loadProducts()
+        let plan = try XCTUnwrap(store.products["credits.monthly"])
+        let result = try await store.purchase(plan)
+        XCTAssertEqual(result, .pending)
+        XCTAssertEqual(store.creditBalance, 0)
+        XCTAssertFalse(store.canPurchase(plan))
+        let queued = await Transaction.unfinished.first { $0.unsafePayloadValue.productID == plan.id }
+        let receipt = try XCTUnwrap(queued).payloadValue
+        let claims = await ledger.purchaseRequests(.read)
+        XCTAssertEqual(claims.values.first?.verificationID, receipt.id)
+
+        // Only the scheduled retry can deliver this purchase. There is no
+        // listener, polling loop, manual refresh or AppStore.sync() here.
+        clock = receipt.purchaseDate
+        try await waitForFinish(receipt)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while store.hasPendingPurchase, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertFalse(store.hasPendingPurchase)
+        XCTAssertEqual(store.creditBalance, 11000)
+        let cleared = await ledger.purchaseRequests(.read)
+        XCTAssertTrue(cleared.isEmpty)
+        await store.refreshEntitlements()
+        XCTAssertEqual(store.creditBalance, 11000)
+    }
+
+    func testVerificationReadFailureKeepsClaimUntilDeliveryOnAnotherClient() async throws {
+        let database = FakeCreditRecordDatabase()
+        let ledger = CloudKitCreditLedgerStorage(environment: "Xcode", database: database)
+        let session = try XCTUnwrap(session)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let store = StoreKitModel(wallet: CreditWallet(storage: ledger), defaults: defaults, pendingStore: device,
+                                  purchaseProduct: { product, options in
+                                      let receipt = try await session.buyProduct(identifier: product.id, options: options)
+                                      try await AppStore.sync()
+                                      try await session.setSimulatedError(.generic(.unknown), forAPI: .subscriptionStatus)
+                                      await database.setBeforeRead { name in
+                                          if name.hasPrefix("subscription:") { throw URLError(.networkConnectionLost) }
+                                      }
+                                      return .success(.verified(receipt))
+                                  })
+        await store.loadProducts()
+        let plan = try XCTUnwrap(store.products["credits.monthly"])
+        do {
+            _ = try await store.purchase(plan)
+            XCTFail("Expected the failed verification read")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .networkConnectionLost)
+        }
+        await database.setBeforeRead(nil)
+        let journal = try await device.readJournal()
+        let remote = try await ledger.purchaseRequests(.read)
+        XCTAssertEqual(remote, journal.pending)
+        XCTAssertEqual(remote.values.first?.phase, .verifying)
+        XCTAssertTrue(journal.releases.isEmpty)
+        let other = try makeStore(storage: CloudKitCreditLedgerStorage(environment: "Xcode", database: database),
+                                  pendingStore: PendingPurchaseStore(service: UUID().uuidString))
+        await other.refreshEntitlements()
+        XCTAssertFalse(other.canPurchase(plan))
+        let blocked = try await other.purchase(plan)
+        XCTAssertEqual(blocked, .pending)
+        XCTAssertEqual(session.allTransactions().count, 1)
+        XCTAssertEqual(other.creditBalance, 0)
+
+        try await session.setSimulatedError(nil, forAPI: .subscriptionStatus)
+        await other.refreshEntitlements()
+        XCTAssertEqual(other.creditBalance, 11000)
+        await store.refreshEntitlements()
+        XCTAssertFalse(store.hasPendingPurchase)
+        XCTAssertEqual(store.creditBalance, 11000)
+        let cleared = try await ledger.purchaseRequests(.read)
+        XCTAssertTrue(cleared.isEmpty)
+    }
+
+    func testMigratedMarkerCannotClearDifferentSharedVerification() async throws {
+        try await checkConflictingMarkers(localVerification: false)
+    }
+
+    func testSharedApprovalCannotClearDifferentLocalVerification() async throws {
+        try await checkConflictingMarkers(localVerification: true)
+    }
+
+    func testNewerDateCannotReplaceAStoredVerificationDuringMigration() {
+        var verification = WalletPurchaseRequest()
+        verification.waitForDelivery(verificationID: 42)
+        var journal = PurchaseRequestJournal()
+        journal.pending["plan"] = verification
+        journal.migrate(["plan": verification.start.addingTimeInterval(3)])
+        XCTAssertEqual(journal.pending["plan"], verification)
+        XCTAssertTrue(journal.unpublished.isEmpty)
+        let delayed = PurchaseRequestUpdate.pending("plan", verification.id, verificationID: 43)
+        XCTAssertEqual(delayed.applying(to: journal.pending), journal.pending)
+    }
+
+    private func checkConflictingMarkers(localVerification: Bool) async throws {
+        let ledger = MemoryCreditLedgerStorage()
+        let token = await ledger.accountToken()
+        let receipt = try await session.buyProduct(identifier: "credits.monthly", options: [.appAccountToken(token)])
+        try await AppStore.sync()
+        let claimKey = token.uuidString + "." + receipt.productID
+        var verification = WalletPurchaseRequest(start: receipt.purchaseDate.addingTimeInterval(-4))
+        verification.waitForDelivery(verificationID: receipt.id + 1)
+        var approval = WalletPurchaseRequest(start: receipt.purchaseDate.addingTimeInterval(-2))
+        approval.waitForDelivery()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        if localVerification {
+            var journal = PurchaseRequestJournal()
+            journal.pending[claimKey] = verification
+            try await device.writeJournal(journal)
+        } else {
+            defaults.set([claimKey: approval.start], forKey: "credits.pendingRequests")
+        }
+        _ = await ledger.purchaseRequests(.claim(claimKey, localVerification ? approval : verification))
+        let store = try makeStore(storage: ledger, defaults: defaults)
+        try await store.restore()
+        let shared = await ledger.purchaseRequests(.read)
+        let local = try await device.readJournal()
+        XCTAssertEqual(local.pending[claimKey], localVerification ? verification : nil)
+        XCTAssertEqual(shared[claimKey], localVerification ? nil : verification)
+        XCTAssertTrue(store.isPurchasePending(receipt.productID))
+        XCTAssertEqual(store.creditBalance, 11000)
+    }
+
+    func testStatusAndGrantOutageCannotMakeASubscriberEligibleForOffers() async throws {
+        let database = FakeCreditRecordDatabase()
+        let ledger = CloudKitCreditLedgerStorage(environment: "Xcode", database: database)
+        let store = try makeStore(storage: ledger)
+        await store.loadProducts()
+        _ = try await store.purchase(XCTUnwrap(store.products["credits.monthly"]))
+        let latest = await Transaction.latest(for: "credits.monthly")
+        try await waitForFinish(XCTUnwrap(latest).payloadValue)
+        await store.refreshEntitlements()
+        XCTAssertEqual(store.hasPurchaseHistory, true)
+        try await session.setSimulatedError(.generic(.unknown), forAPI: .subscriptionStatus)
+        await database.setBeforeRead { name in
+            if name.hasPrefix("subscription:") { throw URLError(.networkConnectionLost) }
+        }
+        let reopened = try makeStore(storage: ledger)
+        for client in [store, reopened] {
+            await client.refreshEntitlements()
+            XCTAssertTrue(client.hasCheckedEntitlements)
+            XCTAssertEqual(client.purchaseState.history, .unresolved)
+            XCTAssertNil(client.historyForOffers)
+            XCTAssertEqual(client.creditBalance, 11000)
+            XCTAssertEqual(client.owns(.credits), client === store)
+        }
+        await database.setBeforeRead(nil)
+        await reopened.refreshEntitlements()
+        XCTAssertEqual(reopened.hasPurchaseHistory, true)
+        XCTAssertTrue(reopened.owns(.credits))
+        try await session.setSimulatedError(nil, forAPI: .subscriptionStatus)
+    }
+
+    func testOffersWaitForSharedRequestsOnFirstLaunch() async throws {
+        let database = FakeCreditRecordDatabase()
+        let ledger = CloudKitCreditLedgerStorage(environment: "Xcode", database: database)
+        let claimKey = try await ledger.accountToken().uuidString + ".credits.tier1"
+        var approval = WalletPurchaseRequest()
+        approval.waitForDelivery()
+        _ = try await ledger.purchaseRequests(.claim(claimKey, approval))
+        let started = expectation(description: "Reading shared requests")
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        await database.setBeforeRead { name in
+            guard name == "purchaseRequests" else { return }
+            started.fulfill()
+            for await _ in gate.stream { break }
+        }
+        let store = try makeStore(storage: ledger)
+        let updates = AsyncStream<VerificationResult<Transaction>>.makeStream()
+        defer { updates.continuation.finish() }
+        store.start(observing: updates.stream)
+        await fulfillment(of: [started], timeout: 5)
+        XCTAssertNil(store.historyForOffers)
+        gate.continuation.finish()
+        await store.waitForPurchaseHistory()
+        XCTAssertTrue(store.hasPendingPurchase)
+        XCTAssertEqual(store.hasPurchaseHistory, false)
+    }
+
+    func testFailedRequestReadSuppressesOffersUntilRetry() async throws {
+        let database = FakeCreditRecordDatabase()
+        let ledger = CloudKitCreditLedgerStorage(environment: "Xcode", database: database)
+        await database.setBeforeRead { name in
+            if name == "purchaseRequests" { throw URLError(.networkConnectionLost) }
+        }
+        let store = try makeStore(storage: ledger)
+        await store.refreshEntitlements()
+        await store.waitForPurchaseHistory()
+        XCTAssertNil(store.historyForOffers)
+        await database.setBeforeRead(nil)
+        await store.refreshEntitlements()
+        XCTAssertEqual(store.historyForOffers, false)
+    }
+
+    func testTemporaryWalletFailureDoesNotLookLikeSignOut() async throws {
+        let database = FakeCreditRecordDatabase()
+        let ledger = CloudKitCreditLedgerStorage(environment: "Xcode", database: database)
+        let store = try makeStore(storage: ledger)
+        await database.setBeforeRead { _ in throw CKError(.notAuthenticated) }
+        await store.refreshEntitlements()
+        XCTAssertEqual(store.historyForOffers, false)
+        await database.setBeforeRead { _ in throw CKError(.networkFailure) }
+        await store.refreshEntitlements()
+        XCTAssertNil(store.historyForOffers)
+        await database.setBeforeRead(nil)
+        await store.refreshEntitlements()
+        XCTAssertEqual(store.historyForOffers, false)
     }
 }

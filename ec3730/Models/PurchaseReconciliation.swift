@@ -4,20 +4,66 @@ import StoreKit
 /// A refresh replaces all three UI decisions together. The wallet balance is
 /// separately revisioned and is never evidence of a particular purchase.
 struct PurchaseState: Equatable {
-    var hasHistory: Bool?
+    enum History {
+        case checking, empty, confirmed, unresolved
+    }
+
+    var history = History.checking
+    var hasHistory: Bool? {
+        switch history {
+        case .checking, .unresolved: return nil
+        case .empty: return false
+        case .confirmed: return true
+        }
+    }
+
     var owned = Set<String>()
+    var fundedCurrent = [UInt64: UUID]()
     var pending = PurchaseRequestSnapshot()
+    var requestsChecked = false
 }
 
 extension PurchaseRequestSnapshot {
     func matches(_ transaction: Transaction) -> Bool {
+        !matchingIDs(for: transaction).isEmpty
+    }
+
+    func matchingIDs(for transaction: Transaction, directID: UUID? = nil) -> Set<UUID> {
         guard let account, transaction.appAccountToken == nil || transaction.appAccountToken == account,
               transaction.reason == .purchase, !transaction.isUpgraded,
-              let request = products[transaction.productID] else { return false }
-        if let expected = request.verificationID { return transaction.id == expected }
-        // Ask to Buy has no receipt ID until approval. Ignore older purchases
-        // and allow for StoreKit's millisecond timestamp precision.
-        return transaction.purchaseDate.timeIntervalSince(request.start) > -0.001
+              let entries = products[transaction.productID] else { return [] }
+        // An exact ID on either copy of one checkout overrides the date on
+        // its other copy. Distinct checkouts must each match independently.
+        var matches = Set<UUID>()
+        var conflicts = Set<UUID>()
+        for request in entries {
+            if let expected = request.verificationID {
+                if transaction.id == expected { matches.insert(request.id) }
+                else { conflicts.insert(request.id) }
+            } else if request.id == directID || transaction.purchaseDate.timeIntervalSince(request.start) > -0.001 {
+                matches.insert(request.id)
+            }
+        }
+        return matches.subtracting(conflicts)
+    }
+}
+
+/// The only decisions that can acknowledge a delivery are a durable grant,
+/// a previously recorded grant, or a recorded reversal.
+enum DeliveryOutcome {
+    case granted
+    case alreadyGranted
+    case reversed
+    case deferred(until: Date)
+    case unresolved(Error?)
+    case rejected(CreditError)
+    case historyOnly
+
+    var funded: Bool {
+        switch self {
+        case .granted, .alreadyGranted: return true
+        default: return false
+        }
     }
 }
 
@@ -28,6 +74,7 @@ struct PurchaseReceipt {
     let status: SubscriptionDelivery
     let delivered: Bool
     let current: Bool
+    let plan: CreditGrantPlanner.Plan
 
     var canDeliver: Bool {
         delivered && status.verifiesPayment
@@ -52,13 +99,16 @@ struct PurchaseReceipt {
 @MainActor
 struct PurchaseReconciliation {
     let receipts: [PurchaseReceipt]
-    let nextExpiration: Date?
+    private(set) var nextExpiration: Date?
     private(set) var owned = Set<String>()
-    private(set) var hasHistory = false
+    private var history = PurchaseState.History.empty
+    private var fundedCurrent = [UInt64: UUID]()
+
+    var hasHistory: Bool { history == .confirmed }
 
     /// Prefer the unfinished receipt so finish() addresses the queued delivery.
     /// A newer refund or upgrade supersedes it regardless of sequence order.
-    static func read(delivery: Transaction?) async -> Self {
+    static func read(delivery: Transaction?, at timestamp: Date) async -> Self {
         var transactions = [UInt64: Transaction]()
         var delivered = Set<UInt64>()
         var current = Set<UInt64>()
@@ -88,52 +138,62 @@ struct PurchaseReconciliation {
         }
 
         var receipts = [PurchaseReceipt]()
-        var nextExpiration: Date?
         for transaction in transactions.values {
             let isCurrent = current.contains(transaction.id) && transaction.revocationDate == nil && !transaction.isUpgraded
             let status = await SubscriptionDelivery.status(for: transaction)
             let receipt = PurchaseReceipt(transaction: transaction, status: status,
-                                          delivered: delivered.contains(transaction.id), current: isCurrent)
+                                          delivered: delivered.contains(transaction.id), current: isCurrent,
+                                          plan: CreditGrantPlanner.plan(for: transaction.creditPurchase, at: timestamp))
             receipts.append(receipt)
-            if let deadline = receipt.nextDeadline {
-                nextExpiration = min(nextExpiration ?? deadline, deadline)
-            }
         }
-        return Self(receipts: receipts, nextExpiration: nextExpiration)
+        return Self(receipts: receipts)
     }
 
-    /// Record the result using the request that existed when reconciliation
-    /// started. Completing or releasing it cannot change another decision.
-    mutating func record(_ receipt: PurchaseReceipt, matchingRequest: Bool, funded: Bool) {
-        let confirmed = receipt.status.verifiesPayment && !matchingRequest
-        guard receipt.canDeliver || confirmed || funded || receipt.transaction.revocationDate != nil else { return }
-        hasHistory = true
-        // During a status outage a verified, unexpired current entitlement
-        // and its exact paid grant can retain ownership. Neither alone suffices.
+    private mutating func schedule(_ date: Date?) {
+        if let date { nextExpiration = min(nextExpiration ?? date, date) }
+    }
+
+    /// A failed grant read is different from an authoritative missing grant.
+    /// Retain an indicator only for the same funded, still-current receipt.
+    mutating func record(_ outcome: DeliveryOutcome, for receipt: PurchaseReceipt, matchingRequest: Bool,
+                         previous: PurchaseState, account: UUID?, at timestamp: Date) {
+        let transaction = receipt.transaction
+        let expires = transaction.expirationDate
+        if receipt.current, let expires, expires > timestamp { schedule(expires) }
+
+        let previouslyFunded = account != nil && previous.fundedCurrent[transaction.id] == account
+        let canRetain: Bool
+        switch outcome {
+        case let .deferred(until):
+            schedule(until)
+            canRetain = false
+        case .granted, .alreadyGranted:
+            schedule(receipt.plan.nextDue)
+            canRetain = true
+        case let .unresolved(error):
+            if error != nil, !hasHistory { history = .unresolved }
+            canRetain = error != nil && previouslyFunded
+        case .reversed, .rejected:
+            if receipt.status.verifiesPayment || transaction.revocationDate != nil { history = .confirmed }
+            return
+        case .historyOnly:
+            canRetain = false
+        }
+
+        let confirmed = receipt.canDeliver || (receipt.status.verifiesPayment && !matchingRequest)
+        if confirmed || outcome.funded || transaction.revocationDate != nil { history = .confirmed }
         guard receipt.current else { return }
-        let paidCurrent = receipt.status == .unavailable && funded
-            && receipt.transaction.expirationDate.map { $0 > .now } == true
-        if receipt.status == .confirmed || paidCurrent { owned.insert(receipt.transaction.productID) }
-    }
-
-    func result(pending: PurchaseRequestSnapshot) -> PurchaseState {
-        PurchaseState(hasHistory: hasHistory, owned: owned, pending: pending)
-    }
-}
-
-private extension PurchaseReceipt {
-    var nextDeadline: Date? {
-        guard let expiration = transaction.expirationDate, expiration > Date(),
-              transaction.revocationDate == nil, !transaction.isUpgraded else { return nil }
-        if annual {
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-            for month in 1 ..< 12 {
-                if let installment = calendar.date(byAdding: .month, value: month, to: transaction.purchaseDate),
-                   installment > Date(), installment < expiration { return installment }
-            }
+        let paidCurrent = receipt.status == .unavailable && canRetain
+            && expires.map { $0 > timestamp } == true
+        if (receipt.status == .confirmed && (confirmed || outcome.funded)) || paidCurrent {
+            owned.insert(transaction.productID)
+            if outcome.funded || previouslyFunded { fundedCurrent[transaction.id] = account }
         }
-        return current ? expiration : nil
+    }
+
+    func result(pending: PurchaseRequestSnapshot, requestsChecked: Bool) -> PurchaseState {
+        PurchaseState(history: history, owned: owned, fundedCurrent: fundedCurrent,
+                      pending: pending, requestsChecked: requestsChecked)
     }
 }
 

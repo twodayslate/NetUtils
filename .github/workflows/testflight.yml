@@ -92,6 +92,7 @@ jobs:
             -derivedDataPath .build/CreditTests -resultBundlePath .build/CreditTests.xcresult \
             -only-testing:ec3730Tests/CoreDataCloudKitSchemaTests \
             -only-testing:ec3730Tests/CloudKitCreditLedgerTests \
+            -only-testing:ec3730Tests/CreditGrantPlannerTests \
             -only-testing:ec3730Tests/CreditLedgerTests \
             -only-testing:ec3730Tests/StoreKitModelTests/testAskToBuyGrantsOnlyAfterApprovalThroughUpdates \
             -only-testing:ec3730Tests/StoreKitCreditRegressionTests \

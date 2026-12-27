@@ -177,7 +177,7 @@ actor MemoryCreditLedgerStorage: CreditLedgerStorage {
         available = balance
         entries[mutation.id] = new
         if old != new { revision += 1 }
-        return CreditLedgerResult(balance: balance, entry: new, revision: revision)
+        return CreditLedgerResult(balance: balance, entry: new, revision: revision, changed: new != old)
     }
 }
 

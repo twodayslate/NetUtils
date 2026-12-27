@@ -45,17 +45,19 @@ typealias WalletPurchaseRequests = [String: WalletPurchaseRequest]
 /// Only requests belonging to the selected wallet are visible to the UI.
 struct PurchaseRequestSnapshot: Equatable {
     var account: UUID?
-    var products = WalletPurchaseRequests()
+    // A migrated local request and a shared checkout can have different IDs.
+    var products = [String: [WalletPurchaseRequest]]()
     var unidentifiedDeadline: Date?
 
     func phase(_ productID: String, at date: Date = .now) -> WalletPurchaseRequest.Phase? {
-        guard let request = products[productID], request.deadline > date else { return nil }
-        return request.phase
+        let live = products[productID]?.filter { $0.deadline > date }
+        return live?.first(where: { $0.verificationID != nil })?.phase
+            ?? live?.max(by: { $0.start < $1.start })?.phase
     }
 
     var hasPending: Bool {
         if let unidentifiedDeadline, unidentifiedDeadline > .now { return true }
-        return products.values.contains { $0.deadline > .now }
+        return products.values.contains { $0.contains { $0.deadline > .now } }
     }
 }
 
@@ -74,7 +76,8 @@ enum PurchaseRequestUpdate {
         case let .pending(claimKey, id, verificationID):
             // An approval can arrive before the purchase sheet returns.
             // Never resurrect a completed request or replace a newer one.
-            if var request = stored[claimKey], request.id == id {
+            if var request = stored[claimKey], request.id == id,
+               request.verificationID == nil || request.verificationID == verificationID {
                 request.waitForDelivery(verificationID: verificationID)
                 if request.deadline > date { requests[claimKey] = request }
             }
@@ -93,7 +96,8 @@ struct PurchaseRequestJournal: Codable, Equatable {
     var releases = [String: UUID]()
 
     mutating func migrate(_ dates: [String: Date]) {
-        for (claimKey, start) in dates where pending[claimKey].map({ $0.start < start }) ?? true {
+        for (claimKey, start) in dates {
+            if let existing = pending[claimKey], existing.verificationID != nil || existing.start >= start { continue }
             var request = WalletPurchaseRequest(start: start)
             request.waitForDelivery()
             pending[claimKey] = request

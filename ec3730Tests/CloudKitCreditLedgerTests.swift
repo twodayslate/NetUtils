@@ -100,8 +100,13 @@ final class CloudKitCreditLedgerTests: XCTestCase {
         let id = "subscription:42:0"
         let beforePurchase = try await storage.hasGrant(id: id)
         XCTAssertFalse(beforePurchase)
-        _ = try await storage.apply(.grant(id: id, amount: 12000, revoked: false, date: .now))
+        let purchase = CreditLedgerMutation.grant(id: id, amount: 12000, revoked: false, date: .now)
+        let grant = try await storage.apply(purchase)
+        XCTAssertTrue(grant.changed)
         let reopened = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        let duplicate = try await reopened.apply(purchase)
+        XCTAssertFalse(duplicate.changed)
+        XCTAssertEqual(duplicate.revision, grant.revision)
         let afterPurchase = try await reopened.hasGrant(id: id)
         XCTAssertTrue(afterPurchase)
         _ = try await storage.apply(.grant(id: id, amount: 12000, revoked: true, date: .now))
@@ -408,6 +413,11 @@ actor FakeCreditRecordDatabase: CreditRecordDatabase {
     private var failedSavesRemaining = 0
     private var shouldConflict = false
     private var historyError: CKError?
+    private var beforeRead: (@Sendable (String) async throws -> Void)?
+
+    func setBeforeRead(_ hook: (@Sendable (String) async throws -> Void)?) {
+        beforeRead = hook
+    }
 
     func failNextHistory(_ error: CKError) {
         historyError = error
@@ -450,6 +460,7 @@ actor FakeCreditRecordDatabase: CreditRecordDatabase {
     }
 
     func record(_ id: CKRecord.ID) async throws -> CKRecord? {
+        try await beforeRead?(id.recordName)
         guard let saved = records[id] else { return nil }
         let copy = clone(saved)
         readVersions[ObjectIdentifier(copy)] = versions[id]

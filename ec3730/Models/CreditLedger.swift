@@ -102,6 +102,7 @@ struct CreditLedgerResult {
     let balance: Int
     let entry: CreditLedgerEntry
     let revision: Int
+    let changed: Bool
 }
 
 struct CreditBalanceSnapshot {

@@ -10,6 +10,7 @@ final class CreditWallet: ObservableObject {
     @Published private(set) var message: String?
     @Published private(set) var isRefreshing = false
     @Published private(set) var spendingRevision = 0
+    private(set) var isSignedOut = false
 
     private var storage: CreditLedgerStorage?
     private var environment: String?
@@ -31,6 +32,7 @@ final class CreditWallet: ObservableObject {
                 self.pendingSpending = [:]
                 self.balance = nil
                 self.accountToken = nil
+                self.isSignedOut = false
                 self.spendingRevision += 1
                 self.message = CreditError.accountChanged.localizedDescription
                 await self.refresh()
@@ -51,6 +53,7 @@ final class CreditWallet: ObservableObject {
             let token = try await storage.accountToken()
             let available = try await storage.snapshot()
             guard current == generation else { throw CreditError.accountChanged }
+            isSignedOut = false
             accountToken = token
             if available.revision >= revision {
                 if available.revision > revision { spendingRevision += 1 }
@@ -60,6 +63,7 @@ final class CreditWallet: ObservableObject {
             message = nil
         } catch {
             guard current == generation else { return }
+            isSignedOut = (error as? CKError)?.code == .notAuthenticated
             balance = nil
             accountToken = nil
             message = CreditError.message(for: error)

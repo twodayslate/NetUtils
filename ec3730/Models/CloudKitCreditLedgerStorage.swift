@@ -302,7 +302,7 @@ actor CloudKitCreditLedgerStorage: CreditLedgerStorage {
             let new = try mutation.entry(replacing: old)
             let current = wallet["balance"] as? Int ?? 0
             let revision = wallet["revision"] as? Int ?? 0
-            if new == old { return CreditLedgerResult(balance: current, entry: new, revision: revision) }
+            if new == old { return CreditLedgerResult(balance: current, entry: new, revision: revision, changed: false) }
             let balance = try mutation.updatedBalance(current, old: old, new: new)
             wallet["balance"] = balance as CKRecordValue
             wallet["revision"] = (revision + 1) as CKRecordValue
@@ -313,7 +313,7 @@ actor CloudKitCreditLedgerStorage: CreditLedgerStorage {
             updated["payload"] = try JSONEncoder().encode(new) as CKRecordValue
             do {
                 try await save([wallet, updated])
-                return CreditLedgerResult(balance: balance, entry: new, revision: revision + 1)
+                return CreditLedgerResult(balance: balance, entry: new, revision: revision + 1, changed: true)
             } catch {
                 // Re-read both records after a conflict. A duplicate or an uncertain previous
                 // response then resolves to the receipt already saved by this or another device.

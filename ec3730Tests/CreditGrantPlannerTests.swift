@@ -59,6 +59,25 @@ final class CreditGrantPlannerTests: XCTestCase {
         XCTAssertEqual(balance, 1100)
     }
 
+    func testFirstPaymentHasADeadlineOnlyWhenEligible() {
+        let start = date("2027-01-31")
+        for product in ["credits.weekly", "credits.monthly", "credits.yearly"] {
+            let receipt = purchase(product, start: "2027-01-31", end: "2028-01-31")
+            let early = CreditGrantPlanner.plan(for: receipt, at: start.addingTimeInterval(-2))
+            XCTAssertTrue(early.mutations.isEmpty)
+            XCTAssertEqual(early.nextDue, start)
+            let current = CreditGrantPlanner.plan(for: receipt, at: start)
+            XCTAssertEqual(current.mutations.count, 1)
+            XCTAssertEqual(current.nextDue, product == "credits.yearly" ? date("2027-02-28") : nil)
+        }
+        let expired = purchase("whois.monthly.auto", start: "2025-01-01", end: "2025-02-01")
+        XCTAssertNil(CreditGrantPlanner.plan(for: expired, at: start).nextDue)
+        let annual = purchase("whois.yearly.auto", start: "2026-06-01", end: "2027-06-01")
+        let beforeCutover = CreditGrantPlanner.plan(for: annual, at: date("2026-12-01"))
+        XCTAssertTrue(beforeCutover.mutations.isEmpty)
+        XCTAssertEqual(beforeCutover.nextDue, CreditCatalog.migrationCutover)
+    }
+
     func testAnnualRefundRevokesIssuedInstallmentsAndPreventsFutureGrants() async throws {
         let storage = MemoryCreditLedgerStorage()
         let annual = purchase("credits.yearly", start: "2027-01-01", end: "2028-01-01")

@@ -34,13 +34,24 @@ The device Keychain stores pending requests, requests awaiting upload and cancel
 
 ### Reconciling purchases
 
-A purchase result, live update, foreground refresh, poll or Restore enters the same queue. Each pass combines verified unfinished transactions, current entitlements and history by transaction ID. A refund or upgrade takes precedence over older copies. The app refreshes the wallet and its shared requests before deciding which receipts match a request. It publishes purchase history, owned products and pending requests together in one `PurchaseState` after completing the wallet work. The Host offer can use an empty initial scan without local requests or a confirmed delivery while the first wallet balance loads.
+A purchase result, live update, foreground refresh, poll or Restore enters the same queue. Each pass combines verified unfinished transactions, current entitlements and history by transaction ID. A refund or upgrade takes precedence over older copies. The app refreshes the wallet and its shared requests before deciding which receipts match a request. It publishes purchase history, owned products and pending requests together in one `PurchaseState` after completing the wallet work.
 
-StoreKit testing can expose a signed subscription before approval. The app checks subscription status before the first grant, even for direct purchase results. If status is unavailable, an existing, unrevoked grant for that exact receipt in the selected wallet proves prior payment. Retaining an active indicator during the outage also requires a verified, unexpired current entitlement. A matching balance alone proves nothing about that receipt.
+Each receipt produces a `DeliveryOutcome`. The same decision controls checkout, transaction completion and the next refresh.
+
+| Outcome | Action |
+| --- | --- |
+| Granted or already granted | Clear matching requests and finish the delivery. A repeat leaves the balance unchanged. |
+| Reversed | Clear matching requests and finish after the wallet records the reversal. |
+| Deferred | Leave the transaction unfinished and retry at the first eligible installment. This covers a device clock behind the signed purchase date. |
+| Unresolved | Retain the signed checkout for verification, including its shared claim. A failed read or write leaves the delivery available for retry. |
+| Rejected | Leave a foreign or ineligible receipt untouched. Release only the associated interactive checkout. |
+| History only | Use verified history for display without issuing a new grant or clearing an outstanding request. |
+
+StoreKit testing can expose a signed subscription before approval. The app checks subscription status before the first grant, even for direct purchase results. If status is unavailable, an existing, unrevoked grant for that exact receipt in the selected wallet proves prior payment. If reading the grant also fails, history remains unresolved unless another receipt proves a purchase. The app can retain an active indicator only for a verified, unexpired current entitlement whose grant it previously confirmed in the same wallet. A matching balance alone proves nothing about that receipt.
 
 `SubscriptionDelivery` evaluates each paid period independently. A verified renewal or resubscription in the same App Store chain can confirm an earlier unfinished period. For a resubscription or a change of iCloud wallet, the earlier period must have ended by the later purchase date. Each wallet may credit and finish only its own token-bound receipts. A refund reverses only the refunded transaction. Expired periods never restore current access.
 
-A verification request with a known transaction ID matches only that ID in the same wallet and product, even when device and receipt clocks differ. Approval requests without an ID still check the purchase time to exclude older receipts. Ordinary renewals cannot clear a new request.
+A verification request with a known transaction ID matches only that ID in the same wallet and product, even when device and receipt clocks differ. The app matches local and shared requests independently by checkout ID. A migrated date cannot clear a different verification. Approval requests without an ID still check the purchase time to exclude older receipts. Ordinary renewals cannot clear a new request.
 
 While a request is pending, the app also checks for changes to the shared request. If another device already finished the transaction, the app checks for its exact, unrevoked grant in the same wallet, even if the other device never cleared the request. A match clears the request and restores purchase history without adding credits again. Active subscriptions regain their ownership indicator during that refresh. A verified refund clears its matching request after the wallet records the reversal, even when approval and refund both happened while the app was closed. If approval arrives before the purchase sheet returns, the caller sees a completed purchase.
 
