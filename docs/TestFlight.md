@@ -2,7 +2,9 @@
 
 The `TestFlight` GitHub Actions workflow archives and uploads NetUtils whenever
 `master` is pushed. It can also be run manually against `master`. Pull requests
-do not trigger this workflow.
+do not trigger this workflow. The separate `CI checks` workflow validates
+changes to the CI scripts and workflows on Ubuntu. TestFlight runs the same
+checks before publishing.
 
 Publishing uses GitHub's `xcode-27` hosted Mac with Xcode 27.3. No self-hosted
 runner is required. Concurrent releases are serialized so an upload is not
