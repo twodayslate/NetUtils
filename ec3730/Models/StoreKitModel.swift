@@ -445,10 +445,12 @@ extension StoreKitModel {
         // A wallet failure also matters when StoreKit returns no transactions.
         // Restore must not report success (or no purchases) while storage failed.
         creditError = wallet.message
+        var finished = Set<Transaction>()
         for transaction in transactions.values {
             do {
                 guard try await reconcileSnapshot(transaction, delivered: delivered.contains(transaction.id),
                                                   pendingEntitlement: pendingEntitlements.contains(transaction.id)) else { continue }
+                if delivered.contains(transaction.id) { finished.insert(transaction) }
             } catch {
                 creditError = CreditError.message(for: error)
             }
@@ -461,6 +463,15 @@ extension StoreKitModel {
                         nextExpiration = min(nextExpiration ?? due, due)
                     }
                 }
+            }
+        }
+
+        // A successful finish() can leave the same delivery queued. Retry once
+        // only for receipts reconciled by this wallet, without replaying grants.
+        if !finished.isEmpty {
+            for await result in Transaction.unfinished {
+                guard case let .verified(transaction) = result, finished.contains(transaction) else { continue }
+                await transaction.finish()
             }
         }
 
