@@ -274,7 +274,8 @@ final class StoreKitCreditRegressionTests: XCTestCase {
     func testCancelledOnboardingPurchaseKeepsFreeTools() async throws {
         let attempted = expectation(description: "Local purchase is cancelled")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
-        let store = StoreKitModel(wallet: CreditWallet(storage: MemoryCreditLedgerStorage()), defaults: defaults, pendingStore: device,
+        let ledger = MemoryCreditLedgerStorage()
+        let store = StoreKitModel(wallet: CreditWallet(storage: ledger), defaults: defaults, pendingStore: device,
                                   purchaseProduct: { _, _ in
                                       attempted.fulfill()
                                       return .userCancelled
@@ -291,7 +292,10 @@ final class StoreKitCreditRegressionTests: XCTestCase {
         })
         controller.buy(product)
         await fulfillment(of: [attempted], timeout: 15)
+        _ = await store.$isProcessing.values.first { !$0 }
         XCTAssertFalse(store.isProcessing)
+        let requests = await ledger.purchaseRequests(.read)
+        XCTAssertTrue(requests.isEmpty)
         XCTAssertFalse(model.hasPaidTools())
         XCTAssertFalse(model.hasStartedLookup)
     }
@@ -449,6 +453,10 @@ private actor FailingGrantCreditStorage: CreditLedgerStorage {
         grantsAllowed = true
     }
 
+    func purchaseRequests(_ update: PurchaseRequestUpdate) async -> WalletPurchaseRequests {
+        await storage.purchaseRequests(update)
+    }
+
     func accountToken() async -> UUID {
         await storage.accountToken()
     }
@@ -485,6 +493,7 @@ extension StoreKitCreditRegressionTests {
         let request = try XCTUnwrap(session.allTransactions().first(where: \.pendingAskToBuyConfirmation))
         try session.declineAskToBuyTransaction(identifier: request.identifier)
         try await AppStore.sync()
+        await ledger.expirePurchaseRequests()
         try await device.save([account.uuidString + "." + id: Date.now.addingTimeInterval(-86401)])
 
         for storage in [device, PendingPurchaseStore(service: UUID().uuidString)] {
@@ -499,11 +508,20 @@ extension StoreKitCreditRegressionTests {
     @MainActor
     private func checkFinishedElsewhere(_ id: String, amount: Int, subscription: Bool) async throws {
         let ledger = MemoryCreditLedgerStorage()
-        // The second device has the same wallet but no record of this request.
+        // The second device has the same wallet but no local record of this request.
         let other = try makeStore(storage: ledger, pendingStore: PendingPurchaseStore(service: UUID().uuidString))
+        await other.refreshEntitlements()
         let original = try await requestPurchase(id, ledger: ledger)
         let request = try XCTUnwrap(session.allTransactions().first(where: \.pendingAskToBuyConfirmation))
+        let product = try XCTUnwrap(original.products[id])
+        // A stale screen can still show an enabled Buy button. The checkout
+        // must check the wallet before opening StoreKit on the second device.
+        XCTAssertTrue(other.canPurchase(product))
+        let retry = try await other.purchase(product)
+        XCTAssertEqual(retry, .pending)
         await other.refreshEntitlements()
+        XCTAssertFalse(other.canPurchase(product))
+        XCTAssertTrue(other.isPurchasePending(id))
         XCTAssertEqual(session.allTransactions().filter(\.pendingAskToBuyConfirmation).count, 1)
         XCTAssertFalse(other.owns(.credits))
         XCTAssertEqual(other.creditBalance, 0)
@@ -517,6 +535,7 @@ extension StoreKitCreditRegressionTests {
 
         await other.refreshEntitlements()
         XCTAssertEqual(other.creditBalance, amount)
+        XCTAssertFalse(other.hasPendingPurchase)
         XCTAssertEqual(other.owns(.credits), subscription)
         try await waitForFinish(approval)
         XCTAssertTrue(original.hasPendingPurchase)
@@ -536,6 +555,111 @@ extension StoreKitCreditRegressionTests {
         XCTAssertFalse(returning.hasPendingPurchase)
         XCTAssertEqual(returning.hasPurchaseHistory, true)
         XCTAssertEqual(returning.owns(.credits), subscription)
+    }
+
+    @MainActor
+    func testMissedUpdateAfterAnotherDeviceFinishesWhileForegrounded() async throws {
+        try await checkMissedUpdate(released: true)
+    }
+
+    @MainActor
+    func testMissedUpdateAfterOlderDeviceFinishesWithoutReleasingRequest() async throws {
+        try await checkMissedUpdate(released: false)
+    }
+
+    @MainActor
+    private func checkMissedUpdate(released: Bool) async throws {
+        let ledger = MemoryCreditLedgerStorage()
+        let id = "credits.tier1"
+        let original = try await requestPurchase(id, ledger: ledger)
+        let updates = AsyncStream<VerificationResult<Transaction>>.makeStream()
+        defer { updates.continuation.finish() }
+        original.start(observing: updates.stream)
+        await original.refreshEntitlements()
+        let request = try XCTUnwrap(session.allTransactions().first(where: \.pendingAskToBuyConfirmation))
+        try session.approveAskToBuyTransaction(identifier: request.identifier)
+        try await AppStore.sync()
+        let queued = await Transaction.unfinished.first { $0.unsafePayloadValue.productID == id }
+        let approval = try XCTUnwrap(queued).payloadValue
+        if released {
+            let other = try makeStore(storage: ledger, pendingStore: PendingPurchaseStore(service: UUID().uuidString))
+            await other.refreshEntitlements()
+            XCTAssertEqual(other.creditBalance, 500)
+        } else {
+            // Older builds only record the receipt and finish the transaction.
+            _ = try await ledger.apply(.grant(id: "purchase:\(approval.id)", amount: 500, revoked: false, date: approval.purchaseDate))
+            await approval.finish()
+        }
+        try await waitForFinish(approval)
+        XCTAssertTrue(original.hasPendingPurchase)
+        // No Restore, manual refresh, or update on the requesting device.
+        let deadline = ContinuousClock.now + .seconds(8)
+        while original.hasPendingPurchase, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(original.hasPendingPurchase)
+        XCTAssertEqual(original.creditBalance, 500)
+        let product = try XCTUnwrap(original.products[id])
+        XCTAssertTrue(original.canPurchase(product))
+        let remaining = await ledger.purchaseRequests(.read)
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
+    @MainActor
+    func testRefundAfterApprovalClearsRequestWithoutFundingWallet() async throws {
+        let ledger = MemoryCreditLedgerStorage()
+        let id = "credits.tier1"
+        let original = try await requestPurchase(id, ledger: ledger)
+        let product = try XCTUnwrap(original.products[id])
+        let request = try XCTUnwrap(session.allTransactions().first(where: \.pendingAskToBuyConfirmation))
+        try session.approveAskToBuyTransaction(identifier: request.identifier)
+        try await AppStore.sync()
+        let approved = try XCTUnwrap(session.allTransactions().first { !$0.pendingAskToBuyConfirmation })
+        try session.refundTransaction(identifier: approved.identifier)
+        try await AppStore.sync()
+
+        let returning = try makeStore(storage: ledger)
+        await returning.refreshEntitlements()
+        XCTAssertEqual(returning.creditBalance, 0)
+        XCTAssertFalse(returning.hasPendingPurchase)
+        XCTAssertTrue(returning.canPurchase(product))
+        let local = try await device.load()
+        let shared = await ledger.purchaseRequests(.read)
+        XCTAssertTrue(local.isEmpty)
+        XCTAssertTrue(shared.isEmpty)
+        try await returning.restore()
+        XCTAssertFalse(returning.hasPendingPurchase)
+        XCTAssertEqual(returning.creditBalance, 0)
+    }
+
+    @MainActor
+    func testResubscriptionRecoversUnfinishedMonthlyPeriod() async throws {
+        try await checkResubscription(next: "credits.monthly", expected: 22000)
+    }
+
+    @MainActor
+    func testWeeklyResubscriptionRecoversUnfinishedMonthlyPeriod() async throws {
+        try await checkResubscription(next: "credits.weekly", expected: 11800)
+    }
+
+    @MainActor
+    private func checkResubscription(next: String, expected: Int) async throws {
+        let ledger = MemoryCreditLedgerStorage()
+        let account = await ledger.accountToken()
+        let first = try await session.buyProduct(identifier: "credits.monthly", options: [.appAccountToken(account)])
+        try await AppStore.sync()
+        try session.expireSubscription(productIdentifier: first.productID)
+        try await AppStore.sync()
+        let second = try await session.buyProduct(identifier: next, options: [.appAccountToken(account)])
+        try await AppStore.sync()
+        XCTAssertEqual(second.originalID, first.originalID)
+        XCTAssertEqual(second.reason, .purchase)
+        let returning = try makeStore(storage: ledger)
+        await returning.refreshEntitlements()
+        XCTAssertEqual(returning.creditBalance, expected)
+        XCTAssertEqual(returning.purchasedIdentifiers, [next])
+        try await returning.restore()
+        XCTAssertEqual(returning.creditBalance, expected)
     }
 
     @MainActor
@@ -575,6 +699,7 @@ extension StoreKitCreditRegressionTests {
         }
         try await AppStore.sync()
         if expiredRequest {
+            await ledger.expirePurchaseRequests()
             try await device.save([account.uuidString + "." + id: Date.now.addingTimeInterval(-86401)])
         }
         let store = try makeStore(storage: ledger)
@@ -622,6 +747,28 @@ extension StoreKitCreditRegressionTests {
     }
 
     @MainActor
+    func testPendingCheckoutRecoversAfterFirstCloudKitUpdateFails() async throws {
+        let database = FakeCreditRecordDatabase()
+        let ledger = CloudKitCreditLedgerStorage(environment: "Xcode", database: database)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let store = StoreKitModel(wallet: CreditWallet(storage: ledger), defaults: defaults,
+                                  pendingStore: device, purchaseProduct: { _, _ in
+                                      await database.failNextSave()
+                                      return .pending
+                                  })
+        await store.loadProducts()
+        let product = try XCTUnwrap(store.products["credits.tier1"])
+        let result = try await store.purchase(product)
+        XCTAssertEqual(result, .pending)
+        let other = CloudKitCreditLedgerStorage(environment: "Xcode", database: database)
+        let requests = try await other.purchaseRequests(.read)
+        let request = try XCTUnwrap(requests.values.first)
+        XCTAssertTrue(request.awaitingApproval)
+        XCTAssertEqual(request.deadline.timeIntervalSince(request.start), 86400, accuracy: 0.001)
+        XCTAssertEqual(store.creditBalance, 0)
+    }
+
+    @MainActor
     func testFreshPreferencesCannotSubmitDuplicateRequest() async throws {
         let ledger = MemoryCreditLedgerStorage()
         let original = try await requestPurchase("credits.tier1", ledger: ledger)
@@ -664,6 +811,33 @@ extension StoreKitCreditRegressionTests {
     @MainActor
     func testSubscriptionApprovedBeforePendingResultReturnsPurchased() async throws {
         try await checkEarlyApproval("credits.monthly", amount: 11000)
+    }
+
+    @MainActor
+    func testSignedPurchaseWaitsForSubscriptionConfirmation() async throws {
+        let session = try XCTUnwrap(session)
+        let ledger = MemoryCreditLedgerStorage()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let store = StoreKitModel(wallet: CreditWallet(storage: ledger), defaults: defaults,
+                                  pendingStore: device, purchaseProduct: { product, options in
+                                      let transaction = try await session.buyProduct(identifier: product.id, options: options)
+                                      try await AppStore.sync()
+                                      try await session.setSimulatedError(.generic(.unknown), forAPI: .subscriptionStatus)
+                                      return .success(.verified(transaction))
+                                  })
+        await store.loadProducts()
+        let product = try XCTUnwrap(store.products["credits.monthly"])
+        let outcome = try await store.purchase(product)
+        XCTAssertEqual(outcome, .pending)
+        XCTAssertEqual(store.creditBalance, 0)
+        XCTAssertFalse(store.owns(.credits))
+        XCTAssertFalse(store.canPurchase(product))
+
+        try await session.setSimulatedError(nil, forAPI: .subscriptionStatus)
+        try await store.restore()
+        XCTAssertEqual(store.creditBalance, 11000)
+        XCTAssertTrue(store.owns(.credits))
+        XCTAssertFalse(store.hasPendingPurchase)
     }
 
     @MainActor

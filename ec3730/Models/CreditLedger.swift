@@ -112,12 +112,18 @@ struct CreditBalanceSnapshot {
 protocol CreditLedgerStorage: AnyObject {
     func accountToken() async throws -> UUID
     func snapshot() async throws -> CreditBalanceSnapshot
+    func purchaseRequests(_ update: PurchaseRequestUpdate) async throws -> WalletPurchaseRequests
     func hasGrant(id: String) async throws -> Bool
     func apply(_ mutation: CreditLedgerMutation) async throws -> CreditLedgerResult
     func spendingHistory() async throws -> [CreditLedgerEntry]
 }
 
 extension CreditLedgerStorage {
+    func purchaseRequests(_ update: PurchaseRequestUpdate) async throws -> WalletPurchaseRequests {
+        guard case .read = update else { throw CreditError.unavailable }
+        return [:]
+    }
+
     func hasGrant(id: String) async throws -> Bool { false }
 
     func balance() async throws -> Int {

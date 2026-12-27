@@ -72,6 +72,15 @@ final class CreditWallet: ObservableObject {
         return [.appAccountToken(accountToken)]
     }
 
+    func purchaseRequests(_ update: PurchaseRequestUpdate) async throws -> WalletPurchaseRequests {
+        let current = generation
+        guard accountToken != nil else { throw CreditError.unavailable }
+        let storage = try await ledger()
+        let requests = try await storage.purchaseRequests(update)
+        guard current == generation else { throw CreditError.accountChanged }
+        return requests
+    }
+
     func hasGrant(id: String, for transaction: Transaction) async throws -> Bool {
         let current = generation
         let storage = try await ledger()

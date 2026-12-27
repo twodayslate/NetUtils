@@ -193,6 +193,34 @@ actor CloudKitCreditLedgerStorage: CreditLedgerStorage {
         return CreditBalanceSnapshot(balance: current["balance"] as? Int ?? 0, revision: current["revision"] as? Int ?? 0)
     }
 
+    func purchaseRequests(_ update: PurchaseRequestUpdate) async throws -> WalletPurchaseRequests {
+        try await prepare()
+        // Use a separate wallet record in this account and StoreKit environment.
+        // Its reservations never enter the balance, lookup holds or spending history.
+        let id = CKRecord.ID(recordName: "purchaseRequests", zoneID: zoneID)
+        for _ in 0 ..< 8 {
+            let record = try await fetch(id) ?? CKRecord(recordType: "NetUtilsCreditWallet", recordID: id)
+            let stored = try (record["reservations"] as? Data).map {
+                try JSONDecoder().decode(WalletPurchaseRequests.self, from: $0)
+            } ?? [:]
+            let requests = update.applying(to: stored)
+            if case .read = update { return requests }
+            guard requests != stored else { return requests }
+            record["reservations"] = try JSONEncoder().encode(requests) as CKRecordValue
+            do {
+                try await save([record])
+                return requests
+            } catch {
+                if Self.isConflict(error) { continue }
+                // The server may have committed the change before losing the response.
+                // Never open the sheet on an uncertain claim.
+                guard let confirmed = try? await purchaseRequests(.read), confirmed == requests else { throw error }
+                return confirmed
+            }
+        }
+        throw CreditError.unavailable
+    }
+
     func hasGrant(id: String) async throws -> Bool {
         try await prepare()
         guard let record = try await fetch(CKRecord.ID(recordName: id, zoneID: zoneID)) else { return false }
