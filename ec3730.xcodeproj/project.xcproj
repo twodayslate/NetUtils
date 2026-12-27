@@ -254,6 +254,7 @@
           "path": "Models",
           "children": [
             { "path": "HostViewModel.swift", "target-membership": [ "ec3730/compile-sources" ] },
+            { "path": "HostBasicLookup.swift", "target-membership": [ "ec3730/compile-sources" ] },
             { "path": "HostToolSettings.swift", "target-membership": [ "ec3730/compile-sources" ] },
             { "path": "ScheduledQuery.swift", "target-membership": [ "ec3730/compile-sources" ] },
             { "path": "ScheduledQueryRunner.swift", "target-membership": [ "ec3730/compile-sources" ] },
@@ -353,6 +354,7 @@
                 { "path": "HostScrollReproduction.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostResultsList.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostStartView.swift", "target-membership": [ "ec3730/compile-sources" ] },
+                { "path": "HostMoreChecksView.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "ScheduledQueriesView.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostHistoryList.swift", "target-membership": [ "ec3730/compile-sources" ] },
                 { "path": "HostResult.swift", "target-membership": [ "ec3730/compile-sources" ] },
@@ -508,6 +510,7 @@
         { "path": "StoreKitCreditRegressionTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CreditLedgerTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "HostToolSettingsTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
+        { "path": "HostMoreChecksTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "HostResultRowsTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "ScheduledQueryTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },
         { "path": "CreditUsageTests.swift", "target-membership": [ "ec3730Tests/compile-sources" ] },

@@ -5,21 +5,31 @@ import Foundation
 @MainActor
 final class PaidLookupCoordinator {
     static let shared = PaidLookupCoordinator()
+    private struct LookupKey: Hashable {
+        let serviceID: String
+        let serverCached: Bool
+        let cacheKey: String
+        let maximumCharge: Int?
+    }
+
     private struct Lookup: Sendable {
         let id: UUID
         let callers: PaidLookupCallers
         let task: Task<Data, Error>
     }
 
-    private var pending = [String: Lookup]()
+    private var pending = [LookupKey: Lookup]()
 
     func perform(key: String, serviceID: String, personalKey: Bool, group: PurchaseGroup,
                  serverCached: Bool = false,
                  cache: TimedCache? = nil, configuration: HostToolConfiguration? = nil, preflight: @escaping () async throws -> Void = {},
                  operation: @escaping () async throws -> Data) async throws -> Data {
         try Task.checkCancellation()
-        let identity = serviceID + "|" + (serverCached ? "server-cache|" : "live|") + key
         if let cached: Data = cache?.value(for: key) { return cached }
+        let cost = CreditCatalog.charge(for: serviceID, configuration: configuration)
+        // A caller that authorized zero credits must not keep a paid request alive.
+        let identity = LookupKey(serviceID: serviceID, serverCached: serverCached, cacheKey: key,
+                                 maximumCharge: configuration?.maximumCharge ?? cost)
         let callerID = UUID()
         let lookup: Lookup
         if let existing = pending[identity], existing.callers.add(callerID) {
@@ -47,7 +57,11 @@ final class PaidLookupCoordinator {
                 if serverCached || personalKey || store.hasLegacyAccessAwaitingConversion(group) {
                     data = try await dispatch()
                 } else {
-                    guard let cost = CreditCatalog.charge(for: serviceID, configuration: configuration) else { throw CreditError.unknownService }
+                    // Legacy access may have converted to credits during provider preflight.
+                    guard let cost, let maximum = identity.maximumCharge else {
+                        throw CreditError.unknownService
+                    }
+                    guard cost <= maximum else { throw CreditError.priceChanged }
                     data = try await store.wallet.perform(cost: cost, serviceID: serviceID, operation: dispatch)
                 }
                 // Publish only validated, paid results, before this flight can be removed.

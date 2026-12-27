@@ -83,7 +83,9 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
     @ObservedObject private var store = StoreKitModel.shared
     @Environment(\.hostUsesFreeCache) private var usesFreeCache
     private var rendersContent = true
+    private var willPresent: (() -> Void)?
     let isReplay: Bool
+    let isAdditional: Bool
 
     /// A tool keeps its position across lookups, but its actions belong to one result.
     struct ResultID: Hashable {
@@ -99,9 +101,10 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
         "\(Self.self).isExpanded." + model.service.name
     }
 
-    var listHeader: Self {
+    func listHeader(willPresent: @escaping () -> Void) -> Self {
         var header = self
         header.rendersContent = false
+        header.willPresent = willPresent
         return header
     }
 
@@ -110,8 +113,10 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
         usesFreeCache || sectionModel.canQuery
     }
 
-    init(model: HostViewModel, sectionModel: HostSectionModel, isReplay: Bool = false) {
+    init(model: HostViewModel, sectionModel: HostSectionModel,
+         isReplay: Bool = false, isAdditional: Bool = false) {
         self.isReplay = isReplay
+        self.isAdditional = isAdditional
         self.model = model
         self.sectionModel = sectionModel
         _storedExpansion = AppStorage(wrappedValue: true, Self.expansionKey(sectionModel))
@@ -153,8 +158,8 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                                   })
                               }
 
-                              let visible = isReplay ? model.visibleReplaySections : model.visibleSections
-                              if let index = visible.firstIndex(of: self) {
+                              let visible = model.movableSections(inReplay: isReplay)
+                              if !isAdditional, let index = visible.firstIndex(of: self) {
                                   if index > 0 {
                                       Button(action: {
                                           withAnimation {
@@ -174,22 +179,26 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                                       })
                                   }
                               }
-                              Button(action: {
-                                  withAnimation {
-                                      model.setToolVisibility(sectionModel.service.name, isVisible: false, inReplay: isReplay)
-                                  }
-                              }, label: {
-                                  Label("Hide Tool", systemImage: "eye.slash")
-                              })
-                              if !isReplay {
+                              if !isAdditional {
+                                  Button(action: {
+                                      withAnimation {
+                                          model.setToolVisibility(sectionModel.service.name, isVisible: false, inReplay: isReplay)
+                                      }
+                                  }, label: {
+                                      Label("Hide Tool", systemImage: "eye.slash")
+                                  })
+                              }
+                              if !isReplay, !isAdditional {
                                   Button(role: .destructive, action: {
+                                      willPresent?()
                                       showDisableConfirmation = true
                                   }, label: {
                                       Label("Disable Tool", systemImage: "power")
                                   })
                               }
-                              if !sectionModel.content.isEmpty, canQuery {
+                              if !sectionModel.content.isEmpty, canQuery || isAdditional {
                                   Button(action: {
+                                      willPresent?()
                                       withAnimation {
                                           focused.toggle()
                                       }
@@ -203,7 +212,10 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                               }, label: {
                                   Label("Copy", systemImage: "doc.on.doc")
                               }).disabled(sectionModel.dataToCopy == nil)
-                              Button(action: { shouldShare.toggle() }, label: {
+                              Button(action: {
+                                  willPresent?()
+                                  shouldShare = true
+                              }, label: {
                                   Label("Share", systemImage: "square.and.arrow.up")
                               }).disabled(sectionModel.dataToCopy == nil)
                           })

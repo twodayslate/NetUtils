@@ -89,6 +89,42 @@ final class PaidLookupTests: XCTestCase {
         XCTAssertEqual(wallet.balance, 40)
     }
 
+    func testZeroCreditCallerCannotKeepACancelledPaidLookupAlive() async throws {
+        let wallet = try await wallet(credits: 100)
+        let coordinator = PaidLookupCoordinator()
+        let missed = expectation(description: "Zero-credit caller missed the cache")
+        let cache = ObservedPaidLookupCache(misses: [missed])
+        let gate = PaidLookupGate(started: expectation(description: "Paid preflight"))
+        let operation = {
+            XCTFail("Neither caller authorized this request after cancellation")
+            return Data()
+        }
+        let paid = Task {
+            try await coordinator.perform(key: "same", serviceID: "1", personalKey: false, group: .whois,
+                                          preflight: { await gate.wait() }, operation: operation)
+        }
+        await fulfillment(of: [gate.started], timeout: 5)
+        let limited = Task {
+            let settings = HostToolConfiguration(tool: .whois, values: [:], maximumCharge: 0)
+            return try await coordinator.perform(
+                key: "same", serviceID: "1", personalKey: false, group: .whois,
+                cache: cache, configuration: settings, operation: operation
+            )
+        }
+        await fulfillment(of: [missed], timeout: 5)
+        paid.cancel()
+        gate.open()
+        do {
+            _ = try await paid.value
+            XCTFail("Expected cancellation")
+        } catch { XCTAssertTrue(error is CancellationError) }
+        do {
+            _ = try await limited.value
+            XCTFail("Expected a fresh confirmation")
+        } catch { XCTAssertEqual(error as? CreditError, .priceChanged) }
+        XCTAssertEqual(wallet.balance, 100)
+    }
+
     func testAllPreflightCallersCanCancelAndReplacementStillSharesOneRequest() async throws {
         let wallet = try await wallet(credits: 200)
         let coordinator = PaidLookupCoordinator()

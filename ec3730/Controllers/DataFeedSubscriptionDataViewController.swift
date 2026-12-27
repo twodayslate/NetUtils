@@ -9,12 +9,14 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
     }
 
     private let subscriber: DataFeedPurchaseProtocol?
+    private let lookupCost: Int
     private let onPurchase: (() -> Void)?
     private var sections = [Section]()
     override var purchaseGroup: PurchaseGroup? { .credits }
 
-    init(subscriber: DataFeedPurchaseProtocol? = nil, onPurchase: (() -> Void)? = nil) {
+    init(subscriber: DataFeedPurchaseProtocol? = nil, lookupCost: Int = 0, onPurchase: (() -> Void)? = nil) {
         self.subscriber = subscriber
+        self.lookupCost = lookupCost
         self.onPurchase = onPurchase
         super.init(style: .insetGrouped)
         title = "NetUtils Credits"
@@ -73,7 +75,20 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
             let product = products[indexPath.row]
             cell.textLabel?.text = product.creditPurchaseTitle
             cell.detailTextLabel?.text = product.creditAllowanceDescription
-            cell.isUserInteractionEnabled = !store.isProcessing && store.hasCheckedEntitlements && store.wallet.accountToken != nil
+            if lookupCost > 0, let balance = store.creditBalance, balance < lookupCost,
+               let grant = CreditCatalog.pack(for: product.id)?.credits ?? CreditCatalog.subscription(for: product.id)?.creditsPerGrant {
+                if balance < lookupCost - grant {
+                    cell.detailTextLabel?.text = String(localized: "\(product.creditAllowanceDescription) · Not enough for this lookup")
+                } else if product.id == CreditCatalog.packCovering(cost: lookupCost, balance: balance)?.id {
+                    cell.detailTextLabel?.text = String(localized: "\(product.creditAllowanceDescription) · Covers this lookup")
+                }
+            }
+            if store.isPurchasePending(product.id) {
+                cell.detailTextLabel?.text = String(
+                    localized: "Purchase requested. Credits will appear here after approval."
+                )
+            }
+            cell.isUserInteractionEnabled = store.canPurchase(product)
             if store.purchasedIdentifiers.contains(product.id) { cell.accessoryType = .checkmark }
             cell.accessibilityIdentifier = product.id
         case .unavailable:
@@ -113,6 +128,8 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
 
     override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch sections[section] {
+        case .balance where lookupCost > 0:
+            return String(localized: "Lookup estimate · Up to \(lookupCost.formatted()) credits")
         case .packs: return String(localized: "Credit Packs")
         case .subscriptions: return String(localized: "Credit Subscriptions")
         case .usage: return String(localized: "Tool Usage")

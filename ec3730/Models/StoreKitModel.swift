@@ -48,9 +48,18 @@ final class StoreKitModel: ObservableObject {
     @Published private(set) var isLoadingProducts = false
     @Published private(set) var isProcessing = false
     @Published private(set) var hasCheckedEntitlements = false
-    @Published private(set) var hasPurchaseHistory = false
+    /// Consumable packs only appear in transaction history. Nil means the first scan is incomplete.
+    @Published private(set) var hasPurchaseHistory: Bool?
     @Published private(set) var creditError: String?
     @Published private(set) var convertedLegacyProducts: Set<String>
+
+    // StoreKit sends approval through transaction updates, but no decline
+    // callback. An unanswered Ask to Buy request expires after 24 hours.
+    private static let pendingKey = "credits.pendingRequests"
+    private static let requestLifetime: TimeInterval = 24 * 60 * 60
+    @Published private var pendingRequests: [String: Date] {
+        didSet { defaults.set(pendingRequests, forKey: Self.pendingKey) }
+    }
 
     let wallet: CreditWallet
     var creditBalance: Int? {
@@ -68,6 +77,7 @@ final class StoreKitModel: ObservableObject {
         self.wallet = wallet ?? CreditWallet()
         self.defaults = defaults
         self.purchaseProduct = purchaseProduct ?? Self.purchaseFromAppStore
+        pendingRequests = defaults.dictionary(forKey: Self.pendingKey) as? [String: Date] ?? [:]
         convertedLegacyProducts = Set(defaults.stringArray(forKey: "credits.convertedLegacyProducts") ?? [])
         walletChanges = self.wallet.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in
             self?.objectWillChange.send()
@@ -166,9 +176,12 @@ final class StoreKitModel: ObservableObject {
         isProcessing = true
         defer { isProcessing = false }
 
+        let options = try await wallet.purchaseOptions()
+        guard let account = wallet.accountToken else { throw CreditError.unavailable }
+        guard !isPurchasePending(product.id) else { return .pending }
+        let started = Date.now
         let purchaseResult: Product.PurchaseResult
         do {
-            let options = try await wallet.purchaseOptions()
             purchaseResult = try await purchaseProduct(product, options)
         } catch StoreKitError.userCancelled {
             return .cancelled
@@ -186,6 +199,8 @@ final class StoreKitModel: ObservableObject {
         case .userCancelled:
             return .cancelled
         case .pending:
+            pendingRequests[requestKey(product.id, account: account)] = started
+            await refreshEntitlements()
             return .pending
         @unknown default:
             throw StoreKitError.unknown
@@ -235,6 +250,13 @@ final class StoreKitModel: ObservableObject {
         // including unfinished purchases their original wallet still needs to grant.
         guard try await wallet.accepts(transaction) else { return false }
         try await grant(transaction)
+        if let account = transaction.appAccountToken ?? wallet.accountToken {
+            let request = requestKey(transaction.productID, account: account)
+            // Restoring an earlier purchase of this pack must not unlock a duplicate.
+            if let start = pendingRequests[request], transaction.purchaseDate >= start {
+                pendingRequests.removeValue(forKey: request)
+            }
+        }
         await transaction.finish()
         return true
     }
@@ -255,6 +277,10 @@ final class StoreKitModel: ObservableObject {
             convertedLegacyProducts.insert(transaction.productID)
             defaults.set(Array(convertedLegacyProducts), forKey: "credits.convertedLegacyProducts")
         }
+    }
+
+    func waitForPurchaseHistory() async {
+        if hasPurchaseHistory == nil { await refresh?.value }
     }
 
     func refreshEntitlements() async {
@@ -325,6 +351,14 @@ final class StoreKitModel: ObservableObject {
             }
         }
 
+        for (request, start) in pendingRequests {
+            let deadline = start.addingTimeInterval(Self.requestLifetime)
+            if deadline <= .now {
+                pendingRequests.removeValue(forKey: request)
+            } else {
+                nextExpiration = min(nextExpiration ?? deadline, deadline)
+            }
+        }
         expiration?.cancel()
         if let nextExpiration {
             expiration = Task { [weak self] in
@@ -334,5 +368,33 @@ final class StoreKitModel: ObservableObject {
                 await self?.refreshEntitlements()
             }
         }
+    }
+}
+
+// MARK: - Pending purchases
+
+extension StoreKitModel {
+    private func requestKey(_ productID: String, account: UUID) -> String {
+        account.uuidString + "." + productID
+    }
+
+    func isPurchasePending(_ productID: String, at date: Date = .now) -> Bool {
+        guard let account = wallet.accountToken,
+              let start = pendingRequests[requestKey(productID, account: account)] else { return false }
+        return start.addingTimeInterval(Self.requestLifetime) > date
+    }
+
+    var hasPendingPurchase: Bool {
+        // Suppress automatic offers while a wallet outage prevents us from identifying
+        // the account. Product-specific purchase controls still require a matching wallet.
+        guard wallet.accountToken != nil else {
+            return pendingRequests.values.contains { $0.addingTimeInterval(Self.requestLifetime) > .now }
+        }
+        return CreditCatalog.activeProductIDs.contains { isPurchasePending($0) }
+    }
+
+    func canPurchase(_ product: Product) -> Bool {
+        hasCheckedEntitlements && !isProcessing && wallet.accountToken != nil
+            && !isPurchasePending(product.id)
     }
 }

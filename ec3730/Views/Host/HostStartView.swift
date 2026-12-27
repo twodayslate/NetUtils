@@ -1405,23 +1405,12 @@ private struct HostPaidToolBenefit: View {
 }
 
 struct HostOnboardingPlansView: View {
-    let usesOnlyFreeTools: Bool
-    let purchased: () -> Void
+    let lookupCost: Int
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            UIViewControllerView(DataFeedSubscriptionTableViewController(onPurchase: purchased))
-                .safeAreaInset(edge: .bottom) {
-                    if usesOnlyFreeTools {
-                        Text("A successful purchase also enables paid tools. Review the credit estimate before your next lookup.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .padding()
-                            .frame(maxWidth: .infinity)
-                            .background(.regularMaterial)
-                    }
-                }
+            UIViewControllerView(DataFeedSubscriptionTableViewController(lookupCost: lookupCost, onPurchase: { dismiss() }))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Done") { dismiss() }
@@ -1556,10 +1545,7 @@ struct HostToolOnboardingView: View {
             }
         }
         .sheet(isPresented: $showsPlans) {
-            HostOnboardingPlansView(usesOnlyFreeTools: usesOnlyFreeTools) {
-                if usesOnlyFreeTools { selectTools(false) }
-                showsPlans = false
-            }
+            HostOnboardingPlansView(lookupCost: estimatedPaidCost ?? 0)
         }
     }
 

@@ -1,5 +1,7 @@
 import AppServices
 import CoreData
+import StoreKit
+import StoreKitTest
 import UIKit
 import XCTest
 @testable import ec3730
@@ -377,6 +379,218 @@ final class WhoisXMLHostTests: XCTestCase {
                 XCTAssertEqual(wallet.balance, originalBalance)
             }
         }
+    }
+
+    private func mockCertificateLookup(
+        onFirstBalance: @escaping () throws -> Void = {}
+    ) -> WhoisXMLRequestRecorder {
+        let recorder = WhoisXMLRequestRecorder()
+        let service = WhoisXMLHostAPI.sslCertificates
+        WhoisXMLTestProtocol.setHandler { request in
+            recorder.append(request)
+            if request.url?.path == "/user-service/account-balance" {
+                if recorder.requests.count == 1 { try onFirstBalance() }
+                return try (200, JSONSerialization.data(withJSONObject: ["data": [[
+                    "product": ["name": service.balanceProducts[0]], "credits": 1000,
+                ]]]))
+            }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-service-host"), service.host)
+            return (200, Data(service.demoJSON.utf8))
+        }
+        return recorder
+    }
+
+    @MainActor
+    func testBasicLookupAddsOnlyConfirmedCertificateWithoutChangingDefaults() async throws {
+        let recorder = mockCertificateLookup()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HostViewModel(defaults: defaults)
+        model.sections = [HostViewSection(model: model, sectionModel: LocalDnsModel())]
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("localhost"))
+        await model.query(url: address)
+        let lookup = try XCTUnwrap(model.basicLookup)
+        let certificate = try XCTUnwrap(lookup.recommendation(for: .troubleshoot))
+        let before = try XCTUnwrap(StoreKitModel.shared.creditBalance)
+        XCTAssertEqual(lookup.cost(certificate), 40)
+        do {
+            try await lookup.run(certificate, quotedCost: 0)
+            XCTFail("A stale zero-credit quote must not reach the provider")
+        } catch { XCTAssertEqual(error as? CreditError, .priceChanged) }
+        XCTAssertTrue(recorder.requests.isEmpty)
+        try await lookup.run(certificate, quotedCost: 40)
+        XCTAssertEqual(recorder.requests.count, 2, "One balance check and one certificate request")
+        XCTAssertEqual(StoreKitModel.shared.creditBalance, before - 40)
+        XCTAssertEqual(model.personalResults.map(\.sectionModel.service.hostTool), [.sslCertificates, .localDNS])
+        XCTAssertEqual(model.sections.count, 1)
+        XCTAssertFalse(model.hasPaidTools())
+        XCTAssertEqual(model.estimatedCreditCost(for: address), 0)
+        XCTAssertNil(lookup.recommendation(for: .troubleshoot))
+        do {
+            try await lookup.run(certificate, quotedCost: 40)
+            XCTFail("A completed check must not run twice")
+        } catch { XCTAssertEqual(error as? CreditError, .invalidOperation) }
+        await model.query(url: address)
+        XCTAssertEqual(model.personalResults.count, 1)
+        XCTAssertEqual(recorder.requests.count, 2)
+    }
+
+    @MainActor
+    func testMovingResultsSkipsTheToolReplacedByAnAdditionalCheck() async throws {
+        let recorder = mockCertificateLookup()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HostViewModel(defaults: defaults)
+        let resolver = LocalDnsModel()
+        let saved = WhoisXMLLookupSectionModel(api: .sslCertificates)
+        let parser = UrlParsedModel()
+        model.sections = [resolver, saved, parser].map { HostViewSection(model: model, sectionModel: $0) }
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("localhost"))
+        let basic = HostToolPreferences(rawValue: #"{"sslCertificates":{"enabled":"0"}}"#)
+        await model.query(url: address, toolOverrides: basic)
+        let lookup = try XCTUnwrap(model.basicLookup)
+        let certificate = try XCTUnwrap(lookup.recommendation(for: .troubleshoot))
+        try await lookup.run(certificate, quotedCost: 40)
+        XCTAssertEqual(model.personalResults.map(\.sectionModel), [certificate.model, resolver, parser])
+        XCTAssertEqual(model.movableSections(inReplay: false).map(\.sectionModel), [resolver, parser])
+
+        model.moveVisibleTool(saved.service.name, by: -1)
+        XCTAssertEqual(model.sections.map(\.sectionModel), [resolver, saved, parser])
+        model.moveVisibleTool(resolver.service.name, by: 1)
+        XCTAssertEqual(model.personalResults.map(\.sectionModel), [certificate.model, parser, resolver])
+        XCTAssertTrue(model.personalResults.first?.sectionModel === certificate.model)
+        XCTAssertTrue(model.sections[1].sectionModel === saved)
+        XCTAssertEqual(defaults.stringArray(forKey: HostViewModel.orderKey),
+                       [parser.service.name, saved.service.name, resolver.service.name])
+
+        await model.query(url: address, toolOverrides: basic)
+        XCTAssertEqual(model.movableSections(inReplay: false).map(\.sectionModel), [parser, saved, resolver])
+        XCTAssertEqual(recorder.requests.count, 2, "Only the confirmed check should contact the provider")
+    }
+
+    @MainActor
+    func testLegacyConversionDuringPreflightRequiresANewQuote() async throws {
+        let catalog = Bundle(for: Self.self).url(forResource: "Store", withExtension: "storekit")
+        let session = try SKTestSession(contentsOf: XCTUnwrap(catalog))
+        session.resetToDefaultState()
+        session.clearTransactions()
+        session.disableDialogs = true
+        defer {
+            session.clearTransactions()
+            session.resetToDefaultState()
+        }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let storage = UnavailableCreditStorage()
+        let store = StoreKitModel(wallet: CreditWallet(storage: storage), defaults: defaults)
+        StoreKitModel.shared = store
+        _ = try await session.buyProduct(identifier: "whois.onetime")
+        try await AppStore.sync()
+        await store.refreshEntitlements()
+        XCTAssertTrue(store.hasLegacyAccessAwaitingConversion(.whois))
+
+        let model = HostViewModel(defaults: defaults)
+        model.sections = [HostViewSection(model: model, sectionModel: LocalDnsModel())]
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("localhost"))
+        await model.query(url: address)
+        let lookup = try XCTUnwrap(model.basicLookup)
+        let certificate = try XCTUnwrap(lookup.recommendation(for: .troubleshoot))
+        let quote = lookup.cost(certificate)
+        XCTAssertEqual(quote, 0)
+
+        let started = expectation(description: "Provider balance check started")
+        let resume = DispatchSemaphore(value: 0)
+        let recorder = mockCertificateLookup {
+            started.fulfill()
+            guard resume.wait(timeout: .now() + 10) == .success else { throw URLError(.timedOut) }
+        }
+        let task = Task { try await lookup.run(certificate, quotedCost: quote) }
+        await fulfillment(of: [started], timeout: 5)
+        await storage.setAvailable()
+        await store.refreshEntitlements()
+        let before = store.creditBalance
+        resume.signal()
+        do {
+            try await task.value
+            XCTFail("Conversion must not turn a zero-credit confirmation into a paid check")
+        } catch { XCTAssertEqual(error as? CreditError, .priceChanged) }
+        XCTAssertEqual(recorder.requests.count, 1)
+        XCTAssertTrue(lookup.results.isEmpty)
+        XCTAssertEqual(store.creditBalance, before)
+        XCTAssertEqual(lookup.cost(certificate), 40)
+        try await lookup.run(certificate, quotedCost: 40)
+        XCTAssertEqual(store.creditBalance, try XCTUnwrap(before) - 40)
+        XCTAssertEqual(lookup.results.count, 1)
+    }
+
+    @MainActor
+    func testEmailCheckWithOmittedRecordsSavesAnEmptyResultAndChargesOnce() async throws {
+        WhoisXMLTestProtocol.setHandler { request in
+            if request.url?.path == "/service/account-balance" {
+                return (200, Data(#"{"data":[{"credits":1000}]}"#.utf8))
+            }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-gateway-service-id"), "26")
+            let endpoint = try XCTUnwrap(request.url)
+            let items = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)?.queryItems
+            XCTAssertEqual(items?.first { $0.name == "type" }?.value, "MX,TXT")
+            let payload = #"""
+            {"DNSData":{"domainName":"example.net","types":[15,16],"dnsTypes":"MX,TXT",
+            "audit":{"createdDate":"2026-01-01","updatedDate":"2026-01-01"}}}
+            """#
+            return (200, Data(payload.utf8))
+        }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let model = HostViewModel(defaults: defaults)
+        let resolver = LocalDnsModel()
+        model.sections = [HostViewSection(model: model, sectionModel: resolver)]
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("example.net"))
+        resolver.latestQueriedUrl = address
+        _ = try resolver.configure(addresses: ["192.0.2.1"])
+        let lookup = try XCTUnwrap(HostBasicLookup(url: address, tools: [resolver],
+                                                   visible: model.visibleSections, preferences: .init()))
+        let email = try XCTUnwrap(lookup.recommendation(for: .investigate))
+        let before = try XCTUnwrap(StoreKitModel.shared.creditBalance)
+        try await lookup.run(email, quotedCost: 20)
+        XCTAssertEqual(StoreKitModel.shared.creditBalance, before - 20)
+        XCTAssertTrue(email.model.hasNoRecords)
+        XCTAssertEqual(email.model.latestData, Data("[]".utf8))
+        XCTAssertEqual(lookup.results, [email.model])
+        XCTAssertFalse(lookup.remaining.contains { $0.topic == .email })
+    }
+
+    @MainActor
+    func testInsufficientBalanceForExtraCheckPreservesTheBasicResult() async throws {
+        let ledger = MemoryCreditLedgerStorage()
+        _ = try await ledger.apply(.grant(id: "fixture", amount: 39, revoked: false, date: .now))
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        StoreKitModel.shared = StoreKitModel(wallet: CreditWallet(storage: ledger), defaults: defaults)
+        let model = HostViewModel(defaults: defaults)
+        let resolver = LocalDnsModel()
+        model.sections = [HostViewSection(model: model, sectionModel: resolver)]
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("localhost"))
+        await model.query(url: address)
+        let lookup = try XCTUnwrap(model.basicLookup)
+        let certificate = try XCTUnwrap(lookup.recommendation(for: .troubleshoot))
+        WhoisXMLTestProtocol.setHandler { _ in
+            XCTFail("A shortfall must stop before the provider request")
+            throw URLError(.unsupportedURL)
+        }
+        do {
+            try await lookup.run(certificate, quotedCost: 40)
+            XCTFail("39 credits cannot cover a 40-credit check")
+        } catch {
+            XCTAssertEqual(error as? CreditError, .insufficientBalance(required: 40, available: 39))
+        }
+        XCTAssertEqual(StoreKitModel.shared.creditBalance, 39)
+        XCTAssertEqual(model.personalResults.map(\.sectionModel), [resolver])
+        XCTAssertFalse(resolver.content.isEmpty)
+        XCTAssertTrue(lookup.results.isEmpty)
+        XCTAssertFalse(lookup.isRunning)
     }
 
     @MainActor

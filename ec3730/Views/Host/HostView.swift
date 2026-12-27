@@ -17,7 +17,7 @@ struct HostView: View {
     @ObservedObject private var store = StoreKitModel.shared
     @Namespace private var onboardingTransition
 
-    @State var dragging: HostViewSection?
+    @State private var dragging: String?
 
     @Bindable var draft: HostPageState
 
@@ -34,6 +34,12 @@ struct HostView: View {
     @State private var showQueryTools = false
     @State private var showToolOnboarding = false
     @State private var showCreditPlans = false
+    @State private var showCreditSummary = false
+    @State private var moreChecks: HostBasicLookup?
+    @State private var pendingPrompt: HostBasicLookup?
+    @State private var suppressPromptForLookup = false
+    @State private var editingDomain = false
+    @State private var hostVisible = false
     @State private var scheduledQuery: ScheduledQuery?
     @State private var queryBarHeight: CGFloat = 0
     @State private var companionHeight: CGFloat = 0
@@ -58,6 +64,10 @@ struct HostView: View {
 
     private var usesOnlyFreeTools: Bool { !model.hasPaidTools(toolOverrides: draft.toolOverrides) }
 
+    private var estimatedPaidCost: Int? {
+        draft.onboarding.allToolsEstimate(preferences: toolDefaults, overrides: draft.toolOverrides)
+    }
+
     private var showingReplay: Bool {
         isOnboardingDemo && draft.usesReplay(in: model)
     }
@@ -70,11 +80,8 @@ struct HostView: View {
         !model.isQuerying && draft.hasExampleResults(in: model)
     }
 
-    private var displayedTools: Binding<[HostViewSection]> {
-        if isOnboardingDemo {
-            return Binding(get: { model.replaySections ?? [] }, set: { model.replaySections = $0 })
-        }
-        return $model.sections
+    private var displayedTools: [HostViewSection] {
+        isOnboardingDemo ? model.replaySections ?? [] : model.sections
     }
 
     private var hiddenTools: Binding<[String]> {
@@ -104,7 +111,7 @@ struct HostView: View {
         VStack(alignment: .leading, spacing: 16) {
             if showsStart {
                 HostStartView(flow: draft.onboarding, usesOnlyFreeTools: usesOnlyFreeTools, creditBalance: store.creditBalance,
-                              estimatedPaidCost: draft.onboarding.allToolsEstimate(preferences: toolDefaults, overrides: draft.toolOverrides),
+                              estimatedPaidCost: estimatedPaidCost,
                               hasSubscription: store.owns(.credits), isQuerying: model.isQuerying,
                               hasExampleResults: canContinueDemo,
                               enablePaidTools: enablePaidTools, viewPlans: { showCreditPlans = true },
@@ -114,7 +121,7 @@ struct HostView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 32)
                     .accessibilityLabel("Waiting for lookup results")
-            } else if displayedTools.wrappedValue.isEmpty {
+            } else if displayedTools.isEmpty {
                 ContentUnavailableView {
                     Label("No Enabled Tools", systemImage: "wrench.and.screwdriver")
                 } description: {
@@ -145,6 +152,24 @@ struct HostView: View {
         }
     }
 
+    private func resultHeader(_ section: HostViewSection, lookupURL: URL?,
+                              options: HostToolPreferences) -> AnyView {
+        let tool = section.sectionModel
+        let settings = model.configuration(for: tool, overrides: options)
+        let header = section
+            .id(section.resultID)
+            .environment(\.hostUsesFreeCache, tool.usesFreeCache(for: lookupURL, configuration: settings))
+            .environment(\.hostToolCreditCost, tool.creditCost(for: lookupURL, configuration: settings))
+        guard !section.isAdditional else { return AnyView(header) }
+        let dragType = "com.twodayslate.netutils.hostview.header"
+        return AnyView(header
+            .onDrag {
+                dragging = tool.service.name
+                return NSItemProvider(item: section.id as NSString, typeIdentifier: dragType)
+            }
+            .onDrop(of: [dragType], delegate: HostDragRelocateDelegate(item: section, current: $dragging)))
+    }
+
     var body: some View {
         let rerun = isOnboardingDemo && model.willReplayDemo
         let includesHostedResults = showingReplay && model.replaySections?.contains {
@@ -160,24 +185,36 @@ struct HostView: View {
         let sharesQueryRow = besideGuide && !showsStart && resultsSize.height < companionHeight + 16
         let lookupURL = request.url
         let requestOptions = request.options
+        let creditTools = creditModels.map { section in
+            let configuration = section.service.hostTool.map {
+                requestOptions.configuration(for: $0, inheriting: toolDefaults)
+            }
+            return HostCreditToolCost(name: section.title, sourceName: section.sourceLabel,
+                                      credits: section.creditCost(for: lookupURL, configuration: configuration),
+                                      normalCredits: section.creditCost(for: nil, configuration: configuration))
+        }
+        let lookupCost = creditTools.reduce(0) { $0 + $1.credits }
         let queryBar = HostLookupBarView(text: isOnboardingDemo ? .constant(CachedLookupPolicy.exampleInput) : $draft.text,
                                          defaultText: CachedLookupPolicy.exampleInput, isQuerying: model.isQuerying,
                                          creditBalance: store.creditBalance,
                                          hasValidURL: lookupURL != nil,
                                          isServerCached: rerun || model.usesFreeCache(for: lookupURL, toolOverrides: requestOptions),
-                                         usesOnlyFreeTools: usesOnlyFreeTools && !includesHostedResults, isOnboardingDemo: isOnboardingDemo,
+                                         usesOnlyFreeTools: usesOnlyFreeTools && !includesHostedResults,
+                                         hasBasicResult: currentBasicLookup != nil,
+                                         isOnboardingDemo: isOnboardingDemo,
                                          sharesRowWithGuide: sharesQueryRow,
                                          welcomeFlow: showsStart && draft.onboarding.step == .welcome ? draft.onboarding : nil,
                                          queryButtonIsReady: $queryButtonIsReady,
                                          focusRequest: $focusDomainRequest,
-                                         creditTools: creditModels.map { section in
-                                             let configuration = section.service.hostTool.map {
-                                                 requestOptions.configuration(for: $0, inheriting: toolDefaults)
+                                         showCreditSummary: $showCreditSummary,
+                                         creditTools: creditTools, configureTools: { showQueryTools = true }, moreChecks: {
+                                             cancelCheckPrompt()
+                                             if let lookup = currentBasicLookup {
+                                                 moreChecks = lookup
+                                             } else {
+                                                 showToolOnboarding = true
                                              }
-                                             return HostCreditToolCost(name: section.title, sourceName: section.sourceLabel,
-                                                                       credits: section.creditCost(for: lookupURL, configuration: configuration),
-                                                                       normalCredits: section.creditCost(for: nil, configuration: configuration))
-                                         }, configureTools: { showQueryTools = true }, explainMissingData: { showToolOnboarding = true }, scheduleQuery: {
+                                         }, editingChanged: { editingDomain = $0 }, scheduleQuery: {
                                              guard let url = lookupURL else {
                                                  showError(HostLookupFailure.invalidURL.localizedDescription)
                                                  return
@@ -190,18 +227,10 @@ struct HostView: View {
         ZStack {
             // Retain the results controller when the guide expands.
             if !showsStart || hasLookupContent {
-                HostResultsList(sections: results,
+                HostResultsList(sections: results, willPresentResult: cancelCheckPrompt,
                                 preamble: showsStart ? nil : listPreamble(for: results), header: { section in
-                                    AnyView(section.listHeader
-                                        .id(section.resultID)
-                                        .environment(\.hostUsesFreeCache, section.sectionModel.usesFreeCache(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: requestOptions)))
-                                        .environment(\.hostToolCreditCost, section.sectionModel.creditCost(for: lookupURL, configuration: model.configuration(for: section.sectionModel, overrides: requestOptions)))
-                                        .onDrag {
-                                            dragging = section
-                                            return NSItemProvider(item: String(section.id) as NSString, typeIdentifier: "com.twodayslate.netutils.hostview.header")
-                                        }
-                                        .onDrop(of: ["com.twodayslate.netutils.hostview.header"], delegate: HostDragRelocateDelegate(item: section, listData: displayedTools, current: $dragging)))
-                                }, lookupURL: lookupURL, toolOverrides: requestOptions, demoSheet: demoSheetModel,
+                                    resultHeader(section, lookupURL: lookupURL, options: requestOptions)
+                                }, lookupURL: lookupURL, lookupCost: lookupCost, toolOverrides: requestOptions, demoSheet: demoSheetModel,
                                 bottomOverlayHeight: queryBarHeight, bottomEdgeInteraction: queryEdgeInteraction,
                                 isCoveredByOnboarding: showsStart,
                                 guideStep: model.isQuerying ? nil : guideStep,
@@ -327,7 +356,7 @@ struct HostView: View {
             }
             ToolbarItem(id: "host-tool-filter", placement: .topBarTrailing) {
                 HostToolFilterMenu(showSettings: $showToolSettings, showToolOnboarding: $showToolOnboarding,
-                                   sections: displayedTools.wrappedValue, hiddenTools: hiddenTools,
+                                   sections: displayedTools, hiddenTools: hiddenTools,
                                    inReplay: isOnboardingDemo) {
                     if hasLookupContent, !showFullOnboarding {
                         if draft.mode == .dismissed {
@@ -357,17 +386,38 @@ struct HostView: View {
         .sheet(isPresented: $showToolOnboarding) {
             HostToolOnboardingView(isQuerying: model.isQuerying, usesOnlyFreeTools: usesOnlyFreeTools,
                                    creditBalance: store.creditBalance,
-                                   estimatedPaidCost: draft.onboarding.allToolsEstimate(preferences: toolDefaults, overrides: draft.toolOverrides),
+                                   estimatedPaidCost: estimatedPaidCost,
                                    hasSubscription: store.owns(.credits)) { freeOnly in
                 model.applyToolPreset(freeOnly: freeOnly)
                 draft.toolOverrides.includeAllTools()
             }
         }
         .sheet(isPresented: $showCreditPlans) {
-            HostOnboardingPlansView(usesOnlyFreeTools: usesOnlyFreeTools) {
-                if usesOnlyFreeTools { enablePaidTools() }
-                showCreditPlans = false
-            }
+            HostOnboardingPlansView(lookupCost: estimatedPaidCost ?? 0)
+        }
+        .sheet(item: $moreChecks) { lookup in
+            HostMoreChecksView(lookup: lookup, goal: draft.onboarding.goal)
+                .onAppear { draft.checkPrompts.didPresent() }
+        }
+        .onChange(of: showCreditSummary) { _, presented in
+            if presented { cancelCheckPrompt() }
+        }
+        .task(id: pendingPrompt?.id) {
+            guard let lookup = pendingPrompt else { return }
+            // Leave the results visible before presenting. Drop stale prompts
+            // when the user starts editing, leaves Host or opens another sheet.
+            do { try await Task.sleep(for: HostCheckPrompts.presentationDelay) } catch { return }
+            await store.waitForPurchaseHistory()
+            guard !Task.isCancelled, pendingPrompt === lookup else { return }
+            pendingPrompt = nil
+            guard currentBasicLookup === lookup, canPromptForChecks,
+                  lookup.hasVisibleResult(in: model.visibleSections) else { return }
+            moreChecks = lookup
+        }
+        .onAppear { hostVisible = true }
+        .onDisappear {
+            hostVisible = false
+            cancelCheckPrompt()
         }
         .sheet(item: $scheduledQuery) { query in
             NavigationStack { ScheduledQueryEditorView(query: query) }
@@ -416,6 +466,30 @@ struct HostView: View {
         showErrors = true
     }
 
+    private func cancelCheckPrompt() {
+        // A user can open a completed result while other tools are still running.
+        suppressPromptForLookup = true
+        pendingPrompt = nil
+    }
+
+    private var currentBasicLookup: HostBasicLookup? {
+        guard !showsStart, !isOnboardingDemo, !model.isQuerying,
+              let lookup = model.basicLookup, lookup.address == CachedLookupPolicy.inputURL(draft.text),
+              !lookup.remaining.isEmpty else { return nil }
+        return lookup
+    }
+
+    private var canPromptForChecks: Bool {
+        hostVisible && UIApplication.shared.applicationState == .active
+            && !editingDomain && !showErrors
+            && !showHistory && !showToolSettings && !showQueryTools && !showToolOnboarding
+            && !showCreditSummary && !showCreditPlans && scheduledQuery == nil
+            && demoSheetModel.model == nil && moreChecks == nil
+            && !store.isProcessing && !store.hasPendingPurchase
+            && store.hasPurchaseHistory == false && !store.owns(.credits)
+            && WhoisXml.current.userKey == nil
+    }
+
     private func restartOnboarding() {
         draft.restartOnboarding(in: model)
         // An explicit restart also works when Browse Tools disabled the last personal tool.
@@ -462,6 +536,8 @@ struct HostView: View {
 
     @MainActor
     private func lookup(_ request: HostPageState.LookupRequest) async {
+        pendingPrompt = nil
+        suppressPromptForLookup = false
         guard let url = request.url else {
             showError(HostLookupFailure.invalidURL.localizedDescription)
             return
@@ -513,6 +589,10 @@ struct HostView: View {
             let shown = showsStart ? [] : draft.results(in: model, demo: isOnboardingDemo)
             if let message = model.alertMessage(for: outcome, queried: tools, showing: shown) {
                 showError(message)
+            } else if !request.isDemo, case .completed = outcome, outcome.errors.isEmpty,
+                      let lookup = currentBasicLookup,
+                      draft.checkPrompts.recordEligibleLookup(), !suppressPromptForLookup {
+                pendingPrompt = lookup
             }
         }
     }
@@ -591,28 +671,14 @@ private struct HostToolFilterLabel: View {
 
 struct HostDragRelocateDelegate: DropDelegate {
     let item: HostViewSection
-    @Binding var listData: [HostViewSection]
-    @Binding var current: HostViewSection?
+    @Binding var current: String?
 
-    func dropEntered(info: DropInfo) {
-        print("drop entered", info.location, current?.id ?? "none", item.id)
-        if current == nil {
-            current = item
-        }
-
-        guard let current = current else {
-            return
-        }
-
-        if item.id != current.id {
-            guard let from = listData.firstIndex(of: current),
-                  let to = listData.firstIndex(of: item) else { return }
-            if listData[to] != current {
-                listData.move(fromOffsets: IndexSet(integer: from),
-                              toOffset: to > from ? to + 1 : to)
-            }
-        }
-        print("drop entered done")
+    func dropEntered(info _: DropInfo) {
+        guard let current else { return }
+        let visible = item.model.movableSections(inReplay: item.isReplay)
+        guard let from = visible.firstIndex(where: { $0.sectionModel.service.name == current }),
+              let to = visible.firstIndex(of: item) else { return }
+        item.model.moveVisibleTool(current, by: to - from, inReplay: item.isReplay)
     }
 
     func dropUpdated(info _: DropInfo) -> DropProposal? {
@@ -620,7 +686,6 @@ struct HostDragRelocateDelegate: DropDelegate {
     }
 
     func performDrop(info _: DropInfo) -> Bool {
-        print("perform drop", current?.id ?? "none")
         current = nil
         return true
     }
@@ -671,6 +736,7 @@ final class HostPageState {
     var onboarding: HostOnboardingFlow
     var onboardingReplay: Int
     private let defaults: UserDefaults
+    var checkPrompts: HostCheckPrompts { HostCheckPrompts(defaults: defaults) }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults

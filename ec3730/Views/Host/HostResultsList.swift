@@ -5,9 +5,11 @@ import UIKit
 /// UIKit owns scrolling, row reuse, and measured heights. No cell contains a lazy stack.
 struct HostResultsList: UIViewControllerRepresentable {
     var sections: [HostViewSection]
+    var willPresentResult: () -> Void = {}
     var preamble: AnyView?
     var header: (HostViewSection) -> AnyView
     var lookupURL: URL?
+    var lookupCost: Int = 0
     var toolOverrides: HostToolPreferences
     var demoSheet: DemoSheet
     var bottomOverlayHeight: CGFloat
@@ -65,6 +67,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
         var expanded: Bool
         var canQuery: Bool
         var creditCost: Int
+        var lookupCost: Int
     }
 
     private let table = UITableView(frame: .zero, style: .insetGrouped)
@@ -227,7 +230,8 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
             }
             let canQuery = model.usesFreeCache(for: configuration.lookupURL, configuration: settings) || model.canQuery
             let state = SectionState(resultID: section.resultID, expanded: expanded, canQuery: canQuery,
-                                     creditCost: model.creditCost(for: configuration.lookupURL, configuration: settings))
+                                     creditCost: model.creditCost(for: configuration.lookupURL, configuration: settings),
+                                     lookupCost: configuration.lookupCost)
             nextStates[section.id] = state
             if let previous = sectionStates[section.id], previous != state {
                 reconfigure.insert(.header(section.id))
@@ -240,7 +244,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 }
             }
             guard expanded, model.lookupFailure == nil, !model.hasNoRecords else { continue }
-            if !canQuery, model.content.isEmpty, model.dataFeed is DataFeedPurchaseProtocol {
+            if !canQuery, state.creditCost > 0, model.content.isEmpty, model.dataFeed is DataFeedPurchaseProtocol {
                 snapshot.appendItems([.purchase(section.id)])
             } else {
                 let flattened: [HostResultRow]
@@ -296,9 +300,11 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 .accessibilityIdentifier(item == .start ? "host-scroll-start" : "host-scroll-end"))
         case let .header(id):
             guard let section = sections[id] else { return }
+            let listHeader = section.listHeader(willPresent: configuration.willPresentResult)
+            let header = configuration.header(listHeader)
             if id == guideSection {
                 cell.accessibilityIdentifier = "host-guide-highlight"
-                content = AnyView(configuration.header(section).overlay {
+                content = AnyView(header.overlay {
                     RoundedRectangle(cornerRadius: 23)
                         .fill(Color.accentColor.opacity(0.09))
                         .strokeBorder(Color.accentColor.opacity(0.8), lineWidth: 1.5)
@@ -306,7 +312,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                         .allowsHitTesting(false)
                 })
             } else {
-                content = configuration.header(section)
+                content = header
             }
         case let .purchase(id):
             guard let section = sections[id], let feed = section.sectionModel.dataFeed as? DataFeedPurchaseProtocol else { return }
@@ -314,7 +320,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
             let settings = model.service.hostTool.map {
                 configuration.toolOverrides.configuration(for: $0, inheriting: HostToolPreferences.load(from: .standard))
             }
-            content = AnyView(PurchaseCellView(group: feed.purchaseGroup, sectionModel: model)
+            content = AnyView(PurchaseCellView(group: feed.purchaseGroup, sectionModel: model, lookupCost: configuration.lookupCost)
                 .environment(\.hostToolCreditCost, model.creditCost(for: configuration.lookupURL, configuration: settings))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("host-purchase-\(model.service.name)"))
@@ -328,6 +334,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 guard let section = sections[id.section] else { return }
                 let model = section.sectionModel
                 content = AnyView(HostResultGroupHeader(title: title, value: row.value,
+                                                        willShare: configuration.willPresentResult,
                                                         expanded: Binding(get: {
                                                             !model.collapsedGroups.contains(id)
                                                         }, set: { [weak self] expanded in
@@ -338,7 +345,8 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                                                             refresh()
                                                         })).id(section.resultID))
             } else {
-                content = AnyView(row.value)
+                content = AnyView(CopyCellTypeView(type: row.value,
+                                                   willShare: configuration.willPresentResult))
             }
             content = AnyView(content.padding(.leading, CGFloat(row.depth) * 16))
         }
@@ -395,6 +403,7 @@ final class HostResultsController: UIViewController, UITableViewDelegate {
                 },
                 UIAction(title: String(localized: "Share"), image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
                     guard let self else { return }
+                    configuration?.willPresentResult()
                     let share = UIActivityViewController(activityItems: [row.value.shareable], applicationActivities: nil)
                     if let cell = table.cellForRow(at: indexPath) {
                         share.popoverPresentationController?.sourceView = cell
@@ -673,6 +682,7 @@ private final class HostTextContentView: UIView, UIContentView {
 private struct HostResultGroupHeader: View {
     var title: String
     var value: CopyCellType
+    let willShare: () -> Void
     @Binding var expanded: Bool
     @State private var shouldShare = false
 
@@ -696,7 +706,10 @@ private struct HostResultGroupHeader: View {
             Button(expanded ? "Collapse" : "Expand", systemImage: expanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical") {
                 expanded.toggle()
             }
-            Button("Share", systemImage: "square.and.arrow.up") { shouldShare = true }
+            Button("Share", systemImage: "square.and.arrow.up") {
+                willShare()
+                shouldShare = true
+            }
         }
         .sheet(isPresented: $shouldShare) { ShareSheetView(activityItems: [value.shareable]) }
     }
