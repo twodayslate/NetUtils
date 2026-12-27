@@ -214,7 +214,7 @@ struct Settings: View {
 }
 
 private struct SettingsCreditsSection: View {
-    @ObservedObject private var wallet = StoreKitModel.shared.wallet
+    @ObservedObject private var store = StoreKitModel.shared
 
     var body: some View {
         Section {
@@ -222,7 +222,7 @@ private struct SettingsCreditsSection: View {
                 HStack {
                     SimpleIconLabel(systemImage: "creditcard", text: "Balance & Plans")
                     Spacer()
-                    if let balance = wallet.balance {
+                    if let balance = store.creditBalance {
                         Text("\(max(0, balance).formatted()) credits")
                             .foregroundStyle(.secondary)
                     } else {
@@ -241,7 +241,7 @@ private struct SettingsCreditsSection: View {
         } footer: {
             Text("One balance for all paid tools. Buy credit packs or choose a subscription.")
         }
-        .task { await wallet.refresh() }
+        .task { await store.wallet.refresh() }
     }
 }
 

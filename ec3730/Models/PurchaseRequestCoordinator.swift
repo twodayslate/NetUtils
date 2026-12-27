@@ -6,7 +6,7 @@ import StoreKit
 final class PurchaseRequestCoordinator {
     /// The sheet and the update listener share this handle until purchase()
     /// returns, even if the listener has already released the cloud claim.
-    final class Checkout {
+    @MainActor final class Checkout {
         let claimKey: String
         let request: WalletPurchaseRequest
         fileprivate(set) var delivery: DeliveryRecord.Identifier?
@@ -15,10 +15,6 @@ final class PurchaseRequestCoordinator {
             self.claimKey = claimKey
             self.request = request
         }
-    }
-
-    enum SharedRead {
-        case current, requestDisappeared, unavailable
     }
 
     private static let defaultsKey = "credits.pendingRequests"
@@ -30,6 +26,7 @@ final class PurchaseRequestCoordinator {
     private var journal: PurchaseRequestJournal
     private var shared = WalletPurchaseRequests()
     private(set) var needsSharedRead = false
+    private(set) var needsReconciliation = false
 
     init(wallet: CreditWallet, storage: PendingPurchaseStore, defaults: UserDefaults) {
         self.wallet = wallet
@@ -139,34 +136,42 @@ final class PurchaseRequestCoordinator {
         await persist()
     }
 
+    /// Every response contains the entire wallet's requests, even when we
+    /// only wrote one product. Only our own exact release is already accounted for.
     private func update(_ change: PurchaseRequestUpdate) async throws {
-        let requests = try await wallet.purchaseRequests(change)
-        if requests != shared { shared = requests }
-    }
-
-    func refresh(retryRead: Bool) async -> SharedRead {
-        guard let account = wallet.accountToken else {
-            needsSharedRead = !wallet.isSignedOut
-            return .unavailable
-        }
-        let previous = shared
-        var latest = try? await wallet.purchaseRequests(.read)
-        if latest == nil, retryRead { latest = try? await wallet.purchaseRequests(.read) }
-        guard let latest, wallet.accountToken == account else {
-            // An unseen approval may exist even on a device with no journal.
-            needsSharedRead = true
-            return .unavailable
+        guard let account = wallet.accountToken else { throw CreditError.unavailable }
+        let latest = try await wallet.purchaseRequests(change)
+        guard wallet.accountToken == account else { throw CreditError.accountChanged }
+        let prefix = account.uuidString + "."
+        for (claimKey, request) in shared where claimKey.hasPrefix(prefix) {
+            guard latest[claimKey]?.id != request.id else { continue }
+            if case .release(claimKey, request.id, _) = change { continue }
+            needsReconciliation = true
         }
         shared = latest
-        needsSharedRead = false
-        let disappeared = previous.contains { claimKey, request in
-            claimKey.hasPrefix(account.uuidString + ".") && shared[claimKey]?.id != request.id
+    }
+
+    func beginReconciliation() {
+        needsReconciliation = false
+    }
+
+    func refresh(retryRead: Bool) async -> Bool {
+        let account = wallet.accountToken
+        var loaded = await (try? update(.read)) != nil
+        if !loaded, retryRead, account != nil, wallet.accountToken == account {
+            loaded = await (try? update(.read)) != nil
         }
+        guard loaded, let account, wallet.accountToken == account else {
+            // An unseen approval may exist even on a device with no journal.
+            needsSharedRead = !wallet.isSignedOut
+            return false
+        }
+        needsSharedRead = false
         for (claimKey, identifier) in journal.releases where claimKey.hasPrefix(account.uuidString + ".") {
             // A failed release stays in the journal independently of the read.
             try? await retryRelease(claimKey, id: identifier)
         }
-        return disappeared ? .requestDisappeared : .current
+        return true
     }
 
     /// Migrate only unresolved local requests, after reconciling finished receipts.
@@ -181,25 +186,21 @@ final class PurchaseRequestCoordinator {
     private func publish(_ claimKey: String) async {
         guard let request = journal.pending[claimKey], request.deadline > .now else { return }
         do {
-            if let existing = shared[claimKey] {
-                guard existing.id == request.id || existing.start == request.start else {
-                    // Never re-create an older marker after its replacement completes.
-                    if existing.start > request.start {
-                        journal.unpublished.remove(claimKey)
-                        await persist()
-                    }
-                    return
-                }
-                if existing.phase == .checkingOut {
+            if journal.firstClaims?.contains(claimKey) == true {
+                // Only a legacy date can create a claim. A different, newer
+                // checkout must survive migration.
+                if shared[claimKey] == nil { try await update(.claim(claimKey, request)) }
+                if let existing = shared[claimKey], existing.start == request.start,
+                   existing.phase == .checkingOut {
                     try await update(.pending(claimKey, existing.id, verificationID: request.verificationID))
                 }
             } else {
-                // A legacy marker or an interrupted upload keeps its original deadline.
-                try await update(.claim(claimKey, request))
+                // begin() already confirmed this UUID. A missing or replaced
+                // claim is a completed update, never permission to create it.
+                try await update(.pending(claimKey, request.id, verificationID: request.verificationID))
             }
-            guard journal.pending[claimKey]?.id == request.id,
-                  let saved = shared[claimKey], saved.start == request.start, saved.phase != .checkingOut else { return }
-            journal.unpublished.remove(claimKey)
+            guard journal.pending[claimKey]?.id == request.id else { return }
+            journal.published(claimKey)
             await persist()
         } catch {
             // The journal retains this exact request for the next refresh.
@@ -237,6 +238,12 @@ final class PurchaseRequestCoordinator {
         return PurchaseRequestSnapshot(account: account, products: products)
     }
 
+    /// The sheet needs the refund result even while the ledger is offline.
+    /// Keep the request until the reversal is durable.
+    func noteReversal(_ delivery: DeliveryRecord.Identifier, matching matches: Set<UUID>) {
+        if let active, matches.contains(active.request.id) { active.delivery = delivery }
+    }
+
     /// Called only after the wallet accepted a grant or recorded its reversal.
     func complete(_ transaction: Transaction, delivery: DeliveryRecord.Identifier,
                   matching matches: Set<UUID>) async {
@@ -253,7 +260,7 @@ final class PurchaseRequestCoordinator {
         if let local = journal.pending[claimKey], matches.contains(local.id) {
             releaseID = releaseID ?? local.id
             journal.pending[claimKey] = nil
-            journal.unpublished.remove(claimKey)
+            journal.published(claimKey)
         }
         if let releaseID { await release(claimKey, id: releaseID, transactionID: transaction.id) }
     }

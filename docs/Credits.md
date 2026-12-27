@@ -30,15 +30,15 @@ A new credit purchase requires a verified purchase result, [transaction update](
 
 The deadline controls repeat requests only. The app can deliver an approved purchase after the deadline. StoreKit sends no callback for a declined Ask to Buy request.
 
-The device Keychain stores pending requests, requests awaiting upload and outstanding releases. Preferences retain a fallback until the Keychain write succeeds. During an upgrade, the app checks finished receipts first, then publishes unresolved date-only markers for the current wallet with their original deadlines. If another device clears a published claim before StoreKit history catches up, the app remembers the upload and avoids recreating the claim.
+The device Keychain stores pending requests, requests awaiting upload and outstanding releases. Preferences retain a fallback until the Keychain write succeeds. During an upgrade, the app checks finished receipts first, then publishes unresolved date-only markers for the current wallet with their original deadlines. Only these migrations can create a missing claim. Once checkout confirms an ID, a pending or verification update can only modify that ID. If another device has already removed it, the local receipt check can continue without recreating the shared request, even after relaunch.
 
 When delivery completes, the app saves the release in the same journal update that clears the local request. Even if the shared read failed, it can release the matching local checkout ID. It retries an interrupted release immediately, on refresh and after relaunch. The wallet checks the original checkout ID and, for a delivery, any verification ID on the shared claim. A retry cannot cancel a replacement or a different transaction.
 
 ### Reconciling purchases
 
-A purchase result, live update, foreground refresh, poll or Restore enters the same queue. Each pass combines verified unfinished transactions, current entitlements and history by transaction ID. A refund or upgrade takes precedence over older copies. The app refreshes the wallet and its shared requests before deciding which receipts match a request. It publishes purchase history, owned products and pending requests together in one `PurchaseState` after completing the wallet work.
+The app serializes checkout claims, results and cancellations with live updates, foreground refreshes, polling and Restore. The StoreKit sheet runs outside the queue so that updates can arrive while it is open. Each reconciliation combines verified unfinished transactions, current entitlements and history by transaction ID. A refund or upgrade takes precedence over older copies. The app refreshes the wallet and its shared requests before deciding which receipts match a request. It publishes purchase history, owned products and pending requests together in one `PurchaseState` after completing the wallet work.
 
-If a previously observed shared request disappears or changes identity during a refresh, another device may have finished the purchase since the balance was read. The app checks StoreKit and the wallet again before clearing the pending indicator. When a shared read fails during delivery, the app retries once and keeps polling if the outage continues. This works even on a device that never held the original checkout ID.
+Every shared read or write returns the wallet's entire request list. If an observed request disappears or changes identity, another device may have finished a purchase since the balance was read. The app checks StoreKit and the wallet again before clearing the pending indicator. This includes a change discovered while starting, cancelling or settling a different product. Only the exact release the app just performed is exempt. When a shared read fails during delivery, the app retries once and keeps polling if the outage continues. This works even on a device that never held the original checkout ID.
 
 If the initial wallet read fails while processing receipts, the app retries once unless signed out. An unidentified wallet leaves the purchase queued. Each receipt produces a `DeliveryOutcome` that controls checkout, transaction completion and the next refresh. A signed purchase with a durable grant reports success even if the shared release needs a retry.
 
@@ -48,6 +48,7 @@ Each confirmed grant or reversal updates an in-memory `DeliveryRecord` keyed by 
 | --- | --- |
 | Granted or already granted | Clear matching requests and finish the delivery. A repeat leaves the balance unchanged. |
 | Reversed | Clear matching requests and finish after the wallet records the reversal. |
+| Reversal pending | A verified refund cancels the purchase result immediately. Show the balance as unavailable until the ledger records the reversal. Keep the receipt for retry with exponential backoff up to five minutes. A stale grant cannot report success while the reversal is outstanding. |
 | Deferred | Leave the transaction unfinished and retry at the first eligible installment. This covers a device clock behind the signed purchase date. |
 | Unresolved | Retain the signed checkout for verification, including its shared claim. A failed read or write leaves the delivery available for retry. |
 | Rejected | Leave a foreign or ineligible receipt untouched. Release only the associated interactive checkout. |

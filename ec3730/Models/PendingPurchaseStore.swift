@@ -97,6 +97,10 @@ enum PurchaseRequestUpdate {
 struct PurchaseRequestJournal: Codable, Equatable {
     var pending = WalletPurchaseRequests()
     var unpublished = Set<String>()
+    // Only a date-only migration has never claimed the wallet. Older journals
+    // did not distinguish a new claim from an unsent phase update, so default
+    // to updating the original UUID only.
+    private(set) var firstClaims: Set<String>?
     var releases = [String: UUID]()
     /// Optional for journals that predate receipt-bound cleanup.
     private(set) var releaseTransactions: [String: UInt64]?
@@ -115,12 +119,22 @@ struct PurchaseRequestJournal: Codable, Equatable {
             request.waitForDelivery()
             pending[claimKey] = request
             unpublished.insert(claimKey)
+            if firstClaims == nil { firstClaims = [] }
+            firstClaims?.insert(claimKey)
         }
+    }
+
+    mutating func published(_ claimKey: String) {
+        unpublished.remove(claimKey)
+        firstClaims?.remove(claimKey)
+        if firstClaims?.isEmpty == true { firstClaims = nil }
     }
 
     mutating func expire(at date: Date) {
         pending = pending.filter { $0.value.deadline > date }
         unpublished.formIntersection(pending.keys)
+        firstClaims?.formIntersection(unpublished)
+        if firstClaims?.isEmpty == true { firstClaims = nil }
     }
 }
 

@@ -21,6 +21,7 @@ struct PurchaseState: Equatable {
     var fundedCurrent = [UInt64: UUID]()
     var pending = PurchaseRequestSnapshot()
     var requestsChecked = false
+    var hasPendingReversal = false
 }
 
 extension PurchaseRequestSnapshot {
@@ -54,10 +55,19 @@ enum DeliveryOutcome {
     case granted
     case alreadyGranted
     case reversed
+    case reversalPending(Error)
     case deferred(until: Date)
     case unresolved(Error?)
     case rejected(CreditError)
     case historyOnly
+
+    var failure: Error? {
+        switch self {
+        case let .unresolved(error): error
+        case let .reversalPending(error): error
+        default: nil
+        }
+    }
 
     var funded: Bool {
         switch self {
@@ -71,7 +81,7 @@ enum DeliveryOutcome {
     func purchaseResult() throws -> StoreKitModel.PurchaseOutcome {
         switch self {
         case .granted, .alreadyGranted: return .purchased
-        case .reversed: return .cancelled
+        case .reversed, .reversalPending: return .cancelled
         case .deferred, .unresolved(nil), .historyOnly: return .pending
         case let .unresolved(error?): throw error
         case let .rejected(error): throw error
@@ -79,49 +89,56 @@ enum DeliveryOutcome {
     }
 }
 
-/// A receipt the ledger has acknowledged in this session. The ledger remains
-/// authoritative after relaunch and for any additional annual installments.
-struct DeliveryRecord {
+/// A verified refund supersedes a grant immediately. Keep its receipt until
+/// the ledger acknowledges the reversal, even if a later scan only sees an
+/// older copy. Only terminal records can acknowledge StoreKit deliveries.
+enum DeliveryRecord {
     struct Identifier: Hashable {
         let account: UUID
         let transactionID: UInt64
     }
 
-    enum Status {
-        case funded, reversed
+    case funded(Set<String>)
+    case reversing(PurchaseReceipt)
+    case reversed(Set<String>)
+
+    var purchaseResult: StoreKitModel.PurchaseOutcome {
+        if case .funded = self { return .purchased }
+        return .cancelled
     }
 
-    let status: Status
-    private let applied: Set<String>
-
-    var outcome: DeliveryOutcome {
-        status == .funded ? .alreadyGranted : .reversed
+    var pendingReversal: PurchaseReceipt? {
+        guard case let .reversing(receipt) = self else { return nil }
+        return receipt
     }
 
     init?(outcome: DeliveryOutcome, receipt: PurchaseReceipt) {
         switch outcome {
         case .granted, .alreadyGranted:
-            status = .funded
+            self = .funded(Set(receipt.plan.mutations.map(\.id)))
         case .reversed:
-            status = .reversed
+            // A stale grant can discover a reversal without having applied
+            // the full refund plan itself.
+            let refunded = receipt.transaction.revocationDate != nil
+            self = .reversed(refunded ? Set(receipt.plan.mutations.map(\.id)) : [])
         default:
             return nil
         }
-        // A stale delivery can discover a reversal in the ledger without
-        // having processed the full refund plan itself.
-        applied = outcome.funded || receipt.transaction.revocationDate != nil
-            ? Set(receipt.plan.mutations.map(\.id)) : []
     }
 
     func covers(_ receipt: PurchaseReceipt) -> Bool {
         let refund = receipt.transaction.revocationDate != nil
-        if status == .reversed, !refund { return true }
+        if case .reversed = self, !refund { return true }
         return !receipt.transaction.isUpgraded && !receipt.plan.mutations.isEmpty
             && receipt.plan.mutations.allSatisfy { includes($0, refund: refund) }
     }
 
     func includes(_ mutation: CreditLedgerMutation, refund: Bool) -> Bool {
-        (status == .reversed) == refund && applied.contains(mutation.id)
+        switch self {
+        case let .reversed(applied): refund && applied.contains(mutation.id)
+        case let .funded(applied): !refund && applied.contains(mutation.id)
+        case .reversing: false
+        }
     }
 }
 
@@ -159,7 +176,8 @@ struct PurchaseReconciliation {
     let receipts: [PurchaseReceipt]
     private let timestamp: Date
     private(set) var nextExpiration: Date?
-    private(set) var needsInstallmentRetry = false
+    private(set) var needsDeliveryRetry = false
+    private var hasPendingReversal = false
     private(set) var owned = Set<String>()
     private var history = PurchaseState.History.empty
     private var fundedCurrent = [UInt64: UUID]()
@@ -168,7 +186,7 @@ struct PurchaseReconciliation {
 
     /// Prefer the unfinished receipt so finish() addresses the queued delivery.
     /// A newer refund or upgrade supersedes it regardless of sequence order.
-    static func read(delivery: Transaction?, at timestamp: Date) async -> Self {
+    static func read(delivery: Transaction?, reversals: [PurchaseReceipt], at timestamp: Date) async -> Self {
         var transactions = [UInt64: Transaction]()
         var delivered = Set<UInt64>()
         var current = Set<UInt64>()
@@ -186,6 +204,10 @@ struct PurchaseReconciliation {
         if let delivery {
             collect(delivery)
             delivered.insert(delivery.id)
+        }
+        for reversal in reversals {
+            collect(reversal.transaction)
+            if reversal.delivered { delivered.insert(reversal.transaction.id) }
         }
         for await case let .verified(transaction) in Transaction.currentEntitlements
             where PurchaseGroup.allProductIDs.contains(transaction.productID) {
@@ -237,8 +259,13 @@ struct PurchaseReconciliation {
                 // A read failure doesn't move the anniversary. At or after
                 // the deadline nextDue already points to the following month.
                 schedule(receipt.plan.nextDue)
-                needsInstallmentRetry = true
+                needsDeliveryRetry = true
             }
+        case .reversalPending:
+            history = .confirmed
+            hasPendingReversal = true
+            needsDeliveryRetry = true
+            return
         case .reversed, .rejected:
             if receipt.status.verifiesPayment || transaction.revocationDate != nil { history = .confirmed }
             return
@@ -259,7 +286,7 @@ struct PurchaseReconciliation {
 
     func result(pending: PurchaseRequestSnapshot, requestsChecked: Bool) -> PurchaseState {
         PurchaseState(history: history, owned: owned, fundedCurrent: fundedCurrent,
-                      pending: pending, requestsChecked: requestsChecked)
+                      pending: pending, requestsChecked: requestsChecked, hasPendingReversal: hasPendingReversal)
     }
 }
 
