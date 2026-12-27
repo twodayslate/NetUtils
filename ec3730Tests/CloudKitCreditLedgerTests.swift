@@ -21,6 +21,21 @@ final class CloudKitCreditLedgerTests: XCTestCase {
         XCTAssertEqual(writtenSchema, contract.recordTypes, "Update the release contract and deploy new fields before publishing")
     }
 
+    func testOnlyAnExistingUnrevokedGrantCanConfirmAnAnnualPurchase() async throws {
+        let database = FakeCreditRecordDatabase()
+        let storage = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        let id = "subscription:42:0"
+        let beforePurchase = try await storage.hasGrant(id: id)
+        XCTAssertFalse(beforePurchase)
+        _ = try await storage.apply(.grant(id: id, amount: 12000, revoked: false, date: .now))
+        let reopened = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        let afterPurchase = try await reopened.hasGrant(id: id)
+        XCTAssertTrue(afterPurchase)
+        _ = try await storage.apply(.grant(id: id, amount: 12000, revoked: true, date: .now))
+        let afterRefund = try await reopened.hasGrant(id: id)
+        XCTAssertFalse(afterRefund)
+    }
+
     func testCloudKitDiagnosticsIncludeNestedCodesWithoutPrivateErrorDetails() {
         let error = CKError(.partialFailure, userInfo: [
             NSLocalizedDescriptionKey: "private account and purchase data",

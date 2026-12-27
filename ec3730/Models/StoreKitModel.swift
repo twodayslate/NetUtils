@@ -97,6 +97,7 @@ final class StoreKitModel: ObservableObject {
     private var storefrontUpdates: Task<Void, Never>?
     private var refresh: Task<Void, Never>?
     private var expiration: Task<Void, Never>?
+    private var deliveryCheck: Task<Void, Never>?
     private var productsNeedReload = false
 
     func start() {
@@ -126,6 +127,7 @@ final class StoreKitModel: ObservableObject {
         updates?.cancel()
         storefrontUpdates?.cancel()
         expiration?.cancel()
+        deliveryCheck?.cancel()
         if let accountObserver { NotificationCenter.default.removeObserver(accountObserver) }
     }
 
@@ -298,17 +300,51 @@ final class StoreKitModel: ObservableObject {
         await task.value
     }
 
+    // A delivery can reach the unfinished queue without waking the update
+    // listener. Back off while approval is pending and stop when it resolves.
+    private func monitorPendingDeliveries() {
+        guard updates != nil, hasPendingPurchase else {
+            deliveryCheck?.cancel()
+            deliveryCheck = nil
+            return
+        }
+        guard deliveryCheck == nil else { return }
+        deliveryCheck = Task { [weak self] in
+            var delay = 1
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                guard let self, self.hasPendingPurchase else { return }
+                for await result in Transaction.unfinished {
+                    guard !Task.isCancelled else { return }
+                    guard case let .verified(transaction) = result,
+                          self.matchingRequest(transaction) != nil else { continue }
+                    await self.process(transaction)
+                }
+                delay = min(300, delay * 2)
+            }
+        }
+    }
+
     private func readEntitlements() async {
         var identifiers = Set<String>()
         var transactions = [UInt64: Transaction]()
         var nextExpiration: Date?
-        // StoreKit includes subscriptions in billing grace and excludes expired subscriptions.
+        // A pending request can already appear in signed history. Delivery is
+        // affirmative evidence even after losing local preferences or relaunching.
+        for await result in Transaction.unfinished {
+            guard case let .verified(transaction) = result,
+                  PurchaseGroup.allProductIDs.contains(transaction.productID) else { continue }
+            transactions[transaction.id] = transaction
+        }
+        let delivered = Set(transactions.keys)
+
+        // Use the same delivery snapshot for ownership and credit recovery.
+        // StoreKit includes subscriptions in billing grace and excludes expired ones.
         for await result in Transaction.currentEntitlements {
             guard case let .verified(transaction) = result,
                   PurchaseGroup.allProductIDs.contains(transaction.productID),
                   transaction.revocationDate == nil, !transaction.isUpgraded,
-                  matchingRequest(transaction) == nil else { continue }
-
+                  delivered.contains(transaction.id) || matchingRequest(transaction) == nil else { continue }
             identifiers.insert(transaction.productID)
             transactions[transaction.id] = transaction
             if let date = transaction.expirationDate, date > Date() {
@@ -323,23 +359,16 @@ final class StoreKitModel: ObservableObject {
             hasCheckedEntitlements = true
         }
 
+        var foundPurchases = !transactions.isEmpty
         for await result in Transaction.all {
             guard case let .verified(transaction) = result,
-                  PurchaseGroup.allProductIDs.contains(transaction.productID),
-                  matchingRequest(transaction) == nil else { continue }
-            transactions[transaction.id] = transaction
-        }
-        // History can contain a signed purchase before Ask to Buy approval.
-        // Recover missed deliveries (including after relaunch or a wallet outage)
-        // only from StoreKit's verified, unfinished queue. Keep any refund above.
-        if !pendingRequests.isEmpty {
-            for await result in Transaction.unfinished {
-                guard case let .verified(transaction) = result,
-                      transactions[transaction.id] == nil, matchingRequest(transaction) != nil else { continue }
+                  PurchaseGroup.allProductIDs.contains(transaction.productID) else { continue }
+            if matchingRequest(transaction) == nil { foundPurchases = true }
+            // History can supply a newer refund, even for a finished purchase.
+            if transactions[transaction.id]?.revocationDate == nil {
                 transactions[transaction.id] = transaction
             }
         }
-        let foundPurchases = !transactions.isEmpty
         if hasPurchaseHistory != foundPurchases {
             hasPurchaseHistory = foundPurchases
         }
@@ -348,10 +377,16 @@ final class StoreKitModel: ObservableObject {
         // A wallet failure also matters when StoreKit returns no transactions.
         // Restore must not report success (or no purchases) while storage failed.
         creditError = wallet.message
-        // Current entitlements can become visible before the history sequence catches
-        // up. Reconcile their union, with history's refund state taking precedence.
         for transaction in transactions.values {
             do {
+                // Never issue the first grant for a new purchase from history.
+                // Finished packs already live in the wallet. Annual installments
+                // may continue only if the original grant was durably recorded.
+                if !delivered.contains(transaction.id), transaction.reason != .renewal,
+                   transaction.revocationDate == nil, CreditCatalog.activeProductIDs.contains(transaction.productID) {
+                    guard CreditCatalog.subscription(for: transaction.productID)?.schedule == .annual,
+                          try await wallet.hasGrant(id: "subscription:\(transaction.id):0", for: transaction) else { continue }
+                }
                 guard try await reconcile(transaction) else { continue }
             } catch {
                 creditError = CreditError.message(for: error)
@@ -376,6 +411,7 @@ final class StoreKitModel: ObservableObject {
                 nextExpiration = min(nextExpiration ?? deadline, deadline)
             }
         }
+        monitorPendingDeliveries()
         expiration?.cancel()
         if let nextExpiration {
             expiration = Task { [weak self] in

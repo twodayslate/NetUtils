@@ -147,6 +147,10 @@ actor MemoryCreditLedgerStorage: CreditLedgerStorage {
         CreditBalanceSnapshot(balance: available, revision: revision)
     }
 
+    func hasGrant(id: String) -> Bool {
+        entries[id]?.kind == .grant && entries[id]?.revoked == false
+    }
+
     func accountToken() -> UUID {
         token
     }

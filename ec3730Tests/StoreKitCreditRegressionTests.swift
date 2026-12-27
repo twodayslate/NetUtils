@@ -136,6 +136,70 @@ final class StoreKitCreditRegressionTests: XCTestCase {
         XCTAssertEqual(session.allTransactions().count, 1)
         let history = await Transaction.all.first { $0.unsafePayloadValue.productID == pack.id }
         XCTAssertNotNil(try XCTUnwrap(history).payloadValue)
+
+        // Losing device preferences must not turn history into a grant.
+        let reset = try makeStore(storage: storage)
+        await reset.refreshEntitlements()
+        XCTAssertEqual(reset.creditBalance, 0)
+    }
+
+    @MainActor
+    func testHistoryCannotGrantAfterPendingRequestExpires() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let storage = MemoryCreditLedgerStorage()
+        let token = await storage.accountToken()
+        let id = "credits.tier1"
+        defaults.set([token.uuidString + "." + id: Date.now.addingTimeInterval(-86401)],
+                     forKey: "credits.pendingRequests")
+        // A tokenless history entry also cannot use the cold wallet's missing
+        // account token to bypass the delivery requirement.
+        let receipt = try await session.buyProduct(identifier: id)
+        await receipt.finish()
+        try await AppStore.sync()
+        let restored = try makeStore(storage: storage, defaults: defaults)
+        await restored.refreshEntitlements()
+        XCTAssertFalse(restored.hasPendingPurchase)
+        await restored.refreshEntitlements()
+        XCTAssertEqual(restored.creditBalance, 0)
+    }
+
+    @MainActor
+    func testApprovedPackRecoversWithoutObserverOnce() async throws {
+        try await checkApprovalOnRelaunch(productID: "credits.tier1", credits: 500, subscription: false)
+    }
+
+    @MainActor
+    func testApprovedSubscriptionIsActiveOnFirstRefresh() async throws {
+        try await checkApprovalOnRelaunch(productID: "credits.monthly", credits: 11000, subscription: true)
+    }
+
+    @MainActor
+    private func checkApprovalOnRelaunch(productID: String, credits: Int, subscription: Bool) async throws {
+        let storage = MemoryCreditLedgerStorage()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let original = StoreKitModel(wallet: CreditWallet(storage: storage), defaults: defaults,
+                                     purchaseProduct: { _, _ in .pending })
+        await original.loadProducts()
+        let product = try XCTUnwrap(original.products[productID])
+        let outcome = try await original.purchase(product)
+        XCTAssertEqual(outcome, .pending)
+        XCTAssertTrue(original.isPurchasePending(productID))
+        XCTAssertFalse(original.owns(.credits))
+        XCTAssertEqual(original.creditBalance, 0)
+        // Use StoreKitTest directly to put the approved purchase in the queue.
+        // Neither store has an update listener to finish it before the cold refresh.
+        let token = await storage.accountToken()
+        let approval = try await session.buyProduct(identifier: productID, options: [.appAccountToken(token)])
+        XCTAssertEqual(approval.environment, .xcode)
+        try await AppStore.sync()
+        let reopened = try makeStore(storage: storage, defaults: defaults)
+        await reopened.refreshEntitlements()
+        XCTAssertEqual(reopened.creditBalance, credits)
+        XCTAssertFalse(reopened.hasPendingPurchase)
+        XCTAssertEqual(reopened.owns(.credits), subscription)
+        XCTAssertEqual(reopened.purchasedIdentifiers.contains(productID), subscription)
+        await reopened.refreshEntitlements()
+        XCTAssertEqual(reopened.creditBalance, credits)
     }
 
     @MainActor

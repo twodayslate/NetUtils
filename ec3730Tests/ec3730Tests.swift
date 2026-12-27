@@ -428,9 +428,7 @@ final class StoreKitModelTests: XCTestCase {
         XCTAssertEqual(store.creditBalance, 0)
         let pending = try XCTUnwrap(session.allTransactions().first(where: \.pendingAskToBuyConfirmation))
         try session.approveAskToBuyTransaction(identifier: pending.identifier)
-        // Publish the StoreKitTest approval before simulating a foreground refresh.
-        try await AppStore.sync()
-        await store.refreshEntitlements()
+        // Stay in the foreground. An explicit sync or refresh would hide a broken observer.
         await waitForBalance(500, in: store)
         await store.refreshEntitlements()
         XCTAssertEqual(store.creditBalance, 500)

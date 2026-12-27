@@ -193,6 +193,14 @@ actor CloudKitCreditLedgerStorage: CreditLedgerStorage {
         return CreditBalanceSnapshot(balance: current["balance"] as? Int ?? 0, revision: current["revision"] as? Int ?? 0)
     }
 
+    func hasGrant(id: String) async throws -> Bool {
+        try await prepare()
+        guard let record = try await fetch(CKRecord.ID(recordName: id, zoneID: zoneID)) else { return false }
+        guard let data = record["payload"] as? Data else { throw CreditError.invalidOperation }
+        let entry = try JSONDecoder().decode(CreditLedgerEntry.self, from: data)
+        return entry.id == id && entry.kind == .grant && !entry.revoked
+    }
+
     func apply(_ mutation: CreditLedgerMutation) async throws -> CreditLedgerResult {
         // The actor is reentrant while CloudKit is awaited. Queue local writes so a
         // full lookup's parallel tools don't consume their conflict retries competing

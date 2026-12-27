@@ -112,11 +112,14 @@ struct CreditBalanceSnapshot {
 protocol CreditLedgerStorage: AnyObject {
     func accountToken() async throws -> UUID
     func snapshot() async throws -> CreditBalanceSnapshot
+    func hasGrant(id: String) async throws -> Bool
     func apply(_ mutation: CreditLedgerMutation) async throws -> CreditLedgerResult
     func spendingHistory() async throws -> [CreditLedgerEntry]
 }
 
 extension CreditLedgerStorage {
+    func hasGrant(id: String) async throws -> Bool { false }
+
     func balance() async throws -> Int {
         try await snapshot().balance
     }
