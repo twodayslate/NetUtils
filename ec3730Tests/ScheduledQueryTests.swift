@@ -34,6 +34,22 @@ final class ScheduledQueryTests: XCTestCase {
         ScheduledQueryStore(storageURL: storageURL, execute: execute, notify: notify, scheduleBackground: { _ in }, updateReminders: { _ in nil }, beginForegroundExecution: beginForegroundExecution)
     }
 
+    func testUITestStorageRemainsDisabledAcrossAppRelaunches() {
+        let environment = ["NETUTILS_UI_TEST_STORE_ID": UUID().uuidString]
+        XCTAssertNil(ScheduledQueryStore.storageURL(arguments: ["UI-Testing"], environment: environment))
+        XCTAssertNil(ScheduledQueryStore.storageURL(arguments: [], environment: environment),
+                     "Removing the preferences-reset argument must not load or execute normal saved schedules")
+        XCTAssertNil(ScheduledQueryStore.storageURL(arguments: ["UI-Testing"], environment: [:]))
+    }
+
+    func testNormalLaunchKeepsPersistentScheduleStorage() {
+        let expected = URL.applicationSupportDirectory.appending(path: "ScheduledQueries/queries-v1.json")
+        let invalidEnvironment = ["NETUTILS_UI_TEST_STORE_ID": "invalid"]
+        XCTAssertEqual(ScheduledQueryStore.storageURL(arguments: [], environment: [:]), expected)
+        XCTAssertEqual(ScheduledQueryStore.storageURL(arguments: [], environment: invalidEnvironment),
+                       expected, "The storage identifier must match the UUID accepted by Core Data")
+    }
+
     func testInMemorySchedulesStayEditableWithoutRunningOrScheduling() async {
         let store = ScheduledQueryStore(
             storageURL: nil,
