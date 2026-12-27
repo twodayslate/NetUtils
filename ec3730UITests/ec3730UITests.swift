@@ -1165,10 +1165,16 @@ class EC3730UITests: XCTestCase {
         let scrollsHeader = scrollView.otherElements["host-onboarding-header"].exists
         let top = hasHeader && !scrollsHeader ? header.frame.maxY + 16
             : app.navigationBars["Host Guide"].frame.maxY + (scrollsHeader ? 8 : 32)
-        // The lookup bar extends above its text field. Start inside the list,
-        // clear of the bar's background, so the table receives the drag.
-        let visibleBottom = fieldExists ? min(scrollView.frame.maxY, field.frame.minY - (scrollsHeader ? 12 : 0))
-            : (hasGoalActions ? goalActions.frame.minY : app.frame.maxY - 90)
+        // The scroll view extends behind the guide. Start above the whole caption
+        // and lookup bar so the gesture always lands in the reading area.
+        let caption = app.staticTexts["host-onboarding-query-instruction"]
+        let visibleBottom: CGFloat
+        if fieldExists {
+            let barTop = caption.exists ? caption.frame.minY - 20 : field.frame.minY - 12
+            visibleBottom = min(scrollView.frame.maxY, barTop)
+        } else {
+            visibleBottom = hasGoalActions ? goalActions.frame.minY : app.frame.maxY - 90
+        }
         let bottom = visibleBottom - (scrollsHeader ? 8 : 32)
         let maxDistance = min(240, (bottom - top) * 0.6)
         let visibleTop = top - (scrollsHeader ? 0 : 32)
