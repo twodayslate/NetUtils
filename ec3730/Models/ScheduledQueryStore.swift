@@ -6,8 +6,14 @@ import Observation
 final class ScheduledQueryStore {
     static let shared = ScheduledQueryStore()
     nonisolated static var storageURL: URL? {
+        storageURL(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment)
+    }
+
+    nonisolated static func storageURL(arguments: [String], environment: [String: String]) -> URL? {
         #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("UI-Testing") { return nil }
+            // The identifier survives relaunches that preserve preferences by removing UI-Testing.
+            let storeIdentifier = environment["NETUTILS_UI_TEST_STORE_ID"].flatMap(UUID.init(uuidString:))
+            if arguments.contains("UI-Testing") || storeIdentifier != nil { return nil }
         #endif
         return URL.applicationSupportDirectory.appending(path: "ScheduledQueries/queries-v1.json")
     }
