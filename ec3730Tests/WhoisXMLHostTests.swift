@@ -407,8 +407,8 @@ final class WhoisXMLHostTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = HostViewModel(defaults: defaults)
-        model.sections = [HostViewSection(model: model, sectionModel: LocalDnsModel())]
-        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("localhost"))
+        model.sections = [HostViewSection(model: model, sectionModel: HostToolLookupSpy())]
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("example.net"))
         await model.query(url: address)
         let lookup = try XCTUnwrap(model.basicLookup)
         let certificate = try XCTUnwrap(lookup.recommendation(for: .troubleshoot))
@@ -443,11 +443,11 @@ final class WhoisXMLHostTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = HostViewModel(defaults: defaults)
-        let resolver = LocalDnsModel()
+        let resolver = HostToolLookupSpy()
         let saved = WhoisXMLLookupSectionModel(api: .sslCertificates)
         let parser = UrlParsedModel()
         model.sections = [resolver, saved, parser].map { HostViewSection(model: model, sectionModel: $0) }
-        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("localhost"))
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("example.net"))
         let basic = HostToolPreferences(rawValue: #"{"sslCertificates":{"enabled":"0"}}"#)
         await model.query(url: address, toolOverrides: basic)
         let lookup = try XCTUnwrap(model.basicLookup)
@@ -493,8 +493,8 @@ final class WhoisXMLHostTests: XCTestCase {
         XCTAssertTrue(store.hasLegacyAccessAwaitingConversion(.whois))
 
         let model = HostViewModel(defaults: defaults)
-        model.sections = [HostViewSection(model: model, sectionModel: LocalDnsModel())]
-        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("localhost"))
+        model.sections = [HostViewSection(model: model, sectionModel: HostToolLookupSpy())]
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("example.net"))
         await model.query(url: address)
         let lookup = try XCTUnwrap(model.basicLookup)
         let certificate = try XCTUnwrap(lookup.recommendation(for: .troubleshoot))
@@ -570,9 +570,9 @@ final class WhoisXMLHostTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         StoreKitModel.shared = StoreKitModel(wallet: CreditWallet(storage: ledger), defaults: defaults)
         let model = HostViewModel(defaults: defaults)
-        let resolver = LocalDnsModel()
+        let resolver = HostToolLookupSpy()
         model.sections = [HostViewSection(model: model, sectionModel: resolver)]
-        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("localhost"))
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("example.net"))
         await model.query(url: address)
         let lookup = try XCTUnwrap(model.basicLookup)
         let certificate = try XCTUnwrap(lookup.recommendation(for: .troubleshoot))

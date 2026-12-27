@@ -41,7 +41,9 @@ locally and resets when you edit the next run or repeat frequency.
 
 Creating a schedule does not require credits. Runs whose selected tools cost no
 NetUtils credits, including eligible cached queries and tools using personal API
-keys, do not refresh or require a wallet balance. Runs with paid tools refresh the
+keys, do not refresh or require a wallet balance. When you remove a personal key,
+NetUtils warns you if enabled schedules will use credits for that provider.
+Those schedules remain enabled. Runs with paid tools refresh the
 credit balance and compare it with the total current cost of their saved options.
 Unavailable or insufficient balances skip the entire paid occurrence, including
 any free tools selected alongside paid tools. No purchase prompt appears.

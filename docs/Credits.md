@@ -16,7 +16,7 @@ When a subscription duration change is deferred, StoreKit returns the current pl
 
 The app includes finished consumables in StoreKit history using `SKIncludeConsumableInAppPurchaseHistory`. A transaction is finished only after its grant is durably stored. Pending purchases receive no credits. Unverified transactions receive no credits. Failed saves leave transactions unfinished for later reconciliation.
 
-When StoreKit returns a pending purchase, all purchase screens on that device block repeat requests for the same product and wallet across launches. A verified purchase for that request clears the block after the grant succeeds. StoreKit does not notify the app of a declined Ask to Buy request, so the block expires after [24 hours](https://support.apple.com/en-us/105055).
+When StoreKit returns a pending purchase, all purchase screens on that device block repeat requests for the same product and wallet across launches. A [verified StoreKit update](https://developer.apple.com/documentation/storekit/product/purchaseresult/pending) confirms a pending request. Refreshing also checks [unfinished transactions](https://developer.apple.com/documentation/storekit/transaction/unfinished) for missed deliveries. A matching entry can appear in transaction history before approval. History alone cannot grant the credits, finish that transaction or unblock another request. The block clears after the approved grant succeeds. StoreKit does not notify the app of a declined Ask to Buy request, so the block expires after [24 hours](https://support.apple.com/en-us/105055).
 
 Restore checks verified purchase history independently of the remaining balance. Fully spent credit packs are still recognized as previous purchases without replenishing their spent credits.
 

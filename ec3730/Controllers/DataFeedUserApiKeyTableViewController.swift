@@ -73,6 +73,7 @@ class InputTableViewCell: UITableViewCell {
 
 protocol DataFeedUserApiKeyDelegate: AnyObject {
     func didUpdateUserApiKey(_ feed: DataFeed)
+    func didRemoveUserApiKey(_ feed: DataFeed)
 }
 
 class DataFeedUserApiKeyController: UINavigationController {
@@ -97,12 +98,14 @@ class DataFeedUserApiKeyController: UINavigationController {
     }
 }
 
-class DataFeedUserApiKeyTableViewController: UITableViewController {
+class DataFeedUserApiKeyTableViewController: UITableViewController, UIAdaptivePresentationControllerDelegate {
     let subscriber: DataFeed
+    private let hadKey: Bool
     var userApiDelegate: DataFeedUserApiKeyDelegate?
 
     init(subscriber: DataFeed) {
         self.subscriber = subscriber
+        hadKey = subscriber.userKey != nil
         super.init(style: .grouped)
     }
 
@@ -120,9 +123,24 @@ class DataFeedUserApiKeyTableViewController: UITableViewController {
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Save", style: .prominent, target: self, action: #selector(save(_:)))
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        navigationController?.presentationController?.delegate = self
+    }
+
     @objc func save(_: Any?) {
         view.endEditing(true)
-        dismiss(animated: true)
+        dismiss(animated: true) { self.notifyRemoval() }
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        notifyRemoval()
+    }
+
+    private func notifyRemoval() {
+        if hadKey, subscriber.userKey == nil {
+            userApiDelegate?.didRemoveUserApiKey(subscriber)
+        }
     }
 
     override func numberOfSections(in _: UITableView) -> Int {

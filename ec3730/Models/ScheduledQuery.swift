@@ -108,6 +108,17 @@ struct ScheduledQuery: Codable, Equatable, Identifiable {
         HostToolPreferences(rawValue: settings).configuration(for: tool)
     }
 
+    @MainActor
+    func usesCredits(for feed: DataFeed) -> Bool {
+        guard isEnabled, hasValidURL else { return false }
+        let selected = Set(toolIDs())
+        return HostSectionModel.availableModels().contains { section in
+            guard section.dataFeed === feed, let tool = section.service.hostTool,
+                  selected.contains(tool.rawValue) else { return false }
+            return section.creditCost(for: url, configuration: configuration(for: tool)) > 0
+        }
+    }
+
     mutating func beginAttempt(at date: Date, calendar: Calendar = .current) {
         lastAttempt = date
         // Persist the claim before issuing requests so a terminated app doesn't repeat a charge.

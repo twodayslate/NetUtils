@@ -50,15 +50,19 @@ final class StoreKitCreditRegressionTests: XCTestCase {
 
         let reopened = try makeStore()
         XCTAssertNil(reopened.hasPurchaseHistory)
-        // The wallet refresh runs between current entitlements and Transaction.all.
-        let scanning = expectation(description: "History still unknown while loading the wallet")
-        let observation = reopened.wallet.$isRefreshing.first(where: { $0 }).sink { _ in
-            XCTAssertTrue(reopened.hasCheckedEntitlements)
+        let scanning = expectation(description: "Consumable history is checked after current entitlements")
+        let observation = reopened.$hasCheckedEntitlements.first(where: { $0 }).sink { _ in
             XCTAssertFalse(reopened.owns(.credits))
             XCTAssertNil(reopened.hasPurchaseHistory)
             scanning.fulfill()
         }
-        defer { observation.cancel() }
+        let loading = reopened.wallet.$isRefreshing.first(where: { $0 }).sink { _ in
+            XCTAssertEqual(reopened.hasPurchaseHistory, true, "History should be available before the iCloud balance")
+        }
+        defer {
+            observation.cancel()
+            loading.cancel()
+        }
         let refresh = Task { await reopened.refreshEntitlements() }
         await fulfillment(of: [scanning], timeout: 5)
         await reopened.waitForPurchaseHistory()
@@ -102,6 +106,36 @@ final class StoreKitCreditRegressionTests: XCTestCase {
         await switched.refreshEntitlements()
         XCTAssertFalse(switched.hasPendingPurchase)
         XCTAssertTrue(switched.canPurchase(pack))
+    }
+
+    @MainActor
+    func testHistoryAloneCannotApproveAPendingPack() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let storage = MemoryCreditLedgerStorage()
+        let session = try XCTUnwrap(session)
+        // Simulate a signed entry appearing in history before approval is delivered.
+        // Deliberately leave the update listener stopped for this part of the test.
+        let store = StoreKitModel(wallet: CreditWallet(storage: storage), defaults: defaults,
+                                  purchaseProduct: { product, options in
+                                      let history = try await session.buyProduct(identifier: product.id, options: options)
+                                      await history.finish()
+                                      try await AppStore.sync()
+                                      return .pending
+                                  })
+        await store.loadProducts()
+        let pack = try XCTUnwrap(store.products["credits.tier1"])
+        let outcome = try await store.purchase(pack)
+        XCTAssertEqual(outcome, .pending)
+        let reopened = try makeStore(storage: storage, defaults: defaults)
+        await reopened.refreshEntitlements()
+        XCTAssertEqual(reopened.creditBalance, 0)
+        XCTAssertTrue(reopened.hasPendingPurchase)
+        XCTAssertFalse(reopened.canPurchase(pack))
+        let retry = try await reopened.purchase(pack)
+        XCTAssertEqual(retry, .pending)
+        XCTAssertEqual(session.allTransactions().count, 1)
+        let history = await Transaction.all.first { $0.unsafePayloadValue.productID == pack.id }
+        XCTAssertNotNil(try XCTUnwrap(history).payloadValue)
     }
 
     @MainActor

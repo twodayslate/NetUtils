@@ -5,9 +5,7 @@ struct HostMoreChecksView: View {
     let lookup: HostBasicLookup
     @State private var selection: HostExtraCheck?
     @State private var result: HostSectionModel?
-    @State private var detent = PresentationDetent.medium
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var textSize
     @ObservedObject private var store = StoreKitModel.shared
 
     init(lookup: HostBasicLookup, goal: HostOnboardingGoal?) {
@@ -31,10 +29,7 @@ struct HostMoreChecksView: View {
                     HostCheckOfferView(
                         lookup: lookup, check: selection, store: store,
                         chooseAnother: { self.selection = nil },
-                        completed: { model in
-                            result = model
-                            detent = .large
-                        }
+                        completed: { result = $0 }
                     )
                     .id(selection.id)
                 } else {
@@ -63,17 +58,15 @@ struct HostMoreChecksView: View {
             .padding(.bottom, 8)
             .disabled(lookup.isRunning || store.isProcessing)
         }
-        .safeAreaBar(edge: .bottom) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             Button(result == nil ? "Not now" : "Done") { dismiss() }
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .disabled(lookup.isRunning || store.isProcessing)
                 .accessibilityIdentifier("host-check-close")
+                .background(.bar)
         }
         .interactiveDismissDisabled(lookup.isRunning || store.isProcessing)
-        .presentationDetents([.medium, .large], selection: $detent)
-        .onChange(of: textSize, initial: true) { _, size in
-            if size.isAccessibilitySize { detent = .large }
-        }
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }
 }

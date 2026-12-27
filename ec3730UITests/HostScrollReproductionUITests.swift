@@ -25,7 +25,7 @@ final class HostScrollReproductionUITests: XCTestCase {
                 guard highlight.exists, header.exists else { return false }
                 let frame = header.frame
                 return !frame.isEmpty && highlight.frame.intersects(frame)
-                    && !guide.frame.intersects(frame) && header.isHittable
+                    && !guide.frame.intersects(frame) && header.buttons.firstMatch.isHittable
             }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 6), .completed, tool, file: file, line: line)
         }

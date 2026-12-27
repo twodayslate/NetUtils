@@ -38,7 +38,6 @@ struct HostView: View {
     @State private var moreChecks: HostBasicLookup?
     @State private var pendingPrompt: HostBasicLookup?
     @State private var suppressPromptForLookup = false
-    @State private var editingDomain = false
     @State private var hostVisible = false
     @State private var scheduledQuery: ScheduledQuery?
     @State private var queryBarHeight: CGFloat = 0
@@ -78,6 +77,11 @@ struct HostView: View {
 
     private var canContinueDemo: Bool {
         !model.isQuerying && draft.hasExampleResults(in: model)
+    }
+
+    private var showsDemoPrompt: Bool {
+        showsStart && draft.onboarding.step == .explore && !model.isQuerying && !canContinueDemo
+            && queryButtonIsReady && !(verticalSizeClass == .compact && dynamicTypeSize.isAccessibilitySize)
     }
 
     private var displayedTools: [HostViewSection] {
@@ -199,7 +203,8 @@ struct HostView: View {
                                          creditBalance: store.creditBalance,
                                          hasValidURL: lookupURL != nil,
                                          isServerCached: rerun || model.usesFreeCache(for: lookupURL, toolOverrides: requestOptions),
-                                         usesOnlyFreeTools: usesOnlyFreeTools && !includesHostedResults,
+                                         usesOnlyFreeTools: usesOnlyFreeTools && !includesHostedResults
+                                             && !HostBasicLookup.isLocalTarget(lookupURL),
                                          hasBasicResult: currentBasicLookup != nil,
                                          isOnboardingDemo: isOnboardingDemo,
                                          sharesRowWithGuide: sharesQueryRow,
@@ -214,7 +219,7 @@ struct HostView: View {
                                              } else {
                                                  showToolOnboarding = true
                                              }
-                                         }, editingChanged: { editingDomain = $0 }, scheduleQuery: {
+                                         }, beganEditing: cancelCheckPrompt, scheduleQuery: {
                                              guard let url = lookupURL else {
                                                  showError(HostLookupFailure.invalidURL.localizedDescription)
                                                  return
@@ -281,6 +286,14 @@ struct HostView: View {
             Group {
                 if showsStart {
                     queryBar
+                        // Reserve a strip above the field for the anchored instruction.
+                        .padding(.top, showsDemoPrompt ? HostDemoLookupPrompt.height : 0)
+                        .background(alignment: .top) {
+                            if showsDemoPrompt {
+                                Color(uiColor: .systemGroupedBackground)
+                                    .frame(height: HostDemoLookupPrompt.height)
+                            }
+                        }
                 } else {
                     HostScrollEdgeBar(interaction: queryEdgeInteraction) { queryBar }
                 }
@@ -314,8 +327,7 @@ struct HostView: View {
                    value: showsStart)
         .overlayPreferenceValue(HostDemoLookupBounds.self) { anchors in
             GeometryReader { geometry in
-                if showsStart, draft.onboarding.step == .explore, !model.isQuerying, !canContinueDemo,
-                   queryButtonIsReady,
+                if showsDemoPrompt,
                    let button = anchors[.button], let bar = anchors[.bar] {
                     HostDemoLookupPrompt(buttonFrame: geometry[button], barFrame: geometry[bar],
                                          containerSize: geometry.size)
@@ -332,6 +344,7 @@ struct HostView: View {
         }
         .navigationTitle(showsStart ? Text("Host Guide") : Text("Host Information"))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             if showsStart {
                 ToolbarItem(placement: .topBarLeading) {
@@ -399,6 +412,9 @@ struct HostView: View {
             HostMoreChecksView(lookup: lookup, goal: draft.onboarding.goal)
                 .onAppear { draft.checkPrompts.didPresent() }
         }
+        // iPad can retain keyboard focus across submission. Suppress offers
+        // only for a new edit, including edits made without a focus change.
+        .onChange(of: draft.text) { cancelCheckPrompt() }
         .onChange(of: showCreditSummary) { _, presented in
             if presented { cancelCheckPrompt() }
         }
@@ -481,7 +497,7 @@ struct HostView: View {
 
     private var canPromptForChecks: Bool {
         hostVisible && UIApplication.shared.applicationState == .active
-            && !editingDomain && !showErrors
+            && !showErrors
             && !showHistory && !showToolSettings && !showQueryTools && !showToolOnboarding
             && !showCreditSummary && !showCreditPlans && scheduledQuery == nil
             && demoSheetModel.model == nil && moreChecks == nil

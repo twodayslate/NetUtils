@@ -61,6 +61,9 @@ final class StoreKitModel: ObservableObject {
         didSet { defaults.set(pendingRequests, forKey: Self.pendingKey) }
     }
 
+    // A history scan can overlap the purchase sheet, before StoreKit returns .pending.
+    private var requesting: (key: String, start: Date)?
+
     let wallet: CreditWallet
     var creditBalance: Int? {
         wallet.balance
@@ -179,7 +182,8 @@ final class StoreKitModel: ObservableObject {
         let options = try await wallet.purchaseOptions()
         guard let account = wallet.accountToken else { throw CreditError.unavailable }
         guard !isPurchasePending(product.id) else { return .pending }
-        let started = Date.now
+        requesting = (requestKey(product.id, account: account), .now)
+        defer { requesting = nil }
         let purchaseResult: Product.PurchaseResult
         do {
             purchaseResult = try await purchaseProduct(product, options)
@@ -199,7 +203,8 @@ final class StoreKitModel: ObservableObject {
         case .userCancelled:
             return .cancelled
         case .pending:
-            pendingRequests[requestKey(product.id, account: account)] = started
+            // Approval may already have arrived through Transaction.updates.
+            if let requesting { pendingRequests[requesting.key] = requesting.start }
             await refreshEntitlements()
             return .pending
         @unknown default:
@@ -250,12 +255,9 @@ final class StoreKitModel: ObservableObject {
         // including unfinished purchases their original wallet still needs to grant.
         guard try await wallet.accepts(transaction) else { return false }
         try await grant(transaction)
-        if let account = transaction.appAccountToken ?? wallet.accountToken {
-            let request = requestKey(transaction.productID, account: account)
-            // Restoring an earlier purchase of this pack must not unlock a duplicate.
-            if let start = pendingRequests[request], transaction.purchaseDate >= start {
-                pendingRequests.removeValue(forKey: request)
-            }
+        if let key = matchingRequest(transaction) {
+            if requesting?.key == key { requesting = nil }
+            pendingRequests.removeValue(forKey: key)
         }
         await transaction.finish()
         return true
@@ -280,7 +282,9 @@ final class StoreKitModel: ObservableObject {
     }
 
     func waitForPurchaseHistory() async {
-        if hasPurchaseHistory == nil { await refresh?.value }
+        guard hasPurchaseHistory == nil, refresh != nil else { return }
+        // An offer needs the StoreKit result, even if iCloud is still loading the balance.
+        for await history in $hasPurchaseHistory.values where history != nil { return }
     }
 
     func refreshEntitlements() async {
@@ -302,7 +306,8 @@ final class StoreKitModel: ObservableObject {
         for await result in Transaction.currentEntitlements {
             guard case let .verified(transaction) = result,
                   PurchaseGroup.allProductIDs.contains(transaction.productID),
-                  transaction.revocationDate == nil, !transaction.isUpgraded else { continue }
+                  transaction.revocationDate == nil, !transaction.isUpgraded,
+                  matchingRequest(transaction) == nil else { continue }
 
             identifiers.insert(transaction.productID)
             transactions[transaction.id] = transaction
@@ -318,19 +323,31 @@ final class StoreKitModel: ObservableObject {
             hasCheckedEntitlements = true
         }
 
-        await wallet.refresh()
-        // A wallet failure also matters when StoreKit returns no transactions.
-        // Restore must not report success (or no purchases) while storage failed.
-        creditError = wallet.message
         for await result in Transaction.all {
             guard case let .verified(transaction) = result,
-                  PurchaseGroup.allProductIDs.contains(transaction.productID) else { continue }
+                  PurchaseGroup.allProductIDs.contains(transaction.productID),
+                  matchingRequest(transaction) == nil else { continue }
             transactions[transaction.id] = transaction
+        }
+        // History can contain a signed purchase before Ask to Buy approval.
+        // Recover missed deliveries (including after relaunch or a wallet outage)
+        // only from StoreKit's verified, unfinished queue. Keep any refund above.
+        if !pendingRequests.isEmpty {
+            for await result in Transaction.unfinished {
+                guard case let .verified(transaction) = result,
+                      transactions[transaction.id] == nil, matchingRequest(transaction) != nil else { continue }
+                transactions[transaction.id] = transaction
+            }
         }
         let foundPurchases = !transactions.isEmpty
         if hasPurchaseHistory != foundPurchases {
             hasPurchaseHistory = foundPurchases
         }
+
+        await wallet.refresh()
+        // A wallet failure also matters when StoreKit returns no transactions.
+        // Restore must not report success (or no purchases) while storage failed.
+        creditError = wallet.message
         // Current entitlements can become visible before the history sequence catches
         // up. Reconcile their union, with history's refund state taking precedence.
         for transaction in transactions.values {
@@ -376,6 +393,17 @@ final class StoreKitModel: ObservableObject {
 extension StoreKitModel {
     private func requestKey(_ productID: String, account: UUID) -> String {
         account.uuidString + "." + productID
+    }
+
+    private func matchingRequest(_ transaction: Transaction) -> String? {
+        guard transaction.reason == .purchase, transaction.revocationDate == nil, !transaction.isUpgraded,
+              let account = transaction.appAccountToken ?? wallet.accountToken else { return nil }
+        let key = requestKey(transaction.productID, account: account)
+        let start = requesting?.key == key ? requesting?.start : pendingRequests[key]
+        // StoreKit dates have millisecond precision. Older purchases and renewals
+        // must still reconcile without clearing this wallet's new request.
+        guard let start, transaction.purchaseDate.timeIntervalSince(start) > -0.001 else { return nil }
+        return key
     }
 
     func isPurchasePending(_ productID: String, at date: Date = .now) -> Bool {

@@ -189,7 +189,12 @@ class HostViewModel: ObservableObject {
                 if arguments.contains("Host-Demo-Empty-Discovery") {
                     return HostViewModel(demoCatalog: { [HostDemoFixtureDiscovery()] })
                 }
-                return HostViewModel(demoCatalog: { [UrlParsedModel(), HostDemoFixtureDNS()] })
+                let model = HostViewModel(demoCatalog: { [UrlParsedModel(), HostDemoFixtureDNS()] })
+                if arguments.contains("Host-Fixture-DNS"),
+                   let index = model.sections.firstIndex(where: { $0.sectionModel is LocalDnsModel }) {
+                    model.sections[index] = HostViewSection(model: model, sectionModel: HostDemoFixtureDNS())
+                }
+                return model
             }
         #endif
         return HostViewModel()

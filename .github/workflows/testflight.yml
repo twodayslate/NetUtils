@@ -93,6 +93,7 @@ jobs:
             -only-testing:ec3730Tests/CoreDataCloudKitSchemaTests \
             -only-testing:ec3730Tests/CloudKitCreditLedgerTests \
             -only-testing:ec3730Tests/CreditLedgerTests \
+            -only-testing:ec3730Tests/StoreKitModelTests/testAskToBuyGrantsOnlyAfterApprovalThroughUpdates \
             -only-testing:ec3730Tests/StoreKitCreditRegressionTests \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
             -maximum-test-execution-time-allowance 120 \

@@ -18,7 +18,7 @@ struct HostLookupBarView: View {
     var creditTools: [HostCreditToolCost] = []
     var configureTools: () -> Void = {}
     var moreChecks: () -> Void = {}
-    var editingChanged: (Bool) -> Void = { _ in }
+    var beganEditing: () -> Void = {}
     var scheduleQuery: () -> Void = {}
     var lookup: () -> Void
     @FocusState private var isFocused: Bool
@@ -30,7 +30,7 @@ struct HostLookupBarView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private var stacksActions: Bool {
-        dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact
+        !isOnboardingDemo && dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact
     }
 
     private var actionLayout: AnyLayout {
@@ -98,13 +98,16 @@ struct HostLookupBarView: View {
             HStack(spacing: 8) {
                 TextField(defaultText, text: $text)
                     .textFieldStyle(.plain)
+                    .dynamicTypeSize(...(isOnboardingDemo ? DynamicTypeSize.accessibility1 : .accessibility5))
                     .disabled(isOnboardingDemo)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .disableAutocorrection(true)
                     .submitLabel(.go)
                     .focused($isFocused)
-                    .onChange(of: isFocused) { _, focused in editingChanged(focused) }
+                    .onChange(of: isFocused) { _, focused in
+                        if focused { beganEditing() }
+                    }
                     .task(id: focusRequest) {
                         guard focusRequest != nil, !isOnboardingDemo else { return }
                         // The onboarding page can be replaced during this handoff.
@@ -146,13 +149,22 @@ struct HostLookupBarView: View {
             actionLayout {
                 if usesOnlyFreeTools {
                     Button(action: openMoreChecks) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            if showsDemoCreditOffer {
-                                HostDemoCreditOffer(normalCost: normalCreditCost)
+                        Group {
+                            if showsDemoCreditOffer && dynamicTypeSize.isAccessibilitySize {
+                                HStack {
+                                    HostDemoCreditOffer(normalCost: normalCreditCost)
+                                    Image(systemName: "plus.circle").foregroundStyle(.tint)
+                                }
+                            } else {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    if showsDemoCreditOffer {
+                                        HostDemoCreditOffer(normalCost: normalCreditCost)
+                                    }
+                                    Label("More checks", systemImage: "plus.circle")
+                                        .font(.caption)
+                                        .foregroundStyle(.tint)
+                                }
                             }
-                            Label("More checks", systemImage: "plus.circle")
-                                .font(.caption)
-                                .foregroundStyle(.tint)
                         }
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(.rect)
@@ -291,6 +303,19 @@ private struct HostDemoCreditOffer: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @ViewBuilder
+    private func prices(_ highlight: Color) -> some View {
+        if normalCost > 0 {
+            Text("\(normalCost.formatted()) credits")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .strikethrough()
+        }
+        Text("Free now")
+            .font(.caption.bold())
+            .foregroundStyle(highlight)
+    }
+
     var body: some View {
         let highlight = colorScheme == .dark ? Color.green : Color(red: 0.1, green: 0.45, blue: 0.2)
         HStack(spacing: 6) {
@@ -300,20 +325,15 @@ private struct HostDemoCreditOffer: View {
                     .foregroundStyle(highlight)
                     .accessibilityHidden(true)
             }
-            HStack(spacing: 6) {
-                if normalCost > 0 {
-                    Text("\(normalCost.formatted()) credits")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .strikethrough()
-                }
-                Text("Free now")
-                    .font(.caption.bold())
-                    .foregroundStyle(highlight)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { prices(highlight) }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 2) { prices(highlight) }
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
         }
+        // Keep room for the result itself above the pinned, read-only demo bar.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .monospacedDigit()
         .padding(.horizontal, 10)
         .padding(.vertical, 4)

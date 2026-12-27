@@ -34,6 +34,24 @@ final class ScheduledQueryTests: XCTestCase {
         ScheduledQueryStore(storageURL: storageURL, execute: execute, notify: notify, scheduleBackground: { _ in }, updateReminders: { _ in nil }, beginForegroundExecution: beginForegroundExecution)
     }
 
+    func testKeyRemovalWarningOnlyAppliesToEnabledBillableSchedulesForThatProvider() {
+        let whois = WhoisXml.current
+        let originalKey = whois.userKey
+        defer { whois.userKey = originalKey }
+        whois.userKey = "test-key"
+        var schedule = makeQuery(tools: [.sslCertificates])
+        XCTAssertFalse(schedule.usesCredits(for: whois))
+        whois.userKey = nil
+        XCTAssertTrue(schedule.usesCredits(for: whois))
+        XCTAssertFalse(schedule.usesCredits(for: GoogleWebRisk.current))
+        XCTAssertFalse(makeQuery(tools: [.localDNS]).usesCredits(for: whois))
+        schedule.isEnabled = false
+        XCTAssertFalse(schedule.usesCredits(for: whois))
+        schedule.isEnabled = true
+        schedule.url = URL(string: "https://example.com")!
+        XCTAssertFalse(schedule.usesCredits(for: whois))
+    }
+
     func testSnapshotFreezesDefaultsOverridesDisabledAndHiddenTools() throws {
         let model = HostViewModel(defaults: defaults)
         model.disabledTools = [HostTool.localDNS.serviceName]
