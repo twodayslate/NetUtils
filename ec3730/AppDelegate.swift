@@ -95,6 +95,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
         window.backgroundColor = .black
+        #if DEBUG
+            // Keep a foreground scene for StoreKit, but let hosted tests configure
+            // their own catalog before any app views or update dialogs can run.
+            if NSClassFromString("XCTestCase") != nil {
+                window.rootViewController = UIViewController()
+                self.window = window
+                window.makeKeyAndVisible()
+                return
+            }
+        #endif
         window.rootViewController = UIHostingController(rootView: ContentView())
         self.window = window
         window.makeKeyAndVisible()
