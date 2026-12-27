@@ -1,0 +1,37 @@
+name: App tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netutils-app-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  credits:
+    name: Core Data and credit tests
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      XCODE_VERSION: "27.3"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Use configured Xcode
+        id: xcode
+        uses: maxim-lobanov/setup-xcode@1242409711ff5721add51979e9e11e23ebb7e5a4 # v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+
+      - name: Prepare Xcode
+        env:
+          XCODE_APP_PATH: ${{ steps.xcode.outputs.path }}
+        run: bash Scripts/CI/prepare-xcode.sh
+
+      - name: Test Core Data, StoreKit and credit migrations
+        run: bash Scripts/CI/test-credits.sh

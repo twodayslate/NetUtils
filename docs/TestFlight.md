@@ -2,7 +2,15 @@
 
 The `TestFlight` GitHub Actions workflow archives and uploads NetUtils whenever
 `master` is pushed. It can also be run manually against `master`. Pull requests
-do not trigger this workflow.
+do not trigger this workflow. The separate `CI checks` workflow validates the
+workflows, CI scripts, export plist and CloudKit schema on Ubuntu for every
+pull request. TestFlight runs the same checks before publishing.
+
+The `App tests` workflow runs the Core Data, credit ledger and StoreKit tests
+on a GitHub-hosted Mac for every PR. It uses the same `Scripts/CI/test-credits.sh`
+command as publishing. It has read-only access to the repository and no
+deployment environment. Only the publishing workflow deploys the schema,
+signs the archive and uploads the build.
 
 Publishing uses GitHub's `xcode-27` hosted Mac with Xcode 27.3. No self-hosted
 runner is required. Concurrent releases are serialized so an upload is not
@@ -68,8 +76,30 @@ highest observed build, with a minimum of `1001`. For example, an existing
 `1011.1` yields `1012`, even when retrying an older Actions run. The workflow
 fails if the lookup fails or the next number exceeds `9999`.
 
-The upload waits for processing, attaches the commit subject and Actions run
-link as What to Test, and adds the build to the existing **App Store Connect
+What to Test starts with “Bug fixes and improvements.” followed by a blank
+line and one abbreviated commit ID per line, oldest first. The upload omits
+commit messages and build links.
+
+The list includes all commits since the last
+confirmed upload on `master`, including merged branches. Pushes and manual runs
+count only when the upload step succeeded. The most recent upload completion
+time across all attempts determines the previous build. If an older run ships
+again, the next release includes any changes missing from that build.
+This also applies when the histories diverge. If the most recent upload
+commit cannot be resolved, publishing stops. A failed or canceled upload
+leaves its commits for the next build. Rebuilding the same
+or an earlier revision uses only the opening sentence. With no prior upload, the
+first build uses all available history.
+
+Git starts with seven characters per ID and extends ambiguous prefixes.
+If the list exceeds TestFlight’s 4,000 UTF-16 code unit limit, the workflow
+asks Git for shorter unique IDs, down to a minimum of four characters.
+If the list still exceeds the limit, only the newest complete IDs appear in
+TestFlight. The Actions summary reports how many fit. When storage is
+available, the `testflight-release-notes` artifact contains the complete ID
+list in `all-commits.txt` and the submitted text in `testflight.txt`.
+
+The upload waits for processing and adds the build to the existing **App Store Connect
 Users** internal group. Export compliance uses the app's existing
 `ITSAppUsesNonExemptEncryption = false` declaration. External Beta App Review
 and production App Store submission remain manual.

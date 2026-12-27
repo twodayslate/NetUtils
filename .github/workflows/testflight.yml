@@ -18,24 +18,7 @@ env:
 
 jobs:
   validate:
-    name: Validate release configuration
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Validate workflow and shell scripts
-        run: |
-          # actionlint 1.7.12 predates concurrency.queue (rhysd/actionlint#657).
-          docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color \
-            -ignore '^unexpected key "queue" for "concurrency" section\.'
-          bash -n Scripts/CI/prepare-xcode.sh
-      - name: Test CloudKit schema generation and deployment guards
-        run: |
-          python3 -B -m unittest discover -s Scripts/CI -p 'test_*.py'
-          python3 Scripts/CI/generate-cloudkit-schema.py --check --out "$RUNNER_TEMP/NetUtils.ckdb"
-          python3 Scripts/CI/check-cloudkit-schema.py --schema "$RUNNER_TEMP/NetUtils.ckdb"
-      - name: Validate export options
-        run: python3 -c 'import plistlib; plistlib.load(open("Configuration/TestFlightExportOptions.plist", "rb"))'
+    uses: ./.github/workflows/ci-checks.yml
 
   testflight:
     name: Publish to TestFlight
@@ -46,6 +29,9 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 60
     environment: testflight
+    permissions:
+      contents: read
+      actions: read
     env:
       APPSTORE_APP_ID: "1434360325"
       APPSTORE_API_KEY_ID: ${{ vars.APPSTORE_API_KEY_ID }}
@@ -68,6 +54,23 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+
+      - name: Generate TestFlight release notes
+        id: release-notes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B Scripts/CI/testflight_notes.py
+
+      - name: Save TestFlight release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        continue-on-error: true
+        with:
+          name: testflight-release-notes
+          path: results/testflight-release-notes/*.txt
+          if-no-files-found: error
+          overwrite: true
 
       - name: Use configured Xcode
         id: xcode
@@ -84,23 +87,7 @@ jobs:
         run: python3 Scripts/CI/generate-cloudkit-schema.py --check --out .build/CloudKit/NetUtils.ckdb
 
       - name: Test all Core Data models and credit migrations
-        run: |
-          device_id="$(xcrun simctl list devices available --json | python3 -c 'import json, re, sys; devices = json.load(sys.stdin)["devices"]; runtimes = sorted((r for r in devices if ".iOS-" in r), key=lambda r: tuple(map(int, re.search(r"\.iOS-(\d+(?:-\d+)*)", r)[1].split("-"))), reverse=True); print(next(d["udid"] for r in runtimes for d in devices[r] if d["name"].startswith("iPhone")))')"
-          mkdir -p .build
-          xcodebuild test -workspace ec3730.xcworkspace -scheme ec3730 \
-            -destination "platform=iOS Simulator,id=$device_id" \
-            -derivedDataPath .build/CreditTests -resultBundlePath .build/CreditTests.xcresult \
-            -only-testing:ec3730Tests/CoreDataCloudKitSchemaTests \
-            -only-testing:ec3730Tests/CloudKitCreditLedgerTests \
-            -only-testing:ec3730Tests/CreditGrantPlannerTests \
-            -only-testing:ec3730Tests/CreditLedgerTests \
-            -only-testing:ec3730Tests/StoreKitModelTests/testAskToBuyGrantsOnlyAfterApprovalThroughUpdates \
-            -only-testing:ec3730Tests/StoreKitCreditRegressionTests \
-            -only-testing:ec3730Tests/PurchaseRecoveryTests \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
-            -maximum-test-execution-time-allowance 120 \
-            -parallel-testing-enabled NO -skipMacroValidation CODE_SIGN_IDENTITY=- \
-            | tee .build/credit-tests.log
+        run: bash Scripts/CI/test-credits.sh
 
       - name: Install App Store Connect CLI
         uses: rudrankriyam/setup-asc@5358c70a27a3f0d1517604b0f1fdc43e70c1cc4d # v1
@@ -132,7 +119,7 @@ jobs:
           api-key-id: ${{ env.APPSTORE_API_KEY_ID }}
           api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
 
-      - name: Set TestFlight build number and release notes
+      - name: Set TestFlight build number
         id: release
         timeout-minutes: 5
         env:
@@ -154,12 +141,6 @@ jobs:
             exit 1
           fi
           echo "build_number=$number" >> "$GITHUB_OUTPUT"
-          {
-            echo 'notes<<NETUTILS_RELEASE_NOTES'
-            git log -1 --format='%h %s'
-            echo "Build: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo NETUTILS_RELEASE_NOTES
-          } >> "$GITHUB_OUTPUT"
 
       - name: Build signed IPA
         id: signed-build
@@ -184,7 +165,7 @@ jobs:
           issuer-id: ${{ env.APPSTORE_ISSUER_ID }}
           api-key-id: ${{ env.APPSTORE_API_KEY_ID }}
           api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
-          release-notes: ${{ steps.release.outputs.notes }}
+          release-notes: ${{ steps.release-notes.outputs.notes }}
           # Info.plist declares encryption compliance; a duplicate API update fails.
           wait-for-processing: "true"
           backend: appstore-api
