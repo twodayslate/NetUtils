@@ -743,8 +743,7 @@ private struct HostExploreStep: View {
             Divider()
             HostHowItWorks(hasExampleResults: hasExampleResults)
         }
-        // Let the last explanation scroll clear of the floating demo prompt.
-        .padding(.bottom, hasExampleResults ? 16 : 180)
+        .padding(.bottom, 16)
     }
 }
 
@@ -763,31 +762,23 @@ struct HostDemoLookupBounds: PreferenceKey {
 
 /// Resolve both anchors outside the scroll view so the tip always meets the real Lookup button.
 struct HostDemoLookupPrompt: View {
+    static let height: CGFloat = 64
     let buttonFrame: CGRect
     let barFrame: CGRect
     let containerSize: CGSize
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isPresented = false
     @State private var arrowProgress: CGFloat = 0
-    @ScaledMetric(relativeTo: .headline) private var captionClearance = 32
     private let stickerEdge = Color(uiColor: .systemBackground)
 
     var body: some View {
         let direction: CGFloat = buttonFrame.midX >= containerSize.width / 2 ? 1 : -1
         let tip = CGPoint(x: buttonFrame.midX, y: buttonFrame.minY - 6)
-        let isCompact = barFrame.minY < 180
-        let inlineCaption = !dynamicTypeSize.isAccessibilitySize
-        let start = CGPoint(x: tip.x - direction * 104,
-                            y: max(48, barFrame.minY - (inlineCaption ? captionClearance : (isCompact ? 12 : 20))))
-        let captionWidth = min(dynamicTypeSize.isAccessibilitySize ? 420 : 220, max(0, containerSize.width - 32))
-        let captionX = min(max(start.x - direction * (inlineCaption ? captionWidth / 2 + 8 : 40),
-                               captionWidth / 2 + 16), containerSize.width - captionWidth / 2 - 16)
+        let start = CGPoint(x: tip.x - direction * 104, y: barFrame.minY - Self.height / 2)
+        let captionWidth = max(0, (direction > 0 ? start.x : containerSize.width - start.x) - 24)
+        let captionX = start.x - direction * (captionWidth / 2 + 8)
         let tailAlignment: Alignment = direction > 0 ? .trailing : .leading
         let tailAnchor: UnitPoint = direction > 0 ? .trailing : .leading
-        // Align the text beside the tail; larger accessibility text keeps room above it.
-        let captionY = inlineCaption ? start.y
-            : (isCompact ? max(32, barFrame.minY - 52) : max(72, barFrame.minY - captionClearance))
         let arrow = HostDemoLookupArrow(start: start, tip: tip, direction: direction)
 
         ZStack(alignment: .topLeading) {
@@ -797,8 +788,11 @@ struct HostDemoLookupPrompt: View {
             arrow.trim(from: 0, to: arrowProgress)
                 .stroke(.tint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
                 .accessibilityHidden(true)
-            if inlineCaption || !isCompact {
-                (isCompact ? Text("Query insights") : Text("Query for insights"))
+            if captionWidth > 0 {
+                Text("Query for insights")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .font(.system(.headline, design: .rounded, weight: .heavy))
                     .foregroundStyle(.tint)
                     .multilineTextAlignment(.center)
@@ -810,10 +804,10 @@ struct HostDemoLookupPrompt: View {
                     .compositingGroup()
                     .shadow(color: .black.opacity(0.1), radius: 2, y: 1)
                     .padding(.vertical, 8)
-                    .frame(width: captionWidth, alignment: inlineCaption ? tailAlignment : .center)
+                    .frame(width: captionWidth, alignment: tailAlignment)
                     .scaleEffect(reduceMotion || isPresented ? 1 : 0.9, anchor: tailAnchor)
-                    .rotationEffect(.degrees(-4 * direction), anchor: inlineCaption ? tailAnchor : .center)
-                    .position(x: captionX, y: captionY)
+                    .rotationEffect(.degrees(-4 * direction), anchor: tailAnchor)
+                    .position(x: captionX, y: start.y)
                     .accessibilityElement(children: .ignore)
                     .accessibilityAddTraits(.isStaticText)
                     .accessibilityLabel("Tap Lookup to run the free example.com demo and continue.")

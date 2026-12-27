@@ -64,10 +64,31 @@ final class HostBasicLookup: Identifiable {
     private(set) var results: [HostSectionModel] = []
     private(set) var isRunning = false
 
+    /// Public DNS, certificate and network records do not describe a local target.
+    static func isLocalTarget(_ address: URL?) -> Bool {
+        guard let host = CachedLookupPolicy.supportedHost(for: address) else { return false }
+        let name = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+        if let ip = ScanIPAddress(literal: name) {
+            guard ip.isUnicast, !ip.isLoopback else { return true }
+            let bytes = ip.bytes
+            if bytes.count == 4 || bytes.starts(with: Array(repeating: 0, count: 10) + [255, 255]) {
+                let octets = bytes.suffix(4)
+                let first = octets[octets.startIndex]
+                let second = octets[octets.startIndex + 1]
+                return first == 0 || first == 10 || first == 127 || first >= 224
+                    || (first == 172 && (16 ... 31).contains(second))
+                    || (first == 192 && second == 168) || (first == 169 && second == 254)
+            }
+            return bytes[0] & 0xFE == 0xFC || (bytes[0] == 0xFE && bytes[1] & 0xC0 == 0x80)
+        }
+        return !name.contains(".") || name.hasSuffix(".localhost") || name.hasSuffix(".local")
+            || name == "home.arpa" || name.hasSuffix(".home.arpa")
+    }
+
     init?(url address: URL, tools: [HostSectionModel], visible: [HostViewSection],
           preferences: HostToolPreferences) {
         guard let host = CachedLookupPolicy.supportedHost(for: address),
-              CachedLookupPolicy.target(for: address) == nil,
+              !Self.isLocalTarget(address), CachedLookupPolicy.target(for: address) == nil,
               !tools.contains(where: { tool in
                   tool.service.creditServiceID != nil && tool.querySettings?.isEnabled != false
               }) else { return nil }

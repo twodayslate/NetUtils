@@ -139,12 +139,27 @@ final class CreditLedgerTests: XCTestCase {
 
 actor MemoryCreditLedgerStorage: CreditLedgerStorage {
     private let token = UUID()
+    private var requests = WalletPurchaseRequests()
+
+    func purchaseRequests(_ update: PurchaseRequestUpdate) async -> WalletPurchaseRequests {
+        requests = update.applying(to: requests)
+        return requests
+    }
+
+    func expirePurchaseRequests() {
+        requests = PurchaseRequestUpdate.read.applying(to: requests, at: .distantFuture)
+    }
+
     private var available = 0
     private var revision = 0
     private var entries = [String: CreditLedgerEntry]()
 
     func snapshot() -> CreditBalanceSnapshot {
         CreditBalanceSnapshot(balance: available, revision: revision)
+    }
+
+    func hasGrant(id: String) -> Bool {
+        entries[id]?.kind == .grant && entries[id]?.revoked == false
     }
 
     func accountToken() -> UUID {
@@ -162,7 +177,7 @@ actor MemoryCreditLedgerStorage: CreditLedgerStorage {
         available = balance
         entries[mutation.id] = new
         if old != new { revision += 1 }
-        return CreditLedgerResult(balance: balance, entry: new, revision: revision)
+        return CreditLedgerResult(balance: balance, entry: new, revision: revision, changed: new != old)
     }
 }
 

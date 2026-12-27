@@ -193,6 +193,42 @@ actor CloudKitCreditLedgerStorage: CreditLedgerStorage {
         return CreditBalanceSnapshot(balance: current["balance"] as? Int ?? 0, revision: current["revision"] as? Int ?? 0)
     }
 
+    func purchaseRequests(_ update: PurchaseRequestUpdate) async throws -> WalletPurchaseRequests {
+        try await prepare()
+        // Use a separate wallet record in this account and StoreKit environment.
+        // Its reservations never enter the balance, lookup holds or spending history.
+        let id = CKRecord.ID(recordName: "purchaseRequests", zoneID: zoneID)
+        for _ in 0 ..< 8 {
+            let record = try await fetch(id) ?? CKRecord(recordType: "NetUtilsCreditWallet", recordID: id)
+            let stored = try (record["reservations"] as? Data).map {
+                try JSONDecoder().decode(WalletPurchaseRequests.self, from: $0)
+            } ?? [:]
+            let requests = update.applying(to: stored)
+            if case .read = update { return requests }
+            guard requests != stored else { return requests }
+            record["reservations"] = try JSONEncoder().encode(requests) as CKRecordValue
+            do {
+                try await save([record])
+                return requests
+            } catch {
+                if Self.isConflict(error) { continue }
+                // The server may have committed the change before losing the response.
+                // Never open the sheet on an uncertain claim.
+                guard let confirmed = try? await purchaseRequests(.read), confirmed == requests else { throw error }
+                return confirmed
+            }
+        }
+        throw CreditError.unavailable
+    }
+
+    func hasGrant(id: String) async throws -> Bool {
+        try await prepare()
+        guard let record = try await fetch(CKRecord.ID(recordName: id, zoneID: zoneID)) else { return false }
+        guard let data = record["payload"] as? Data else { throw CreditError.invalidOperation }
+        let entry = try JSONDecoder().decode(CreditLedgerEntry.self, from: data)
+        return entry.id == id && entry.kind == .grant && !entry.revoked
+    }
+
     func apply(_ mutation: CreditLedgerMutation) async throws -> CreditLedgerResult {
         // The actor is reentrant while CloudKit is awaited. Queue local writes so a
         // full lookup's parallel tools don't consume their conflict retries competing
@@ -266,7 +302,7 @@ actor CloudKitCreditLedgerStorage: CreditLedgerStorage {
             let new = try mutation.entry(replacing: old)
             let current = wallet["balance"] as? Int ?? 0
             let revision = wallet["revision"] as? Int ?? 0
-            if new == old { return CreditLedgerResult(balance: current, entry: new, revision: revision) }
+            if new == old { return CreditLedgerResult(balance: current, entry: new, revision: revision, changed: false) }
             let balance = try mutation.updatedBalance(current, old: old, new: new)
             wallet["balance"] = balance as CKRecordValue
             wallet["revision"] = (revision + 1) as CKRecordValue
@@ -277,7 +313,7 @@ actor CloudKitCreditLedgerStorage: CreditLedgerStorage {
             updated["payload"] = try JSONEncoder().encode(new) as CKRecordValue
             do {
                 try await save([wallet, updated])
-                return CreditLedgerResult(balance: balance, entry: new, revision: revision + 1)
+                return CreditLedgerResult(balance: balance, entry: new, revision: revision + 1, changed: true)
             } catch {
                 // Re-read both records after a conflict. A duplicate or an uncertain previous
                 // response then resolves to the receipt already saved by this or another device.

@@ -4,10 +4,6 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/testflight.yml
-      - Scripts/CI/**
 
 permissions:
   contents: read
@@ -22,24 +18,7 @@ env:
 
 jobs:
   validate:
-    name: Validate release configuration
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Validate workflow and shell scripts
-        run: |
-          # actionlint 1.7.12 predates concurrency.queue (rhysd/actionlint#657).
-          docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color \
-            -ignore '^unexpected key "queue" for "concurrency" section\.'
-          bash -n Scripts/CI/prepare-xcode.sh
-      - name: Test CloudKit schema generation and deployment guards
-        run: |
-          python3 -B -m unittest discover -s Scripts/CI -p 'test_*.py'
-          python3 Scripts/CI/generate-cloudkit-schema.py --check --out "$RUNNER_TEMP/NetUtils.ckdb"
-          python3 Scripts/CI/check-cloudkit-schema.py --schema "$RUNNER_TEMP/NetUtils.ckdb"
-      - name: Validate export options
-        run: python3 -c 'import plistlib; plistlib.load(open("Configuration/TestFlightExportOptions.plist", "rb"))'
+    uses: ./.github/workflows/ci-checks.yml
 
   testflight:
     name: Publish to TestFlight
@@ -108,20 +87,7 @@ jobs:
         run: python3 Scripts/CI/generate-cloudkit-schema.py --check --out .build/CloudKit/NetUtils.ckdb
 
       - name: Test all Core Data models and credit migrations
-        run: |
-          device_id="$(xcrun simctl list devices available --json | python3 -c 'import json, re, sys; devices = json.load(sys.stdin)["devices"]; runtimes = sorted((r for r in devices if ".iOS-" in r), key=lambda r: tuple(map(int, re.search(r"\.iOS-(\d+(?:-\d+)*)", r)[1].split("-"))), reverse=True); print(next(d["udid"] for r in runtimes for d in devices[r] if d["name"].startswith("iPhone")))')"
-          mkdir -p .build
-          xcodebuild test -workspace ec3730.xcworkspace -scheme ec3730 \
-            -destination "platform=iOS Simulator,id=$device_id" \
-            -derivedDataPath .build/CreditTests -resultBundlePath .build/CreditTests.xcresult \
-            -only-testing:ec3730Tests/CoreDataCloudKitSchemaTests \
-            -only-testing:ec3730Tests/CloudKitCreditLedgerTests \
-            -only-testing:ec3730Tests/CreditLedgerTests \
-            -only-testing:ec3730Tests/StoreKitCreditRegressionTests \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
-            -maximum-test-execution-time-allowance 120 \
-            -parallel-testing-enabled NO -skipMacroValidation CODE_SIGN_IDENTITY=- \
-            | tee .build/credit-tests.log
+        run: bash Scripts/CI/test-credits.sh
 
       - name: Install App Store Connect CLI
         uses: rudrankriyam/setup-asc@5358c70a27a3f0d1517604b0f1fdc43e70c1cc4d # v1
@@ -214,6 +180,6 @@ jobs:
           include-hidden-files: true
           path: |
             .build/*.log
-            .build/CreditTests.xcresult
+            .build/Credit*.xcresult
             .build/CloudKit/*.ckdb
           if-no-files-found: ignore

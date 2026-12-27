@@ -71,8 +71,27 @@ class InputTableViewCell: UITableViewCell {
     }
 }
 
+/// Capture only whether a key existed, never a copy of the key.
+@MainActor
+struct DataFeedKeyEdit {
+    let feed: DataFeed
+    private let hadKey: Bool
+
+    init(_ feed: DataFeed) {
+        self.feed = feed
+        hadKey = feed.userKey != nil
+    }
+
+    var removalWarning: String? {
+        guard hadKey, feed.userKey == nil,
+              ScheduledQueryStore.shared.queries.contains(where: { $0.usesCredits(for: feed) }) else { return nil }
+        return String(localized: "You removed your key for \(feed.name). Scheduled queries that use this provider can now spend NetUtils credits automatically. To pause them, open Host → History → Schedules.")
+    }
+}
+
 protocol DataFeedUserApiKeyDelegate: AnyObject {
     func didUpdateUserApiKey(_ feed: DataFeed)
+    func showKeyRemovalWarning(_ message: String)
 }
 
 class DataFeedUserApiKeyController: UINavigationController {
@@ -97,12 +116,13 @@ class DataFeedUserApiKeyController: UINavigationController {
     }
 }
 
-class DataFeedUserApiKeyTableViewController: UITableViewController {
-    let subscriber: DataFeed
+class DataFeedUserApiKeyTableViewController: UITableViewController, UIAdaptivePresentationControllerDelegate {
+    private let edit: DataFeedKeyEdit
+    private var subscriber: DataFeed { edit.feed }
     var userApiDelegate: DataFeedUserApiKeyDelegate?
 
     init(subscriber: DataFeed) {
-        self.subscriber = subscriber
+        edit = DataFeedKeyEdit(subscriber)
         super.init(style: .grouped)
     }
 
@@ -120,9 +140,30 @@ class DataFeedUserApiKeyTableViewController: UITableViewController {
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Save", style: .prominent, target: self, action: #selector(save(_:)))
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if userApiDelegate != nil { navigationController?.presentationController?.delegate = self }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        // A sheet can be dragged away while the field is still first responder.
+        // Commit editing before the presenter checks the final key on dismissal.
+        view.endEditing(true)
+    }
+
     @objc func save(_: Any?) {
         view.endEditing(true)
-        dismiss(animated: true)
+        dismiss(animated: true) { self.notifyRemoval() }
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        notifyRemoval()
+    }
+
+    private func notifyRemoval() {
+        guard let userApiDelegate, let warning = edit.removalWarning else { return }
+        userApiDelegate.showKeyRemovalWarning(warning)
     }
 
     override func numberOfSections(in _: UITableView) -> Int {

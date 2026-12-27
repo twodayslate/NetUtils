@@ -1140,6 +1140,7 @@ class EC3730UITests: XCTestCase {
                              "Website Screenshot", "Domain Info", "VPN & Proxy Detection", "Website Technologies", "Typosquatting"]
         if includeReputation { excludedTools.removeAll { $0 == "Reputation" } }
         if dnsOnly {
+            app.launchArguments.append("Host-Fixture-DNS")
             excludedTools.removeAll { $0 == "Simple IP Lookup" }
             excludedTools.append("Parse URL")
         }
@@ -1160,14 +1161,21 @@ class EC3730UITests: XCTestCase {
         let hasGoalActions = goalActions.exists
         let header = app.otherElements["host-onboarding-header"]
         let hasHeader = header.exists
-        let scrollsHeader = app.scrollViews["host-onboarding-scroll"].otherElements["host-onboarding-header"].exists
+        let scrollView = app.scrollViews["host-onboarding-scroll"]
+        let scrollsHeader = scrollView.otherElements["host-onboarding-header"].exists
         let top = hasHeader && !scrollsHeader ? header.frame.maxY + 16
             : app.navigationBars["Host Guide"].frame.maxY + (scrollsHeader ? 8 : 32)
-        // The lookup bar extends above its text field. Start inside the list,
-        // clear of the bar's background, so the table receives the drag.
-        let visibleBottom = fieldExists ? field.frame.minY - (scrollsHeader ? 12 : 0)
-            : (hasGoalActions ? goalActions.frame.minY : app.frame.maxY - 90)
-        let bottom = fieldExists ? field.frame.minY - (scrollsHeader ? 20 : 80) : visibleBottom - 32
+        // The scroll view extends behind the guide. Start above the whole caption
+        // and lookup bar so the gesture always lands in the reading area.
+        let caption = app.staticTexts["host-onboarding-query-instruction"]
+        let visibleBottom: CGFloat
+        if fieldExists {
+            let barTop = caption.exists ? caption.frame.minY - 20 : field.frame.minY - 12
+            visibleBottom = min(scrollView.frame.maxY, barTop)
+        } else {
+            visibleBottom = hasGoalActions ? goalActions.frame.minY : app.frame.maxY - 90
+        }
+        let bottom = visibleBottom - (scrollsHeader ? 8 : 32)
         let maxDistance = min(240, (bottom - top) * 0.6)
         let visibleTop = top - (scrollsHeader ? 0 : 32)
         let origin = app.coordinate(withNormalizedOffset: .zero)
@@ -1185,10 +1193,12 @@ class EC3730UITests: XCTestCase {
             // A full drag can skip past the reading area in landscape at accessibility sizes.
             let centerOffset = abs(frame.midY - (top + visibleBottom) / 2)
             let distance = scrollsHeader && fitsInViewport ? min(maxDistance, max(20, centerOffset)) : maxDistance
+            // Very large text can make a single paragraph taller than the entire phone.
+            let farAway = !requiresFullVisibility && frame.minY > visibleBottom + app.frame.height
             origin.withOffset(CGVector(dx: app.frame.midX, dy: scrollDown ? top : bottom))
                 .press(forDuration: 0.05,
                        thenDragTo: origin.withOffset(CGVector(dx: app.frame.midX, dy: scrollDown ? top + distance : bottom - distance)),
-                       withVelocity: .slow, thenHoldForDuration: 0.2)
+                       withVelocity: farAway ? .fast : .slow, thenHoldForDuration: farAway ? 0 : 0.2)
         }
         XCTAssertTrue(element.isHittable, "Onboarding control frame: \(element.frame)")
     }
@@ -1328,6 +1338,18 @@ class EC3730UITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "example.com")
     }
 
+    func testLocalHostKeepsBasicResultsWithoutOfferingPaidChecks() {
+        app.launchArguments += ["-host.onboarding.completed", "YES", "-host.onboarding.goal", "troubleshoot"]
+        launchHostWithURLParsing(dnsOnly: true, emptyPurchaseHistory: true)
+        let field = app.textFields["URL"]
+        field.tap()
+        field.typeText("localhost")
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(app.staticTexts["192.0.2.1"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["host-check-question"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["host-limited-data-warning"].exists)
+    }
+
     func testHostMoreChecksRepeatsAfterThreeBasicLookups() {
         app.launchArguments += ["-host.onboarding.completed", "YES", "-host.onboarding.goal", "troubleshoot"]
         launchHostWithURLParsing(dnsOnly: true, emptyPurchaseHistory: true)
@@ -1338,10 +1360,15 @@ class EC3730UITests: XCTestCase {
         let close = app.buttons["host-check-close"]
         XCTAssertEqual(more.label, "More checks")
         field.tap()
-        field.typeText("localhost")
+        field.typeText("example.net")
         query.tap()
         XCTAssertTrue(question.waitForExistence(timeout: 6))
         XCTAssertTrue(question.label.contains("certificate"))
+        let plans = app.buttons["host-check-plans"]
+        if plans.exists {
+            XCTAssertTrue(plans.isHittable)
+            XCTAssertLessThanOrEqual(plans.frame.maxY, close.frame.minY)
+        }
         attachScreenshot("Host - certificate offer after basic lookup")
         close.tap()
         XCTAssertTrue(question.waitForNonExistence(timeout: 3))
@@ -1359,7 +1386,7 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(question.label.contains("email"))
         close.tap()
         XCTAssertTrue(query.isEnabled)
-        XCTAssertEqual(field.value as? String, "localhost")
+        XCTAssertEqual(field.value as? String, "example.net")
         XCTAssertTrue(more.exists)
     }
 
@@ -1375,7 +1402,7 @@ class EC3730UITests: XCTestCase {
         more.tap()
         XCTAssertTrue(question.waitForExistence(timeout: 3))
         app.buttons["host-check-close"].tap()
-        app.textFields["URL"].clearAndEnterText("example.net")
+        app.textFields["URL"].clearAndEnterText("example.org")
         XCTAssertFalse(more.exists)
     }
 
@@ -1402,7 +1429,7 @@ class EC3730UITests: XCTestCase {
         launchHostWithURLParsing(dnsOnly: true, emptyPurchaseHistory: true)
         let field = app.textFields["URL"]
         field.tap()
-        field.typeText("localhost")
+        field.typeText("example.net")
         app.buttons["host-query-submit"].tap()
         app.otherElements["host-tool-Simple IP Lookup"].press(forDuration: 1)
     }
@@ -1437,7 +1464,7 @@ class EC3730UITests: XCTestCase {
         let more = app.buttons["host-limited-data-warning"]
         let estimate = app.buttons["host-credit-estimate"]
         field.tap()
-        field.typeText("localhost")
+        field.typeText("example.net")
         XCTAssertEqual(estimate.label, "780 credits")
         app.buttons["host-query-tools"].tap()
         toggleSwitch(app.switches["host-query-tool-enabled-Reputation"])
@@ -1834,9 +1861,15 @@ class EC3730UITests: XCTestCase {
         XCTAssertLessThanOrEqual(app.buttons["host-companion-paid-tools"].frame.maxY, field.frame.minY)
         let value = app.tables["host-results-list"].staticTexts["example.com"]
         XCTAssertTrue(value.waitForExistence(timeout: 5))
+        // Drag inside the exposed results. A drag on the card itself pins it to the top.
+        let top = app.navigationBars.firstMatch.frame.maxY + 12
+        let origin = app.coordinate(withNormalizedOffset: .zero)
         for _ in 0 ..< 8 where value.frame.maxY >= companion.frame.minY {
-            content.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-                .press(forDuration: 0.05, thenDragTo: content.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
+            let bottom = companion.frame.minY - 24
+            XCTAssertGreaterThan(bottom, top)
+            let start = origin.withOffset(CGVector(dx: content.frame.midX, dy: bottom))
+            start.press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: content.frame.midX, dy: top)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         XCTAssertLessThan(value.frame.maxY, companion.frame.minY, "The floating guide must leave room to read the results")
         attachScreenshot("Host - floating guide with accessibility text")
@@ -2040,6 +2073,59 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(directUse.label.contains("WHOIS"), directUse.label)
         XCTAssertFalse(directUse.label.contains("WhoisXML API"), directUse.label)
         attachScreenshot("WHOIS providers in recent tool uses")
+    }
+
+    func testUsageWarnsWhenRemovingKeyForPaidSchedule() throws {
+        app.terminate()
+        app.launchArguments += ["CreditUsage-Demo", "-host.onboarding.completed", "YES"]
+        app.launch()
+        openVC("Host")
+        let field = app.textFields["URL"]
+        field.tap()
+        field.typeText("example.net")
+        app.buttons["host-schedule-query"].tap()
+        let save = app.buttons["save-scheduled-query"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+
+        openVC("Settings")
+        app.buttons["settings-credit-usage"].tap()
+        let warning = app.alerts["Scheduled queries may use credits"]
+        let key = app.textFields["API Key"]
+        for provider in ["WhoisXML API", "Google Web Risk API"] {
+            func openEditor() {
+                app.buttons["Usage options"].tap()
+                app.buttons["API Keys"].tap()
+                app.buttons[provider + " Key"].tap()
+                XCTAssertTrue(key.waitForExistence(timeout: 5))
+            }
+            openEditor()
+            let existing = key.value as? String ?? ""
+            try XCTSkipUnless(existing.isEmpty || existing == key.placeholderValue, "Leave existing API keys untouched")
+            key.tap()
+            key.typeText("testkey")
+            app.buttons["Save"].tap()
+            XCTAssertTrue(key.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(warning.exists)
+            openEditor()
+            key.tap()
+            key.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7))
+            if provider == "WhoisXML API" {
+                app.buttons["Save"].tap()
+            } else {
+                // A short swipe on the navigation bar can snap back with the keyboard open.
+                let bar = app.navigationBars[provider]
+                let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.4))
+                start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9)))
+                XCTAssertTrue(key.waitForNonExistence(timeout: 5))
+            }
+            XCTAssertTrue(warning.waitForExistence(timeout: 5))
+            XCTAssertTrue(warning.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", provider)).firstMatch.exists)
+            attachScreenshot("Usage warns after removing a scheduled \(provider) key")
+            warning.buttons["OK"].tap()
+            XCTAssertTrue(app.navigationBars["Usage"].exists)
+        }
     }
 
     func testUnifiedUsageCountsFreeToolsAndKeepsSelectionWhenSwitchingMetrics() {
@@ -3165,6 +3251,17 @@ class EC3730UITests: XCTestCase {
 
     func testGridEditOrderPersistsWithoutReorderingTabs() {
         openVC("Pages")
+        func assertTabOrder() {
+            let previous = app.buttons["Previous Page"].firstMatch
+            if !tab("Host").exists, previous.exists { previous.tap() }
+            XCTAssertTrue(tab("Host").waitForExistence(timeout: 5))
+            XCTAssertLessThan(tab("Host").frame.minX, tab("Connectivity").frame.minX)
+        }
+        func tab(_ name: String) -> XCUIElement {
+            if app.tabBars.firstMatch.exists { return tabButtons[name] }
+            // The floating tab bar and the grid can both have a button with this label.
+            return app.buttons.matching(NSPredicate(format: "label == %@ AND NOT (identifier BEGINSWITH 'launch-page-')", name)).firstMatch
+        }
         let host = app.buttons["launch-page-host"]
         let connectivity = app.buttons["launch-page-connectivity"]
         XCTAssertTrue(host.waitForExistence(timeout: 5))
@@ -3197,14 +3294,14 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         confirmation.buttons["Remove from Pages"].tap()
         XCTAssertTrue(pingCell.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(tabButtons["Ping"].exists)
+        XCTAssertTrue(tab("Ping").exists)
         done.tap()
         XCTAssertTrue(host.waitForExistence(timeout: 5))
         let reordered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             connectivity.frame.minX < host.frame.minX
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [reordered], timeout: 5), .completed)
-        XCTAssertLessThan(tabButtons["Host"].frame.minX, tabButtons["Connectivity"].frame.minX)
+        assertTabOrder()
 
         app.terminate()
         app.launchArguments.removeAll { $0 == "UI-Testing" }
@@ -3213,9 +3310,9 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(host.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["pages-edit-done"].exists)
         XCTAssertFalse(app.buttons["launch-page-ping"].exists)
-        XCTAssertTrue(tabButtons["Ping"].exists)
+        XCTAssertTrue(tab("Ping").exists)
         XCTAssertLessThan(connectivity.frame.minX, host.frame.minX)
-        XCTAssertLessThan(tabButtons["Host"].frame.minX, tabButtons["Connectivity"].frame.minX)
+        assertTabOrder()
     }
 
     func testGridVisibilityPersistsWithoutHidingTab() {
@@ -3430,9 +3527,10 @@ class EC3730UITests: XCTestCase {
         attachScreenshot("iPad Settings without overflow")
         app.buttons["close-pages-settings"].tap()
         showSidebar()
-        let scanner = app.collectionViews.cells["Scanner"].firstMatch
-        let source = app.collectionViews.cells["View Source"].firstMatch
-        let pages = app.collectionViews.cells["Pages"].firstMatch
+        let sidebar = app.collectionViews.containing(.cell, identifier: "Pages").firstMatch
+        let scanner = sidebar.cells["Scanner"].firstMatch
+        let source = sidebar.cells["View Source"].firstMatch
+        let pages = sidebar.cells["Pages"].firstMatch
         XCTAssertTrue(scanner.waitForExistence(timeout: 5))
         XCTAssertLessThan(scanner.frame.minY, source.frame.minY)
         XCTAssertLessThan(source.frame.minY, pages.frame.minY)
@@ -3620,6 +3718,15 @@ extension EC3730UITests {
 
     private func openPageSettings(_ page: String) {
         let link = app.buttons["\(page)-settings-link"]
+        let list = app.collectionViews.containing(.button, identifier: "host-settings-link").firstMatch
+        // A full swipe can carry the row under the sheet's navigation bar.
+        for _ in 0 ..< 5 {
+            if link.exists, link.isHittable { break }
+            let area: XCUIElement = list.exists ? list : app
+            let start = area.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -140)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         link.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
         XCTAssertTrue(app.switches["show-page-\(page)"].waitForExistence(timeout: 5))
@@ -3668,7 +3775,8 @@ extension EC3730UITests {
     }
 
     private func showSidebar() {
-        let item = app.collectionViews.cells["Host"].firstMatch
+        // Host also appears in the Pages grid. Only the sidebar has its own Pages row.
+        let item = app.collectionViews.cells["Pages"].firstMatch
         if !item.exists || !item.isHittable {
             let toggle = app.buttons["ToggleSideBar"]
             if toggle.exists { toggle.tap() }

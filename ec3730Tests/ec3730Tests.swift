@@ -134,7 +134,7 @@ final class HostToolVisibilityTests: XCTestCase {
 }
 
 @MainActor
-private final class HostToolLookupSpy: LocalDnsModel {
+final class HostToolLookupSpy: LocalDnsModel {
     var queryCount = 0
     var cost = 0
     var failure: Error?
@@ -419,6 +419,7 @@ final class StoreKitModelTests: XCTestCase {
         let pack = try XCTUnwrap(store.products["credits.tier1"])
         let outcome = try await store.purchase(pack)
         XCTAssertEqual(outcome, .pending)
+        await store.refreshEntitlements()
         XCTAssertTrue(store.hasPendingPurchase)
         XCTAssertFalse(store.canPurchase(pack))
         let retry = try await store.purchase(pack)
@@ -427,8 +428,10 @@ final class StoreKitModelTests: XCTestCase {
         XCTAssertEqual(store.creditBalance, 0)
         let pending = try XCTUnwrap(session.allTransactions().first(where: \.pendingAskToBuyConfirmation))
         try session.approveAskToBuyTransaction(identifier: pending.identifier)
+        // Stay in the foreground. An explicit sync or refresh would hide a broken observer.
         await waitForBalance(500, in: store)
         await store.refreshEntitlements()
+        XCTAssertEqual(store.creditBalance, 500)
         XCTAssertFalse(store.hasPendingPurchase)
         XCTAssertTrue(store.canPurchase(pack))
     }

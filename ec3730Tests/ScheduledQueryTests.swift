@@ -34,6 +34,54 @@ final class ScheduledQueryTests: XCTestCase {
         ScheduledQueryStore(storageURL: storageURL, execute: execute, notify: notify, scheduleBackground: { _ in }, updateReminders: { _ in nil }, beginForegroundExecution: beginForegroundExecution)
     }
 
+    func testInMemorySchedulesStayEditableWithoutRunningOrScheduling() async {
+        let store = ScheduledQueryStore(
+            storageURL: nil,
+            execute: { _ in
+                XCTFail("An in-memory schedule must never run a lookup")
+                return .failed
+            },
+            notify: { _ in XCTFail("Unexpected notification") },
+            scheduleBackground: { _ in XCTFail("Unexpected background request") },
+            updateReminders: { _ in
+                XCTFail("Unexpected reminder")
+                return nil
+            },
+            beginForegroundExecution: { _ in
+                XCTFail("Unexpected foreground task")
+                return nil
+            }
+        )
+        var query = makeQuery(tools: [.sslCertificates])
+        store.setActive(true)
+        XCTAssertTrue(store.save(query))
+        XCTAssertEqual(store.queries.first?.isEnabled, true)
+        _ = await store.runDueQueries()
+        XCTAssertEqual(store.queries, [query])
+        query.isEnabled = false
+        XCTAssertTrue(store.save(query))
+        XCTAssertEqual(store.queries, [query])
+        XCTAssertTrue(ScheduledQueryStore(storageURL: nil).queries.isEmpty)
+    }
+
+    func testKeyRemovalWarningOnlyAppliesToEnabledBillableSchedulesForThatProvider() {
+        let whois = WhoisXml.current
+        let originalKey = whois.userKey
+        defer { whois.userKey = originalKey }
+        whois.userKey = "test-key"
+        var schedule = makeQuery(tools: [.sslCertificates])
+        XCTAssertFalse(schedule.usesCredits(for: whois))
+        whois.userKey = nil
+        XCTAssertTrue(schedule.usesCredits(for: whois))
+        XCTAssertFalse(schedule.usesCredits(for: GoogleWebRisk.current))
+        XCTAssertFalse(makeQuery(tools: [.localDNS]).usesCredits(for: whois))
+        schedule.isEnabled = false
+        XCTAssertFalse(schedule.usesCredits(for: whois))
+        schedule.isEnabled = true
+        schedule.url = URL(string: "https://example.com")!
+        XCTAssertFalse(schedule.usesCredits(for: whois))
+    }
+
     func testSnapshotFreezesDefaultsOverridesDisabledAndHiddenTools() throws {
         let model = HostViewModel(defaults: defaults)
         model.disabledTools = [HostTool.localDNS.serviceName]

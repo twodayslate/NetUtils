@@ -83,10 +83,8 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
                     cell.detailTextLabel?.text = String(localized: "\(product.creditAllowanceDescription) · Covers this lookup")
                 }
             }
-            if store.isPurchasePending(product.id) {
-                cell.detailTextLabel?.text = String(
-                    localized: "Purchase requested. Credits will appear here after approval."
-                )
+            if let message = store.pendingMessage(for: product.id) {
+                cell.detailTextLabel?.text = message
             }
             cell.isUserInteractionEnabled = store.canPurchase(product)
             if store.purchasedIdentifiers.contains(product.id) { cell.accessoryType = .checkmark }
@@ -181,4 +179,14 @@ final class DataFeedSubscriptionTableViewController: PurchaseTableViewController
 
 extension DataFeedSubscriptionTableViewController: DataFeedUserApiKeyDelegate {
     func didUpdateUserApiKey(_: DataFeed) { reloadStore() }
+
+    func showKeyRemovalWarning(_ message: String) {
+        let alert = UIAlertController(
+            title: String(localized: "Scheduled queries may use credits"),
+            message: message,
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+        present(alert, animated: true)
+    }
 }

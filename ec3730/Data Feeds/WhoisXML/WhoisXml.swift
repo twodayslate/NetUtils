@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import KeychainAccess
 import UIKit
 
 /// API wrapper for https://whoisxmlapi.com/
@@ -19,24 +18,13 @@ final class WhoisXml: DataFeedSingleton, DataFeedPurchaseProtocol {
     }
 
     var userKey: String? {
-        didSet {
-            let keychian = Keychain().synchronizable(true)
-            if let key = userKey {
-                try? keychian.set(key, key: UserDefaults.NetUtils.Keys.keyFor(dataFeed: self))
-            } else {
-                try? keychian.remove(UserDefaults.NetUtils.Keys.keyFor(dataFeed: self))
-            }
-        }
+        didSet { storedAPIKey = userKey }
     }
 
     static var current: WhoisXml = {
-        let retVal = WhoisXml()
-
-        let keychian = Keychain().synchronizable(true)
-        if let key = try? keychian.get(UserDefaults.NetUtils.Keys.keyFor(dataFeed: retVal)) {
-            retVal.userKey = key
-        }
-        return retVal
+        let feed = WhoisXml()
+        if let key = feed.storedAPIKey { feed.userKey = key }
+        return feed
     }()
 
     static var session = URLSession.shared

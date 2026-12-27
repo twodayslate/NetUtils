@@ -10,11 +10,14 @@ final class CreditWallet: ObservableObject {
     @Published private(set) var message: String?
     @Published private(set) var isRefreshing = false
     @Published private(set) var spendingRevision = 0
+    private(set) var isSignedOut = false
 
     private var storage: CreditLedgerStorage?
     private var environment: String?
     private var accountObserver: NSObjectProtocol?
-    private var generation = UUID()
+    // Only the wallet decides when its identity has been invalidated. A
+    // transient read failure can clear accountToken without starting a new generation.
+    @Published private(set) var generation = UUID()
     private var revision = -1
     private var pendingSpending = [String: CreditLedgerEntry]()
     private let injectedStorage: Bool
@@ -31,6 +34,7 @@ final class CreditWallet: ObservableObject {
                 self.pendingSpending = [:]
                 self.balance = nil
                 self.accountToken = nil
+                self.isSignedOut = false
                 self.spendingRevision += 1
                 self.message = CreditError.accountChanged.localizedDescription
                 await self.refresh()
@@ -42,7 +46,8 @@ final class CreditWallet: ObservableObject {
         if let accountObserver { NotificationCenter.default.removeObserver(accountObserver) }
     }
 
-    func refresh() async {
+    @discardableResult
+    func refresh() async -> Result<UUID, Error> {
         let current = generation
         isRefreshing = true
         defer { isRefreshing = false }
@@ -51,6 +56,7 @@ final class CreditWallet: ObservableObject {
             let token = try await storage.accountToken()
             let available = try await storage.snapshot()
             guard current == generation else { throw CreditError.accountChanged }
+            isSignedOut = false
             accountToken = token
             if available.revision >= revision {
                 if available.revision > revision { spendingRevision += 1 }
@@ -58,11 +64,14 @@ final class CreditWallet: ObservableObject {
                 balance = available.balance
             }
             message = nil
+            return .success(token)
         } catch {
-            guard current == generation else { return }
+            guard current == generation else { return .failure(CreditError.accountChanged) }
+            isSignedOut = (error as? CKError)?.code == .notAuthenticated
             balance = nil
             accountToken = nil
             message = CreditError.message(for: error)
+            return .failure(error)
         }
     }
 
@@ -70,6 +79,24 @@ final class CreditWallet: ObservableObject {
         await refresh()
         guard let accountToken else { throw CreditError.unavailable }
         return [.appAccountToken(accountToken)]
+    }
+
+    func purchaseRequests(_ update: PurchaseRequestUpdate) async throws -> WalletPurchaseRequests {
+        let current = generation
+        guard accountToken != nil else { throw CreditError.unavailable }
+        let storage = try await ledger()
+        let requests = try await storage.purchaseRequests(update)
+        guard current == generation else { throw CreditError.accountChanged }
+        return requests
+    }
+
+    func hasGrant(id: String, for transaction: Transaction) async throws -> Bool {
+        let current = generation
+        let storage = try await ledger()
+        guard try await accepts(transaction, in: storage) else { return false }
+        let granted = try await storage.hasGrant(id: id)
+        guard generation == current else { throw CreditError.accountChanged }
+        return granted
     }
 
     func accepts(_ transaction: Transaction) async throws -> Bool {

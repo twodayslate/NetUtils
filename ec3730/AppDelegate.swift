@@ -37,7 +37,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         #endif
 
         StoreKitModel.shared.start()
-        LocalQueryScheduler.register()
+        if ScheduledQueryStore.storageURL != nil { LocalQueryScheduler.register() }
         UNUserNotificationCenter.current().delegate = ScheduledQueryNotifications.shared
 
         SimpleAppIcon.allIcons.insert(.dark)
@@ -51,7 +51,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func handleUITests() {
         if ProcessInfo.processInfo.arguments.contains("UI-Testing") {
-            try? FileManager.default.removeItem(at: ScheduledQueryStore.storageURL)
             UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
             UserDefaults.standard.dictionaryRepresentation().keys.forEach(UserDefaults.standard.removeObject(forKey:))
             UserDefaults.standard.synchronize()
@@ -96,6 +95,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
         window.backgroundColor = .black
+        #if DEBUG
+            // Keep a foreground scene for StoreKit, but let hosted tests configure
+            // their own catalog before any app views or update dialogs can run.
+            if NSClassFromString("XCTestCase") != nil {
+                window.rootViewController = UIViewController()
+                self.window = window
+                window.makeKeyAndVisible()
+                return
+            }
+        #endif
         window.rootViewController = UIHostingController(rootView: ContentView())
         self.window = window
         window.makeKeyAndVisible()

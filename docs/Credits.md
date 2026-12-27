@@ -2,7 +2,7 @@
 
 Implements the app portion of [#200](https://github.com/twodayslate/NetUtils/issues/200). Prices, grants, and service charges are centralized in `CreditCatalog.swift`; USD assumptions are documented in [CreditPricing.md](CreditPricing.md).
 
-Settings uses native inset grouped sections and starts with a Credits section showing the wallet balance and a direct Balance & Plans link to the shared store. That store includes packs, subscriptions, migration details, and restore/manage actions without selecting a provider. Data Feeds remains the entry point for provider-specific usage and API key settings.
+Settings uses native inset grouped sections and starts with a Credits section showing the wallet balance and a direct Balance & Plans link to the shared store. That store includes packs, subscriptions, migration details, and restore/manage actions without selecting a provider. Settings → Usage includes the provider-specific history and API key editors. Removing a key warns about enabled schedules that can spend credits for that provider.
 
 ## Purchases and migration
 
@@ -12,11 +12,59 @@ The fixed migration cutover is December 23, 2026, 00:00 UTC. Completed subscript
 
 Purchased and granted credits do not expire after cancellation or subscription expiration. Billing failures do not create a new verified renewal and therefore do not create extra credits. A refund or revocation reverses its grants; if already spent, the wallet can be negative and future purchases repay that amount. Annual refunds also record revocation for future installments. Stale transaction delivery cannot undo a recorded refund.
 
-When a subscription duration change is deferred, StoreKit returns the current plan's transaction. The app accepts a verified transaction from the requested subscription group and reconciles only its existing paid period. The selected plan's allowance starts when its renewal transaction arrives.
+A deferred duration change returns the existing plan's transaction. A verified result for a different plan in the requested subscription group and the same wallet completes checkout. The app reconciles the old plan through the normal receipt refresh. The new plan receives credits at renewal. An unavailable subscription status during this change cannot create an approval request for the new plan.
 
 The app includes finished consumables in StoreKit history using `SKIncludeConsumableInAppPurchaseHistory`. A transaction is finished only after its grant is durably stored. Pending purchases receive no credits. Unverified transactions receive no credits. Failed saves leave transactions unfinished for later reconciliation.
 
-When StoreKit returns a pending purchase, all purchase screens on that device block repeat requests for the same product and wallet across launches. A verified purchase for that request clears the block after the grant succeeds. StoreKit does not notify the app of a declined Ask to Buy request, so the block expires after [24 hours](https://support.apple.com/en-us/105055).
+A new credit purchase requires a verified purchase result, [transaction update](https://developer.apple.com/documentation/storekit/product/purchaseresult/pending) or [unfinished transaction](https://developer.apple.com/documentation/storekit/transaction/unfinished). StoreKit testing can expose a signed history entry before approval. Losing the pending request or reaching its timeout never makes that entry sufficient to issue credits. The wallet already holds the balance from finished packs. History still reconciles refunds, legacy conversions and renewals. Later installments on an initial annual purchase require the first grant in the wallet.
+
+### Checkout and delivery
+
+`PurchaseRequestCoordinator` coordinates checkout for each wallet and product. It claims the product in CloudKit before opening StoreKit, even if two devices both show an enabled Buy button. The claim has three possible states.
+
+| State | When it applies | Deadline from checkout |
+| --- | --- | --- |
+| Checking out | StoreKit has the purchase sheet open | 10 minutes |
+| Awaiting approval | StoreKit returned pending | [24 hours](https://support.apple.com/en-us/105055) |
+| Verifying | StoreKit returned a signed purchase and the app is still checking subscription status or wallet delivery | 24 hours |
+
+The deadline controls repeat requests only. The app can deliver an approved purchase after the deadline. StoreKit sends no callback for a declined Ask to Buy request.
+
+The device Keychain stores pending requests, requests awaiting upload and outstanding releases. Preferences retain a fallback until the Keychain write succeeds. During an upgrade, the app checks finished receipts first, then publishes unresolved date-only markers for the current wallet with their original deadlines. Only these migrations can create a missing claim. Once checkout confirms an ID, a pending or verification update can only modify that ID. If another device has already removed it, the local receipt check can continue without recreating the shared request, even after relaunch.
+
+When delivery completes, the app saves the release in the same journal update that clears the local request. Even if the shared read failed, it can release the matching local checkout ID. It retries an interrupted release immediately, on refresh and after relaunch. The wallet checks the original checkout ID and, for a delivery, any verification ID on the shared claim. A retry cannot cancel a replacement or a different transaction.
+
+### Reconciling purchases
+
+The app serializes checkout claims, results and cancellations with live updates, foreground refreshes, polling and Restore. The StoreKit sheet runs outside the queue so that updates can arrive while it is open. Each reconciliation combines verified unfinished transactions, current entitlements and history by transaction ID. A refund or upgrade takes precedence over older copies. The app refreshes the wallet and its shared requests before deciding which receipts match a request. It publishes purchase history, owned products and pending requests together in one `PurchaseState` after completing the wallet work.
+
+Every shared read or write returns the wallet's entire request list. If an observed request disappears or changes identity, another device may have finished a purchase since the balance was read. The app checks StoreKit and the wallet again before clearing the pending indicator. This includes a change discovered while starting, cancelling or settling a different product. Only the exact release the app just performed is exempt. When a shared read fails during delivery, the app retries once and keeps polling if the outage continues. This works even on a device that never held the original checkout ID.
+
+If the initial wallet read fails while processing receipts, the app retries once unless signed out. An unidentified wallet leaves the purchase queued. Each receipt produces a `DeliveryOutcome` that controls checkout, transaction completion and the next refresh. A signed purchase with a durable grant reports success even if the shared release needs a retry.
+
+Each confirmed grant or reversal updates an in-memory `DeliveryRecord` keyed by wallet and StoreKit transaction ID. The checkout keeps a reference to that identity after its claim is released. A callback that arrives after foreground delivery can return the recorded result without another wallet read. A newer refund takes precedence, including when approval and refund both precede an Ask to Buy callback. The record tracks which installments were applied, so a new installment still goes through the ledger. The wallet changes its generation on an iCloud account reset, which clears these records. A transient read error preserves the generation. After relaunch the ledger provides durable payment evidence.
+
+If StoreKit still lists a delivery after `finish()`, the app retries immediately and checks again after short delays while it remains queued. Only the acknowledged transaction, product, wallet token and refund or upgrade state qualify. A newer version must go through reconciliation before the app can finish it.
+
+| Outcome | Action |
+| --- | --- |
+| Granted or already granted | Clear matching requests and finish the delivery. A repeat leaves the balance unchanged. |
+| Reversed | Clear matching requests and finish after the wallet records the reversal. |
+| Reversal pending | A verified refund cancels the purchase result immediately. Show the balance as unavailable until the ledger records the reversal. Keep the receipt for retry with exponential backoff up to five minutes. A stale grant cannot report success while the reversal is outstanding. |
+| Deferred | Leave the transaction unfinished and retry at the first eligible installment. This covers a device clock behind the signed purchase date. |
+| Unresolved | Retain the signed checkout for verification, including its shared claim. A failed read or write leaves the delivery available for retry. |
+| Rejected | Leave a foreign or ineligible receipt untouched. Release only the associated interactive checkout. |
+| History only | Use verified history for display without issuing a new grant or clearing an outstanding request. |
+
+An unresolved read for a current annual plan preserves the next installment date. The app also retries with exponential backoff up to five minutes so that a failure on the due date cannot postpone delivery until the following month. Each retry checks the receipt and wallet again.
+
+StoreKit testing can expose a signed subscription before approval. The app checks subscription status before the first grant, even for direct purchase results. If status is unavailable, an existing, unrevoked grant for that exact receipt in the selected wallet proves prior payment. If reading the grant also fails, history remains unresolved unless another receipt proves a purchase. The app can retain an active indicator only for a verified, unexpired current entitlement whose grant it previously confirmed in the same wallet. A matching balance alone proves nothing about that receipt.
+
+`SubscriptionDelivery` evaluates each paid period independently. A verified renewal or resubscription in the same App Store chain can confirm an earlier unfinished period. For a resubscription or a change of iCloud wallet, the earlier period must have ended by the later purchase date. Each wallet may credit and finish only its own token-bound receipts. A refund reverses only the refunded transaction. Expired periods never restore current access.
+
+A verification request with a known transaction ID matches only that ID in the same wallet and product, even when device and receipt clocks differ. The app matches local and shared requests independently by checkout ID. A migrated date cannot clear a different verification. Approval requests without an ID still check the purchase time to exclude older receipts. Ordinary renewals cannot clear a new request.
+
+While a request is pending, the app also checks for changes to the shared request. If another device already finished the transaction, the app checks for its exact, unrevoked grant in the same wallet, even if the other device never cleared the request. A match clears the request and restores purchase history without adding credits again. Active subscriptions regain their ownership indicator during that refresh. A verified refund clears its matching request after the wallet records the reversal, even when approval and refund both happened while the app was closed. If approval arrives before the purchase sheet returns, the caller sees a completed purchase.
 
 Restore checks verified purchase history independently of the remaining balance. Fully spent credit packs are still recognized as previous purchases without replenishing their spent credits.
 
@@ -57,6 +105,8 @@ Use the existing container `iCloud.com.twodayslate.netutils`, private custom zon
 - `NetUtilsCreditWallet`: `balance` (Int64), `revision` (Int64), `accountToken` (String), `reservations` (Bytes).
 - `NetUtilsCreditEntry`: `payload` (Bytes, encoded `CreditLedgerEntry`).
 
+The `purchaseRequests` record uses the existing `NetUtilsCreditWallet.reservations` bytes field in the same private zone. Conditional saves coordinate checkouts separately from the `wallet` record, so they leave the balance, lookup reservations, revision and spending history unchanged. No new CloudKit fields or indexes are required for checkout coordination.
+
 Deploy these record types and fields from CloudKit development to production before shipping. All access uses deterministic record IDs; no query indexes are needed. Never delete a deployed ledger zone as a migration step.
 
 Production deployment completed on December 24, 2026 (UTC) for team `C6L3992RFB`. Both credit record types and all five field names/types above were verified in Production after CloudKit Console reported success. The deployment also included the previously pending optional `CD_PingItem.CD_error` String field and its three indexes, matching the existing Core Data model. No records or balances were edited. TestFlight restore and physical-device validation remain to be completed.
@@ -84,7 +134,15 @@ The app retains verified legacy access until its conversion grant is saved. It l
 
 See Apple's [partial-failure documentation](https://developer.apple.com/documentation/cloudkit/ckerror/code/partialfailure), [production-schema troubleshooting](https://developer.apple.com/documentation/technotes/tn3164-debugging-the-synchronization-of-nspersistentcloudkitcontainer), and [schema deployment instructions](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema).
 
-Validate on two physical devices using the same iCloud account, then sign out and change accounts. Check simultaneous reservations, relaunch with an unfinished purchase, annual anniversary catch-up, refund delivery, and reinstall/restore. Unit tests inject memory storage and mocked gateway transport; they do not prove live CloudKit configuration or production StoreKit availability. Test and production transactions remain isolated.
+Validate on two physical devices using the same iCloud account, then sign out and change accounts. Check simultaneous reservations, relaunch with an unfinished purchase, annual anniversary catch-up, refund delivery, and reinstall/restore. Unit tests inject memory storage and mocked gateway transport. Verify live CloudKit configuration and production StoreKit availability separately. Test and production transactions remain isolated.
+
+- Start the same pack or subscription on both devices at once. Confirm only one Ask to Buy request appears, the balance stays unchanged and the new plan stays inactive until approval.
+- Keep the requesting device open while the second device finishes the approval. Check that the first device updates automatically. Repeat with a refund before the first refresh and verify the pack can be bought again with no net grant.
+- Delay the first refresh until after renewal, then repeat with a lapse and resubscription. Confirm both paid periods appear once, only the current plan is active and Restore leaves the balance unchanged. Refund just the replacement before first refresh and verify the earlier paid credits remain.
+- Repeat the lapse using the same App Store account and two different iCloud wallets. Leave the monthly receipt unfinished on the first wallet and buy weekly on the second. Confirm the weekly wallet receives 800 credits and the original wallet receives 11,000 on its first Restore. Repeat Restore to check both balances stay unchanged.
+- Observe a pending pack on the second device. Approve and finish the pack on the first. The second device should see the funded balance and purchase history on its first Restore.
+- Upgrade with a pending pack request and refresh the first device before attempting the same purchase on a second device. Confirm one approval adds one pack.
+- Cancel checkout while disconnected, then reconnect and relaunch. Verify the pack becomes available on both devices. Check that a deferred plan change during a status outage has no approval prompt and the new plan grants once at renewal.
 
 The shared subscription drafts are configured in App Store Connect under [NetUtils Credits](https://appstoreconnect.apple.com/apps/1434360325/distribution/subscription-groups/22747168), group ID `22747168`. English (U.S.) allowance descriptions, all 175 storefronts plus future storefronts, individual App Store purchases, and USD prices are saved. Family Sharing and multiseat purchases are off. The annual product uses upfront billing; monthly billing with a 12-month commitment is not enabled.
 

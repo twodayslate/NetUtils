@@ -58,10 +58,28 @@ final class HostMoreChecksTests: XCTestCase {
         XCTAssertNil(lookup([resolver]))
     }
 
+    func testLocalTargetsDoNotOfferHostedChecks() throws {
+        let model = try HostViewModel(defaults: makeDefaults())
+        let resolver = LocalDnsModel()
+        model.sections = [HostViewSection(model: model, sectionModel: resolver)]
+        for host in ["localhost", "demo.LOCALHOST.", "printer", "server.local", "router.home.arpa",
+                     "127.0.0.2", "[::1]", "[::ffff:127.0.0.1]", "192.168.2.5", "10.1.0.1",
+                     "172.31.1.1", "169.254.0.1", "[fe80::1]", "[fd00::2]"] {
+            let url = try XCTUnwrap(CachedLookupPolicy.inputURL(host), host)
+            resolver.latestQueriedUrl = url
+            _ = try resolver.configure(addresses: ["127.0.0.1"])
+            XCTAssertNil(HostBasicLookup(url: url, tools: [resolver], visible: model.visibleSections,
+                                         preferences: .init()), host)
+        }
+        for host in ["localhost.example.net", "172.32.0.1", "[2001:db8::1]"] {
+            XCTAssertFalse(HostBasicLookup.isLocalTarget(try XCTUnwrap(CachedLookupPolicy.inputURL(host))), host)
+        }
+    }
+
     func testDelayedOfferRechecksTheOriginalResultsAfterFiltering() async throws {
         let model = try HostViewModel(defaults: makeDefaults())
-        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("localhost"))
-        let resolver = LocalDnsModel()
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("example.net"))
+        let resolver = HostToolLookupSpy()
         let parser = UrlParsedModel()
         model.sections = [resolver, parser].map { HostViewSection(model: model, sectionModel: $0) }
         await model.query(url: address)

@@ -17,8 +17,101 @@ final class CloudKitCreditLedgerTests: XCTestCase {
         _ = try await storage.accountToken()
         _ = try await storage.apply(.grant(id: "purchase:contract-test", amount: 100, revoked: false, date: .now))
         _ = try await storage.apply(.reserve(id: "lookup:contract-test", amount: 1, date: .now))
+        _ = try await storage.purchaseRequests(.claim("test.credits.tier1", WalletPurchaseRequest()))
         let writtenSchema = try await database.storedSchema()
         XCTAssertEqual(writtenSchema, contract.recordTypes, "Update the release contract and deploy new fields before publishing")
+    }
+
+    func testConcurrentCheckoutsShareOneRequestWithoutChangingWalletOrHistory() async throws {
+        let database = FakeCreditRecordDatabase()
+        let first = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        let other = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        let claimKey = try await first.accountToken().uuidString + ".credits.tier1"
+        let request = WalletPurchaseRequest()
+        let competing = WalletPurchaseRequest()
+        await database.conflictNextSave()
+        async let left = first.purchaseRequests(.claim(claimKey, request))
+        async let right = other.purchaseRequests(.claim(claimKey, competing))
+        let (firstResult, otherResult) = try await (left, right)
+        let winner = try XCTUnwrap(firstResult[claimKey])
+        XCTAssertEqual(otherResult[claimKey], winner)
+        XCTAssertTrue([request.id, competing.id].contains(winner.id))
+
+        let pending = try await first.purchaseRequests(.pending(claimKey, winner.id))
+        XCTAssertEqual(try XCTUnwrap(pending[claimKey]).phase, .awaitingApproval)
+        let reopened = try await other.purchaseRequests(.claim(claimKey, WalletPurchaseRequest()))
+        XCTAssertEqual(reopened, pending)
+        let separate = try await other.purchaseRequests(.claim(claimKey + ".other", WalletPurchaseRequest()))
+        XCTAssertEqual(separate.count, 2)
+        _ = try await first.purchaseRequests(.release(claimKey, winner.id))
+
+        let next = WalletPurchaseRequest()
+        _ = try await other.purchaseRequests(.claim(claimKey, next))
+        let stale = try await first.purchaseRequests(.release(claimKey, winner.id))
+        XCTAssertEqual(stale[claimKey], next)
+        let delayed = try await first.purchaseRequests(.pending(claimKey, winner.id))
+        XCTAssertEqual(delayed[claimKey], next)
+        let balance = try await first.snapshot()
+        let history = try await first.spendingHistory()
+        XCTAssertEqual(balance.balance, 0)
+        XCTAssertEqual(balance.revision, 0)
+        XCTAssertTrue(history.isEmpty)
+    }
+
+    func testCheckoutRequiresConfirmedSaveEvenIfTheResponseIsLost() async throws {
+        let database = FakeCreditRecordDatabase()
+        let storage = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        let claimKey = try await storage.accountToken().uuidString + ".credits.monthly"
+        let request = WalletPurchaseRequest()
+        await database.failNextSave()
+        do {
+            _ = try await storage.purchaseRequests(.claim(claimKey, request))
+            XCTFail("A failed write must not authorize a purchase")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .networkConnectionLost)
+        }
+        await database.dropNextResponse()
+        let confirmed = try await storage.purchaseRequests(.claim(claimKey, request))
+        XCTAssertEqual(confirmed[claimKey], request)
+        await database.dropNextResponse()
+        let released = try await storage.purchaseRequests(.release(claimKey, request.id))
+        XCTAssertTrue(released.isEmpty)
+    }
+
+    func testCancelledAndExpiredClaimsCannotBeRevivedByLateApprovalCallbacks() {
+        let request = WalletPurchaseRequest()
+        let claimKey = "wallet.credits.monthly"
+        let claim = PurchaseRequestUpdate.claim(claimKey, request).applying(to: [:])
+        let pending = PurchaseRequestUpdate.pending(claimKey, request.id)
+        let cancelled = PurchaseRequestUpdate.release(claimKey, request.id).applying(to: claim)
+        XCTAssertTrue(pending.applying(to: cancelled).isEmpty)
+        let approval = pending.applying(to: claim)
+        let afterSheet = request.start.addingTimeInterval(601)
+        XCTAssertTrue(PurchaseRequestUpdate.read.applying(to: claim, at: afterSheet).isEmpty)
+        XCTAssertEqual(PurchaseRequestUpdate.read.applying(to: approval, at: afterSheet), approval)
+        let deadline = request.start.addingTimeInterval(86400)
+        XCTAssertTrue(PurchaseRequestUpdate.read.applying(to: approval, at: deadline).isEmpty)
+        XCTAssertTrue(pending.applying(to: approval, at: deadline).isEmpty)
+    }
+
+    func testOnlyAnExistingUnrevokedGrantCanConfirmAnAnnualPurchase() async throws {
+        let database = FakeCreditRecordDatabase()
+        let storage = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        let id = "subscription:42:0"
+        let beforePurchase = try await storage.hasGrant(id: id)
+        XCTAssertFalse(beforePurchase)
+        let purchase = CreditLedgerMutation.grant(id: id, amount: 12000, revoked: false, date: .now)
+        let grant = try await storage.apply(purchase)
+        XCTAssertTrue(grant.changed)
+        let reopened = CloudKitCreditLedgerStorage(environment: "Sandbox", database: database)
+        let duplicate = try await reopened.apply(purchase)
+        XCTAssertFalse(duplicate.changed)
+        XCTAssertEqual(duplicate.revision, grant.revision)
+        let afterPurchase = try await reopened.hasGrant(id: id)
+        XCTAssertTrue(afterPurchase)
+        _ = try await storage.apply(.grant(id: id, amount: 12000, revoked: true, date: .now))
+        let afterRefund = try await reopened.hasGrant(id: id)
+        XCTAssertFalse(afterRefund)
     }
 
     func testCloudKitDiagnosticsIncludeNestedCodesWithoutPrivateErrorDetails() {
@@ -311,15 +404,20 @@ extension CloudKitCreditLedgerTests {
 }
 
 /// Models atomic saves and optimistic concurrency without a live iCloud account.
-private actor FakeCreditRecordDatabase: CreditRecordDatabase {
+actor FakeCreditRecordDatabase: CreditRecordDatabase {
     private var records = [CKRecord.ID: CKRecord]()
     private var versions = [CKRecord.ID: Int]()
     private var readVersions = [ObjectIdentifier: Int]()
     private var account = CKRecord.ID(recordName: "first-account")
     private var shouldDropResponse = false
-    private var shouldFailSave = false
+    private var failedSavesRemaining = 0
     private var shouldConflict = false
     private var historyError: CKError?
+    private var beforeRead: (@Sendable (String) async throws -> Void)?
+
+    func setBeforeRead(_ hook: (@Sendable (String) async throws -> Void)?) {
+        beforeRead = hook
+    }
 
     func failNextHistory(_ error: CKError) {
         historyError = error
@@ -340,7 +438,7 @@ private actor FakeCreditRecordDatabase: CreditRecordDatabase {
 
     func ensureZone(_: CKRecordZone.ID) async throws {}
     func dropNextResponse() { shouldDropResponse = true }
-    func failNextSave() { shouldFailSave = true }
+    func failNextSave(count: Int = 1) { failedSavesRemaining = count }
     func conflictNextSave() { shouldConflict = true }
 
     func storedSchema() throws -> [String: [String: String]] {
@@ -362,6 +460,7 @@ private actor FakeCreditRecordDatabase: CreditRecordDatabase {
     }
 
     func record(_ id: CKRecord.ID) async throws -> CKRecord? {
+        try await beforeRead?(id.recordName)
         guard let saved = records[id] else { return nil }
         let copy = clone(saved)
         readVersions[ObjectIdentifier(copy)] = versions[id]
@@ -369,8 +468,8 @@ private actor FakeCreditRecordDatabase: CreditRecordDatabase {
     }
 
     func saveAtomically(_ batch: [CKRecord]) async throws {
-        if shouldFailSave {
-            shouldFailSave = false
+        if failedSavesRemaining > 0 {
+            failedSavesRemaining -= 1
             throw URLError(.networkConnectionLost)
         }
         if shouldConflict {
