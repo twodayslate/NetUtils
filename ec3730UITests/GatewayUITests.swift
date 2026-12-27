@@ -17,7 +17,7 @@ final class GatewayUITests: XCTestCase {
         try await purchases.buyProduct(identifier: "whois.onetime")
         try await purchases.buyProduct(identifier: "googlewebrisk.onetime")
 
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         configureDeveloperKey(for: app)
         app.launchArguments = ["UI-Testing"]
         app.launch()
@@ -75,7 +75,7 @@ final class GatewayUITests: XCTestCase {
         defer { purchases.clearTransactions() }
         try await purchases.buyProduct(identifier: "googlewebrisk.onetime")
 
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         configureDeveloperKey(for: app)
         app.launchArguments = ["UI-Testing", "-hostviewmodel.hidden",
                                #"("Simple IP Lookup", "WHOIS", "DNS", "Reputation", "Contacts", "Geolocation", "Website Categorization", "NSFW Check", "Parse URL")"#]
@@ -114,7 +114,7 @@ final class GatewayUITests: XCTestCase {
         purchases.disableDialogs = true
         defer { purchases.clearTransactions() }
         try await purchases.buyProduct(identifier: "googlewebrisk.onetime")
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         app.launchEnvironment["NETUTILS_GATEWAY_DEVELOPER_KEY"] = ""
         app.launchArguments = ["UI-Testing", "-hostviewmodel.hidden",
                                #"("Simple IP Lookup", "WHOIS", "DNS", "Reputation", "Contacts", "Geolocation", "Website Categorization", "NSFW Check", "Parse URL")"#]

@@ -4,7 +4,7 @@ import XCTest
 final class CloudflareFamilyDNSUITests: XCTestCase {
     func testLiveHostChecksAndSavedResult() {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         app.launchArguments += ["UI-Testing"]
 
         addUIInterruptionMonitor(withDescription: "Optional location permission") { alert in

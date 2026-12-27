@@ -74,6 +74,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     private static var usageStore: NSPersistentCloudKitContainer? = {
         let container = NSPersistentCloudKitContainer(name: "NetUtilsCoreData")
+        container.configureUITestStorageIfRequested()
         for persistentStoreDescription in container.persistentStoreDescriptions {
             persistentStoreDescription.setOption(true as NSNumber, forKey: NSPersistentHistoryTrackingKey)
             persistentStoreDescription.setOption(true as NSNumber, forKey: NSPersistentStoreRemoteChangeNotificationPostOptionKey)

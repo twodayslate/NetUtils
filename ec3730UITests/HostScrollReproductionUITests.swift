@@ -7,7 +7,7 @@ final class HostScrollReproductionUITests: XCTestCase {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro", "Host-Scroll-All-Cards", "-host.onboarding.goal", "research"]
         app.launch()
         let guide = app.buttons["host-companion-guide"]
@@ -92,7 +92,7 @@ final class HostScrollReproductionUITests: XCTestCase {
     func testExpandingTheSameGuidePagePreservesManualScroll() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro", "Host-Scroll-All-Cards", "-host.onboarding.goal", "research"]
         app.launch()
         let guide = app.buttons["host-companion-guide"]
@@ -133,7 +133,7 @@ final class HostScrollReproductionUITests: XCTestCase {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro", "Host-Scroll-All-Cards", "-host.onboarding.goal", "research"]
         app.launch()
         let next = app.buttons["host-companion-next"]
@@ -175,7 +175,7 @@ final class HostScrollReproductionUITests: XCTestCase {
 
     func testResultsScrollBehindBottomBars() {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro"]
         app.launch()
         let finishOnboarding = app.buttons["host-finish-onboarding"]
@@ -221,7 +221,7 @@ final class HostScrollReproductionUITests: XCTestCase {
 
     func testPlainResultRowCopy() {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro"]
         app.launch()
         let finishOnboarding = app.buttons["host-finish-onboarding"]
@@ -242,7 +242,7 @@ final class HostScrollReproductionUITests: XCTestCase {
 
     func testExpandedResultsRefreshWhileEditing() {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro", "Host-Scroll-All-Cards"]
         app.launch()
         let finishOnboarding = app.buttons["host-finish-onboarding"]
@@ -262,7 +262,7 @@ final class HostScrollReproductionUITests: XCTestCase {
 
     func testToolHeaderCopyAndFocus() {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro"]
         app.launch()
         let finishOnboarding = app.buttons["host-finish-onboarding"]
@@ -284,7 +284,7 @@ final class HostScrollReproductionUITests: XCTestCase {
 
     func testCardAndNestedGroupExpansion() {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro"]
         app.launch()
         let finishOnboarding = app.buttons["host-finish-onboarding"]
@@ -312,7 +312,7 @@ final class HostScrollReproductionUITests: XCTestCase {
     func testAllExpandedCardsToBottomAndBack() {
         executionTimeAllowance = 600
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro", "Host-Scroll-All-Cards"]
         app.launch()
         let finishOnboarding = app.buttons["host-finish-onboarding"]
@@ -348,7 +348,7 @@ final class HostScrollReproductionUITests: XCTestCase {
 
     func testDiscoveryFastScrolling() {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         app.launchArguments = ["UI-Testing", "Host-Scroll-Repro"]
         app.launch()
         let finishOnboarding = app.buttons["host-finish-onboarding"]
