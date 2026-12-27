@@ -5,15 +5,19 @@ import Observation
 @Observable
 final class ScheduledQueryStore {
     static let shared = ScheduledQueryStore()
-    nonisolated static var storageURL: URL {
-        URL.applicationSupportDirectory.appending(path: "ScheduledQueries/queries-v1.json")
+    nonisolated static var storageURL: URL? {
+        #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("UI-Testing") { return nil }
+        #endif
+        return URL.applicationSupportDirectory.appending(path: "ScheduledQueries/queries-v1.json")
     }
 
     private(set) var queries: [ScheduledQuery]
     private(set) var runningID: UUID?
     var backgroundSchedulingUnavailable = false
     private(set) var storageUnavailable = false
-    private let storageURL: URL
+    // A nil URL keeps UI fixtures editable in memory without scheduling or running them.
+    private let storageURL: URL?
     private let execute: @MainActor (ScheduledQuery) async -> ScheduledQuery.RunResult
     private let notify: @MainActor (ScheduledQuery) async -> Void
     private let scheduleBackground: @MainActor ([ScheduledQuery]) -> Void
@@ -24,7 +28,7 @@ final class ScheduledQueryStore {
     private var wakeTimer: Timer?
     private var isActive = false
 
-    init(storageURL: URL = ScheduledQueryStore.storageURL,
+    init(storageURL: URL? = ScheduledQueryStore.storageURL,
          execute: @escaping @MainActor (ScheduledQuery) async -> ScheduledQuery.RunResult = { await ScheduledQueryRunner.run($0) },
          notify: @escaping @MainActor (ScheduledQuery) async -> Void = { await ScheduledQueryNotifications.shared.sendResult(for: $0) },
          scheduleBackground: @escaping @MainActor ([ScheduledQuery]) -> Void = { LocalQueryScheduler.submit($0) },
@@ -36,6 +40,10 @@ final class ScheduledQueryStore {
         self.scheduleBackground = scheduleBackground
         self.updateReminders = updateReminders
         self.beginForegroundExecution = beginForegroundExecution
+        guard let storageURL else {
+            queries = []
+            return
+        }
         do {
             queries = try JSONDecoder().decode([ScheduledQuery].self, from: Data(contentsOf: storageURL))
             // Apply before the first foreground or background wake, even if storage is read-only.
@@ -89,6 +97,7 @@ final class ScheduledQueryStore {
     }
 
     func runDueQueries(now: Date = .now) async -> Bool {
+        guard storageURL != nil else { return true }
         guard !Task.isCancelled else { return false }
         if let worker { return await worker.value }
         let startedInForeground = isActive
@@ -143,6 +152,10 @@ final class ScheduledQueryStore {
     }
 
     private func persist(_ updated: [ScheduledQuery]) -> Bool {
+        guard let storageURL else {
+            queries = updated
+            return true
+        }
         do {
             var directory = storageURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
@@ -162,6 +175,7 @@ final class ScheduledQueryStore {
     }
 
     private func reschedule() {
+        guard storageURL != nil else { return }
         scheduleBackground(queries)
         reminderUpdate = updateReminders(queries)
         wakeTimer?.invalidate()

@@ -37,7 +37,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         #endif
 
         StoreKitModel.shared.start()
-        LocalQueryScheduler.register()
+        if ScheduledQueryStore.storageURL != nil { LocalQueryScheduler.register() }
         UNUserNotificationCenter.current().delegate = ScheduledQueryNotifications.shared
 
         SimpleAppIcon.allIcons.insert(.dark)
@@ -51,7 +51,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func handleUITests() {
         if ProcessInfo.processInfo.arguments.contains("UI-Testing") {
-            try? FileManager.default.removeItem(at: ScheduledQueryStore.storageURL)
             UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
             UserDefaults.standard.dictionaryRepresentation().keys.forEach(UserDefaults.standard.removeObject(forKey:))
             UserDefaults.standard.synchronize()

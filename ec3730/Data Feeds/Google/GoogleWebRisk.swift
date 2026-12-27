@@ -9,7 +9,6 @@
 import CloudKit
 import CoreData
 import Foundation
-import KeychainAccess
 import UIKit
 
 final class GoogleWebRisk: DataFeedSingleton, DataFeedPurchaseProtocol {
@@ -18,23 +17,13 @@ final class GoogleWebRisk: DataFeedSingleton, DataFeedPurchaseProtocol {
     var webpage: URL = .init(string: "https://cloud.google.com/web-risk/")!
 
     var userKey: String? {
-        didSet {
-            let keychian = Keychain().synchronizable(true)
-            if let key = userKey {
-                try? keychian.set(key, key: UserDefaults.NetUtils.Keys.keyFor(dataFeed: self))
-            } else {
-                try? keychian.remove(UserDefaults.NetUtils.Keys.keyFor(dataFeed: self))
-            }
-        }
+        didSet { storedAPIKey = userKey }
     }
 
     static var current: GoogleWebRisk = {
-        let retVal = GoogleWebRisk()
-        let keychian = Keychain().synchronizable(true)
-        if let key = try? keychian.get(UserDefaults.NetUtils.Keys.keyFor(dataFeed: retVal)) {
-            retVal.userKey = key
-        }
-        return retVal
+        let feed = GoogleWebRisk()
+        if let key = feed.storedAPIKey { feed.userKey = key }
+        return feed
     }()
 
     static var session = URLSession.shared
