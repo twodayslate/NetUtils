@@ -4,6 +4,7 @@ struct CopyCellTypeView: View {
     @Environment(\.informationBackground) private var informationBackground
     var type: CopyCellType
     var backgroundColor: Color?
+    var willShare: (() -> Void)?
     @State private var shouldShare: Bool = false
     @State var expanded: Bool = true
 
@@ -54,8 +55,8 @@ struct CopyCellTypeView: View {
                     })
                 }
                 Button(action: {
+                    willShare?()
                     shouldShare.toggle()
-
                 }, label: {
                     Label("Share", systemImage: "square.and.arrow.up")
                 })

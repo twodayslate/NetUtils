@@ -144,7 +144,7 @@ class HostViewModel: ObservableObject {
             // One-off results are visible until the next personal lookup, but never
             // become scheduled, enabled or part of the next estimate.
             let added = extra.map { HostViewSection(model: self, sectionModel: $0, isAdditional: true) }
-            return added + visibleSections.filter { !extra.contains($0.sectionModel) }
+            return added + movableSections(inReplay: false)
         }
         guard !hasPersonalLookup, !previewingTools, let replaySections else { return visibleSections }
         let results = Dictionary(uniqueKeysWithValues: replaySections.map { ($0.sectionModel.service.name, $0.sectionModel) })
@@ -239,20 +239,26 @@ class HostViewModel: ObservableObject {
         }
     }
 
-    func moveVisibleTool(_ name: String, by offset: Int, inReplay: Bool = false) {
-        let visible = inReplay ? visibleReplaySections : visibleSections
-        let sourceSections = inReplay ? replaySections ?? [] : sections
-        guard let index = visible.firstIndex(where: { $0.sectionModel.service.name == name }),
-              visible.indices.contains(index + offset),
-              let source = sourceSections.firstIndex(of: visible[index]),
-              let destination = sourceSections.firstIndex(of: visible[index + offset]) else { return }
+    /// An additional result is pinned above the list and replaces its saved tool for this lookup.
+    func movableSections(inReplay: Bool) -> [HostViewSection] {
+        if inReplay { return visibleReplaySections }
+        guard let extra = basicLookup?.results, !extra.isEmpty else { return visibleSections }
+        return visibleSections.filter { !extra.contains($0.sectionModel) }
+    }
 
-        // Swap visible neighbors while keeping hidden tools in their existing slots.
-        if inReplay {
-            replaySections?.swapAt(source, destination)
-        } else {
-            sections.swapAt(source, destination)
-        }
+    func moveVisibleTool(_ name: String, by offset: Int, inReplay: Bool = false) {
+        var visible = movableSections(inReplay: inReplay)
+        guard offset != 0, let index = visible.firstIndex(where: { $0.sectionModel.service.name == name }),
+              visible.indices.contains(index + offset) else { return }
+
+        // A drag can cross multiple rows. Keep hidden and temporarily replaced tools in their slots.
+        var ordered = inReplay ? replaySections ?? [] : sections
+        let movable = Set(visible)
+        let slots = ordered.indices.filter { movable.contains(ordered[$0]) }
+        let moved = visible.remove(at: index)
+        visible.insert(moved, at: index + offset)
+        for (slot, section) in zip(slots, visible) { ordered[slot] = section }
+        if inReplay { replaySections = ordered } else { sections = ordered }
     }
 
     private func orderedTools(_ tools: [HostSectionModel],

@@ -437,6 +437,40 @@ final class WhoisXMLHostTests: XCTestCase {
     }
 
     @MainActor
+    func testMovingResultsSkipsTheToolReplacedByAnAdditionalCheck() async throws {
+        let recorder = mockCertificateLookup()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = HostViewModel(defaults: defaults)
+        let resolver = LocalDnsModel()
+        let saved = WhoisXMLLookupSectionModel(api: .sslCertificates)
+        let parser = UrlParsedModel()
+        model.sections = [resolver, saved, parser].map { HostViewSection(model: model, sectionModel: $0) }
+        let address = try XCTUnwrap(CachedLookupPolicy.inputURL("localhost"))
+        let basic = HostToolPreferences(rawValue: #"{"sslCertificates":{"enabled":"0"}}"#)
+        await model.query(url: address, toolOverrides: basic)
+        let lookup = try XCTUnwrap(model.basicLookup)
+        let certificate = try XCTUnwrap(lookup.recommendation(for: .troubleshoot))
+        try await lookup.run(certificate, quotedCost: 40)
+        XCTAssertEqual(model.personalResults.map(\.sectionModel), [certificate.model, resolver, parser])
+        XCTAssertEqual(model.movableSections(inReplay: false).map(\.sectionModel), [resolver, parser])
+
+        model.moveVisibleTool(saved.service.name, by: -1)
+        XCTAssertEqual(model.sections.map(\.sectionModel), [resolver, saved, parser])
+        model.moveVisibleTool(resolver.service.name, by: 1)
+        XCTAssertEqual(model.personalResults.map(\.sectionModel), [certificate.model, parser, resolver])
+        XCTAssertTrue(model.personalResults.first?.sectionModel === certificate.model)
+        XCTAssertTrue(model.sections[1].sectionModel === saved)
+        XCTAssertEqual(defaults.stringArray(forKey: HostViewModel.orderKey),
+                       [parser.service.name, saved.service.name, resolver.service.name])
+
+        await model.query(url: address, toolOverrides: basic)
+        XCTAssertEqual(model.movableSections(inReplay: false).map(\.sectionModel), [parser, saved, resolver])
+        XCTAssertEqual(recorder.requests.count, 2, "Only the confirmed check should contact the provider")
+    }
+
+    @MainActor
     func testLegacyConversionDuringPreflightRequiresANewQuote() async throws {
         let catalog = Bundle(for: Self.self).url(forResource: "Store", withExtension: "storekit")
         let session = try SKTestSession(contentsOf: XCTUnwrap(catalog))

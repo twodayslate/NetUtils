@@ -12,9 +12,11 @@ After the guide, **More checks** on a successful basic lookup offers a single ad
 
 The automatic prompt waits for StoreKit to finish checking purchase history, including credit packs. It opens after the first eligible lookup for users without purchase history, a pending purchase or a personal WhoisXML key. If the wallet is unavailable, any unexpired purchase request on the device pauses automatic offers until the wallet is identified or the request expires.
 
-Opening **Lookup Credits** cancels a queued offer. Before presenting, Host checks that at least one qualifying result from the lookup is still visible. An interrupted offer stays due for the next eligible lookup. Users can open **More checks** manually while history loads. Closing it with **Not now** or a swipe defers it for three more eligible lookups. Reopening it manually starts the same interval. The countdown is stored locally across launches.
+Opening **Lookup Credits**, **Focus**, **Share** or the **Disable Tool** confirmation cancels the automatic offer for that lookup. Before presenting, Host checks that at least one qualifying result from the lookup is still visible. An interrupted offer stays due for the next eligible lookup. Users can open **More checks** manually while history loads. Closing it with **Not now** or a swipe defers it for three more eligible lookups. Reopening it manually starts the same interval. The countdown is stored locally across launches.
 
 Turning off paid tools for one lookup also qualifies. When paid defaults return, the plus button beside the domain reopens **More checks** for the completed lookup. The credit indicator continues to show the next lookup’s estimate.
+
+Additional results stay pinned above the regular results until the next personal lookup. Moving or dragging a regular tool skips pinned results and preserves the saved positions of hidden tools and any tools temporarily replaced by additional results.
 
 Purchasing credits keeps the selected tools and domain intact. Only a separate confirmation runs the selected check at the displayed maximum credit cost. If a legacy purchase converts to credits and the check would exceed that maximum, NetUtils stops before reserving credits or sending the paid request. The user can review the new price and confirm again. The extra result appears with the basic results and in history. It stays out of future lookups and schedules unless the user enables that tool.
 

@@ -33,14 +33,7 @@ class EC3730UITests: XCTestCase {
         app.resetAuthorizationStatus(for: .location)
         XCUIDevice.shared.orientation = .portrait
         if name.contains("testScheduledQueryCapturesSettingsCanBePausedAndHasNotificationControl") {
-            do {
-                let session = try SKTestSession(configurationFileNamed: "Store")
-                session.disableDialogs = true
-                session.clearTransactions()
-                localStoreKitSession = session
-            } catch {
-                XCTFail("Could not configure local StoreKit: \(error)")
-            }
+            startEmptyStore()
         }
         app.launch()
         // An open Duo display can be wider than tall even in the portrait device orientation.
@@ -53,6 +46,17 @@ class EC3730UITests: XCTestCase {
         localStoreKitSession?.resetToDefaultState()
         localStoreKitSession = nil
         super.tearDown()
+    }
+
+    private func startEmptyStore() {
+        do {
+            let session = try SKTestSession(configurationFileNamed: "Store")
+            session.disableDialogs = true
+            session.clearTransactions()
+            localStoreKitSession = session
+        } catch {
+            XCTFail("Could not configure local StoreKit: \(error)")
+        }
     }
 
     func testHostOnboardingGoalTailorsTheGuideAndSurvivesRelaunch() {
@@ -1125,8 +1129,9 @@ class EC3730UITests: XCTestCase {
     }
 
     private func launchHostWithURLParsing(includeReputation: Bool = false, dnsOnly: Bool = false,
-                                          discoveryOnly: Bool = false) {
+                                          discoveryOnly: Bool = false, emptyPurchaseHistory: Bool = false) {
         app.terminate()
+        if emptyPurchaseHistory { startEmptyStore() }
         // Most flows need only local URL parsing. The pricing test adds one hosted tool.
         var excludedTools = ["Simple IP Lookup", "Free WHOIS", "WHOIS", "DNS", "Reputation", "Contacts", "Geolocation",
                              "Website Categorization", "Google Web Risk Lookup API", "NSFW Check", "Domain Availability",
@@ -1325,7 +1330,7 @@ class EC3730UITests: XCTestCase {
 
     func testHostMoreChecksRepeatsAfterThreeBasicLookups() {
         app.launchArguments += ["-host.onboarding.completed", "YES", "-host.onboarding.goal", "troubleshoot"]
-        launchHostWithURLParsing(dnsOnly: true)
+        launchHostWithURLParsing(dnsOnly: true, emptyPurchaseHistory: true)
         let field = app.textFields["URL"]
         let query = app.buttons["host-query-submit"]
         let more = app.buttons["host-limited-data-warning"]
@@ -1391,15 +1396,34 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(question.waitForExistence(timeout: 4))
     }
 
-    func testHostHidingLastResultSuppressesDelayedCheckOffer() {
+    private func openBasicResultMenuBeforeOffer() {
         app.launchArguments += ["-host.onboarding.completed", "YES", "-host.onboarding.goal", "troubleshoot",
                                 "Host-Delayed-Checks"]
-        launchHostWithURLParsing(dnsOnly: true)
+        launchHostWithURLParsing(dnsOnly: true, emptyPurchaseHistory: true)
         let field = app.textFields["URL"]
         field.tap()
         field.typeText("localhost")
         app.buttons["host-query-submit"].tap()
         app.otherElements["host-tool-Simple IP Lookup"].press(forDuration: 1)
+    }
+
+    func testHostFocusCancelsDelayedCheckOfferUntilNextLookup() {
+        openBasicResultMenuBeforeOffer()
+        app.buttons["Focus"].firstMatch.tap()
+        let focused = app.navigationBars["Simple IP Lookup"]
+        let question = app.staticTexts["host-check-question"]
+        XCTAssertTrue(focused.waitForExistence(timeout: 4))
+        XCTAssertFalse(question.waitForExistence(timeout: 9))
+        XCTAssertTrue(focused.buttons.firstMatch.isHittable)
+        focused.buttons.firstMatch.tap()
+        XCTAssertFalse(question.waitForExistence(timeout: 2))
+
+        app.buttons["host-query-submit"].tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 12), "An interrupted offer should still be due")
+    }
+
+    func testHostHidingLastResultSuppressesDelayedCheckOffer() {
+        openBasicResultMenuBeforeOffer()
         app.buttons["Hide Tool"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["All Tools Hidden"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.staticTexts["host-check-question"].waitForExistence(timeout: 9))
@@ -1407,7 +1431,7 @@ class EC3730UITests: XCTestCase {
 
     private func runOneTimeBasicLookup() {
         app.launchArguments += ["-host.onboarding.completed", "YES", "-host.onboarding.goal", "troubleshoot"]
-        launchHostWithURLParsing(includeReputation: true, dnsOnly: true)
+        launchHostWithURLParsing(includeReputation: true, dnsOnly: true, emptyPurchaseHistory: true)
         let field = app.textFields["URL"]
         let query = app.buttons["host-query-submit"]
         let more = app.buttons["host-limited-data-warning"]

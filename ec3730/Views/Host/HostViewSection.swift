@@ -83,6 +83,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
     @ObservedObject private var store = StoreKitModel.shared
     @Environment(\.hostUsesFreeCache) private var usesFreeCache
     private var rendersContent = true
+    private var willPresent: (() -> Void)?
     let isReplay: Bool
     let isAdditional: Bool
 
@@ -100,9 +101,10 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
         "\(Self.self).isExpanded." + model.service.name
     }
 
-    var listHeader: Self {
+    func listHeader(willPresent: @escaping () -> Void) -> Self {
         var header = self
         header.rendersContent = false
+        header.willPresent = willPresent
         return header
     }
 
@@ -156,7 +158,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                                   })
                               }
 
-                              let visible = isReplay ? model.visibleReplaySections : model.visibleSections
+                              let visible = model.movableSections(inReplay: isReplay)
                               if !isAdditional, let index = visible.firstIndex(of: self) {
                                   if index > 0 {
                                       Button(action: {
@@ -188,6 +190,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                               }
                               if !isReplay, !isAdditional {
                                   Button(role: .destructive, action: {
+                                      willPresent?()
                                       showDisableConfirmation = true
                                   }, label: {
                                       Label("Disable Tool", systemImage: "power")
@@ -195,6 +198,7 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                               }
                               if !sectionModel.content.isEmpty, canQuery || isAdditional {
                                   Button(action: {
+                                      willPresent?()
                                       withAnimation {
                                           focused.toggle()
                                       }
@@ -208,7 +212,10 @@ struct HostViewSection: View, Equatable, Identifiable, Hashable {
                               }, label: {
                                   Label("Copy", systemImage: "doc.on.doc")
                               }).disabled(sectionModel.dataToCopy == nil)
-                              Button(action: { shouldShare.toggle() }, label: {
+                              Button(action: {
+                                  willPresent?()
+                                  shouldShare = true
+                              }, label: {
                                   Label("Share", systemImage: "square.and.arrow.up")
                               }).disabled(sectionModel.dataToCopy == nil)
                           })
