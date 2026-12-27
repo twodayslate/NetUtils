@@ -180,6 +180,6 @@ jobs:
           include-hidden-files: true
           path: |
             .build/*.log
-            .build/CreditTests.xcresult
+            .build/Credit*.xcresult
             .build/CloudKit/*.ckdb
           if-no-files-found: ignore
