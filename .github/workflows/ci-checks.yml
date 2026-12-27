@@ -1,11 +1,8 @@
 name: CI checks
 
 on:
+  # Schema inputs span the Xcode project, models and configuration.
   pull_request:
-    paths:
-      - .github/workflows/ci-checks.yml
-      - .github/workflows/testflight.yml
-      - Scripts/CI/**
   workflow_call:
 
 permissions:
@@ -24,6 +21,7 @@ jobs:
           docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color \
             -ignore '^unexpected key "queue" for "concurrency" section\.'
           bash -n Scripts/CI/prepare-xcode.sh
+          bash -n Scripts/CI/test-credits.sh
       - name: Test CloudKit schema generation and deployment guards
         run: |
           python3 -B -m unittest discover -s Scripts/CI -p 'test_*.py'

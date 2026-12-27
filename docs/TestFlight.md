@@ -2,9 +2,15 @@
 
 The `TestFlight` GitHub Actions workflow archives and uploads NetUtils whenever
 `master` is pushed. It can also be run manually against `master`. Pull requests
-do not trigger this workflow. The separate `CI checks` workflow validates
-changes to the CI scripts and workflows on Ubuntu. TestFlight runs the same
-checks before publishing.
+do not trigger this workflow. The separate `CI checks` workflow validates the
+workflows, CI scripts, export plist and CloudKit schema on Ubuntu for every
+pull request. TestFlight runs the same checks before publishing.
+
+The `App tests` workflow runs the Core Data, credit ledger and StoreKit tests
+on a GitHub-hosted Mac for every PR. It uses the same `Scripts/CI/test-credits.sh`
+command as publishing. It has read-only access to the repository and no
+deployment environment. Only the publishing workflow deploys the schema,
+signs the archive and uploads the build.
 
 Publishing uses GitHub's `xcode-27` hosted Mac with Xcode 27.3. No self-hosted
 runner is required. Concurrent releases are serialized so an upload is not
