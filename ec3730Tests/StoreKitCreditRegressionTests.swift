@@ -5,10 +5,10 @@ import StoreKitTest
 import XCTest
 @testable import ec3730
 
-final class StoreKitCreditRegressionTests: XCTestCase {
-    private var session: SKTestSession!
-    private let service = UUID().uuidString
-    private lazy var device = PendingPurchaseStore(service: service)
+class StoreKitCreditTestCase: XCTestCase {
+    var session: SKTestSession!
+    let service = UUID().uuidString
+    lazy var device = PendingPurchaseStore(service: service)
 
     override func setUpWithError() throws {
         let bundle = Bundle(for: Self.self)
@@ -27,8 +27,8 @@ final class StoreKitCreditRegressionTests: XCTestCase {
     }
 
     @MainActor
-    private func makeStore(storage: (any CreditLedgerStorage)? = nil, defaults: UserDefaults? = nil,
-                           pendingStore: PendingPurchaseStore? = nil) throws -> StoreKitModel {
+    func makeStore(storage: (any CreditLedgerStorage)? = nil, defaults: UserDefaults? = nil,
+                   pendingStore: PendingPurchaseStore? = nil) throws -> StoreKitModel {
         let session = try XCTUnwrap(session)
         let defaults = try XCTUnwrap(defaults ?? UserDefaults(suiteName: UUID().uuidString))
         // Create Xcode transactions through StoreKitTest while retaining the
@@ -44,7 +44,9 @@ final class StoreKitCreditRegressionTests: XCTestCase {
                                  return .success(.verified(transaction))
                              })
     }
+}
 
+final class StoreKitCreditRegressionTests: StoreKitCreditTestCase {
     @MainActor
     func testPurchaseHistoryStaysUnknownUntilConsumablePacksHaveBeenChecked() async throws {
         let first = try makeStore()
@@ -571,7 +573,14 @@ extension StoreKitCreditRegressionTests {
     private func checkMissedUpdate(released: Bool) async throws {
         let ledger = MemoryCreditLedgerStorage()
         let id = "credits.tier1"
-        let original = try await requestPurchase(id, ledger: ledger)
+        // Let the other device finish first even if StoreKitTest takes longer
+        // than the first poll interval. The real timer has its own coverage.
+        let ticks = AsyncStream<Void>.makeStream()
+        defer { ticks.continuation.finish() }
+        let original = try await requestPurchase(id, ledger: ledger, pollDelay: { _ in
+            for await _ in ticks.stream { return }
+            throw CancellationError()
+        })
         let updates = AsyncStream<VerificationResult<Transaction>>.makeStream()
         defer { updates.continuation.finish() }
         original.start(observing: updates.stream)
@@ -592,7 +601,9 @@ extension StoreKitCreditRegressionTests {
         }
         try await waitForFinish(approval)
         XCTAssertTrue(original.hasPendingPurchase)
-        // No Restore, manual refresh, or update on the requesting device.
+        XCTAssertEqual(original.creditBalance, 0)
+        // Trigger one poll without a Restore, manual refresh, or transaction update.
+        ticks.continuation.yield(())
         let deadline = ContinuousClock.now + .seconds(8)
         while original.hasPendingPurchase, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(50))
@@ -730,9 +741,11 @@ extension StoreKitCreditRegressionTests {
     }
 
     @MainActor
-    private func requestPurchase(_ id: String, ledger: MemoryCreditLedgerStorage) async throws -> StoreKitModel {
+    private func requestPurchase(_ id: String, ledger: MemoryCreditLedgerStorage,
+                                 pollDelay: StoreKitModel.PollDelay? = nil) async throws -> StoreKitModel {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
-        let store = StoreKitModel(wallet: CreditWallet(storage: ledger), defaults: defaults, pendingStore: device)
+        let store = StoreKitModel(wallet: CreditWallet(storage: ledger), defaults: defaults,
+                                  pendingStore: device, pollDelay: pollDelay)
         await store.loadProducts()
         await store.refreshEntitlements()
         session.askToBuyEnabled = true
@@ -763,7 +776,7 @@ extension StoreKitCreditRegressionTests {
         let other = CloudKitCreditLedgerStorage(environment: "Xcode", database: database)
         let requests = try await other.purchaseRequests(.read)
         let request = try XCTUnwrap(requests.values.first)
-        XCTAssertTrue(request.awaitingApproval)
+        XCTAssertEqual(request.phase, .awaitingApproval)
         XCTAssertEqual(request.deadline.timeIntervalSince(request.start), 86400, accuracy: 0.001)
         XCTAssertEqual(store.creditBalance, 0)
     }
@@ -833,6 +846,9 @@ extension StoreKitCreditRegressionTests {
         XCTAssertFalse(store.owns(.credits))
         XCTAssertFalse(store.canPurchase(product))
 
+        XCTAssertEqual(store.pendingMessage(for: product.id), String(localized: "Checking your purchase with the App Store."))
+        let remote = await ledger.purchaseRequests(.read)
+        XCTAssertEqual(remote.values.first?.phase, .verifying)
         try await session.setSimulatedError(nil, forAPI: .subscriptionStatus)
         try await store.restore()
         XCTAssertEqual(store.creditBalance, 11000)

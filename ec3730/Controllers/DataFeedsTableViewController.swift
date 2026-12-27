@@ -47,7 +47,7 @@ class PurchaseTableViewController: UITableViewController {
                 case .purchased:
                     didPurchase(product)
                 case .pending:
-                    alert(with: "Your purchase is pending approval.")
+                    if let message = store.pendingMessage(for: product.id) { alert(with: message) }
                 case .cancelled:
                     break
                 }

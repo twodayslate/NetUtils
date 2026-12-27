@@ -36,6 +36,7 @@ final class StoreKitModel: ObservableObject {
     static var shared = StoreKitModel()
 
     typealias Purchase = @MainActor (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult
+    typealias PollDelay = @Sendable (Duration) async throws -> Void
 
     enum PurchaseOutcome {
         case purchased
@@ -53,17 +54,8 @@ final class StoreKitModel: ObservableObject {
     @Published private(set) var creditError: String?
     @Published private(set) var convertedLegacyProducts: Set<String>
 
-    // StoreKit sends approval through transaction updates, but no decline
-    // callback. An unanswered Ask to Buy request expires after 24 hours.
-    private static let pendingKey = "credits.pendingRequests"
-    private static let requestLifetime = WalletPurchaseRequest.approvalLifetime
-    @Published private var sharedRequests = WalletPurchaseRequests()
-    @Published private var pendingRequests: [String: Date]
-    private let pendingStore: PendingPurchaseStore
-    private var loadedRequests = false
-
-    // A history scan can overlap the purchase sheet, before StoreKit returns .pending.
-    private var requesting: (key: String, request: WalletPurchaseRequest)?
+    private let requests: PurchaseRequestCoordinator
+    private var requestChanges: AnyCancellable?
 
     let wallet: CreditWallet
     var creditBalance: Int? {
@@ -72,18 +64,20 @@ final class StoreKitModel: ObservableObject {
 
     private let defaults: UserDefaults
     private let purchaseProduct: Purchase
+    private let pollDelay: PollDelay
     private var walletChanges: AnyCancellable?
     private var appliedGrants = Set<String>()
     private var accountObserver: NSObjectProtocol?
 
     init(wallet: CreditWallet? = nil, defaults: UserDefaults = .standard,
-         pendingStore: PendingPurchaseStore = .shared, purchaseProduct: Purchase? = nil) {
+         pendingStore: PendingPurchaseStore = .shared, pollDelay: PollDelay? = nil, purchaseProduct: Purchase? = nil) {
         self.wallet = wallet ?? CreditWallet()
         self.defaults = defaults
-        self.pendingStore = pendingStore
+        requests = PurchaseRequestCoordinator(wallet: self.wallet, storage: pendingStore, defaults: defaults)
+        self.pollDelay = pollDelay ?? { try await Task.sleep(for: $0) }
         self.purchaseProduct = purchaseProduct ?? Self.purchaseFromAppStore
-        pendingRequests = defaults.dictionary(forKey: Self.pendingKey) as? [String: Date] ?? [:]
         convertedLegacyProducts = Set(defaults.stringArray(forKey: "credits.convertedLegacyProducts") ?? [])
+        requestChanges = requests.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         walletChanges = self.wallet.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in
             self?.objectWillChange.send()
         }
@@ -115,7 +109,9 @@ final class StoreKitModel: ObservableObject {
                 await self.loadProducts()
             }
         }
-        Task { await refreshEntitlements() }
+        // Register the launch snapshot before callers can wait for history or
+        // queue a second refresh. The StoreKit reads themselves stay asynchronous.
+        enqueueRefresh()
         Task { await loadProducts() }
     }
 
@@ -189,64 +185,62 @@ final class StoreKitModel: ObservableObject {
         isProcessing = true
         defer { isProcessing = false }
 
-        // Check the device record even if a purchase starts before the initial refresh.
-        try await loadPendingRequests()
+        try await requests.load()
         let options = try await wallet.purchaseOptions()
         guard let account = wallet.accountToken else { throw CreditError.unavailable }
-        let claimKey = requestKey(product.id, account: account)
-        if let start = pendingRequests[claimKey], start.addingTimeInterval(Self.requestLifetime) > .now {
-            return .pending
-        }
-
-        // A cached balance or a device-local marker cannot serialize two checkouts.
-        let request = WalletPurchaseRequest()
-        let claims = try await updateRequests(.claim(claimKey, request))
-        guard claims[claimKey]?.id == request.id else {
+        guard let checkout = try await requests.begin(product.id, account: account) else {
             await refreshEntitlements()
             return .pending
         }
-        requesting = (claimKey, request)
-        defer { requesting = nil }
+        defer {
+            requests.stopTracking(checkout)
+            monitorPendingDeliveries()
+        }
         do {
             switch try await purchaseProduct(product, options) {
             case let .success(result):
                 let transaction = try result.payloadValue
-                guard matchesPurchase(transaction, product: product) else {
-                    throw DataFeedError.invalidProduct(id: transaction.productID)
-                }
-                // Retrying a pending plan can return a signed success before approval.
-                guard await deliveryStatus(transaction) != .unconfirmed else {
-                    return await recordPendingPurchase()
-                }
-                guard try await reconcile(transaction) else { throw CreditError.accountChanged }
-                // A deferred plan change may return the old plan's transaction.
-                await releaseRequest(claimKey, id: request.id)
-                await refreshEntitlements()
-                return .purchased
+                return try await handleSuccess(transaction, product: product, checkout: checkout)
             case .userCancelled:
-                await releaseRequest(claimKey, id: request.id)
+                await requests.release(checkout)
                 return .cancelled
             case .pending:
-                return await recordPendingPurchase()
+                return await waitForDelivery(checkout)
             @unknown default:
                 throw StoreKitError.unknown
             }
         } catch {
-            await releaseRequest(claimKey, id: request.id)
+            await requests.release(checkout)
             if case StoreKitError.userCancelled = error { return .cancelled }
             throw error
         }
     }
 
-    private func recordPendingPurchase() async -> PurchaseOutcome {
-        // Approval may already have arrived through Transaction.updates.
-        if let requesting {
-            pendingRequests[requesting.key] = requesting.request.start
-            await savePendingRequests()
-            _ = try? await updateRequests(.pending(requesting.key, requesting.request.id))
+    private func handleSuccess(_ transaction: Transaction, product: Product,
+                               checkout: PurchaseRequestCoordinator.Checkout) async throws -> PurchaseOutcome {
+        guard matchesPurchase(transaction, product: product) else {
+            throw DataFeedError.invalidProduct(id: transaction.productID)
         }
+        if transaction.productID != product.id {
+            // A deferred duration change returns the *current* plan. No new
+            // receipt is due until renewal, even if status is temporarily offline.
+            guard try await wallet.accepts(transaction) else { throw CreditError.accountChanged }
+        } else {
+            guard await SubscriptionDelivery.status(for: transaction) != .unconfirmed else {
+                return await waitForDelivery(checkout, verificationID: transaction.id)
+            }
+            guard try await reconcile(transaction) else { throw CreditError.accountChanged }
+        }
+        await requests.release(checkout)
         await refreshEntitlements()
-        return requesting == nil ? .purchased : .pending
+        return .purchased
+    }
+
+    private func waitForDelivery(_ checkout: PurchaseRequestCoordinator.Checkout,
+                                 verificationID: UInt64? = nil) async -> PurchaseOutcome {
+        await requests.wait(checkout, verificationID: verificationID)
+        await refreshEntitlements()
+        return requests.isActive(checkout) ? .pending : .purchased
     }
 
     private static func purchaseFromAppStore(_ product: Product, options: Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult {
@@ -279,8 +273,8 @@ final class StoreKitModel: ObservableObject {
     }
 
     private func process(_ transaction: Transaction) async {
-        try? await loadPendingRequests()
-        guard await deliveryStatus(transaction) != .unconfirmed else { return }
+        try? await requests.load()
+        guard await SubscriptionDelivery.status(for: transaction) != .unconfirmed else { return }
         do {
             _ = try await reconcile(transaction)
         } catch {
@@ -294,7 +288,7 @@ final class StoreKitModel: ObservableObject {
         // including unfinished purchases their original wallet still needs to grant.
         guard try await wallet.accepts(transaction) else { return false }
         try await grant(transaction)
-        await completeRequest(for: transaction)
+        await requests.complete(transaction)
         await transaction.finish()
         return true
     }
@@ -321,6 +315,11 @@ final class StoreKitModel: ObservableObject {
     }
 
     func refreshEntitlements() async {
+        await enqueueRefresh().value
+    }
+
+    @discardableResult
+    private func enqueueRefresh() -> Task<Void, Never> {
         // Serialize snapshots so a foreground refresh can't overwrite a newer purchase or refund.
         let previous = refresh
         let task = Task {
@@ -328,23 +327,27 @@ final class StoreKitModel: ObservableObject {
             await readEntitlements()
         }
         refresh = task
-        await task.value
+        return task
     }
 
     // A delivery can reach the unfinished queue without waking the update
     // listener. Back off while approval is pending and stop when it resolves.
     private func monitorPendingDeliveries() {
-        guard updates != nil, hasPendingPurchase else {
+        guard updates != nil, hasPendingPurchase || requests.needsRefresh else {
             deliveryCheck?.cancel()
             deliveryCheck = nil
             return
         }
         guard deliveryCheck == nil else { return }
-        deliveryCheck = Task { [weak self] in
+        deliveryCheck = Task { [weak self, pollDelay] in
             var delay = 1
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-                guard let self, self.hasPendingPurchase else { return }
+                do { try await pollDelay(.seconds(delay)) } catch { return }
+                guard let self else { return }
+                guard self.hasPendingPurchase || self.requests.needsRefresh else {
+                    self.deliveryCheck = nil
+                    return
+                }
                 await self.checkPendingDeliveries()
                 delay = min(300, delay * 2)
             }
@@ -354,15 +357,16 @@ final class StoreKitModel: ObservableObject {
     private func checkPendingDeliveries() async {
         for await result in Transaction.unfinished {
             guard !Task.isCancelled else { return }
-            guard case let .verified(transaction) = result, matchingRequest(transaction) != nil else { continue }
+            guard case let .verified(transaction) = result, requests.matchingKey(for: transaction) != nil else { continue }
             await process(transaction)
         }
-        guard !Task.isCancelled, hasPendingPurchase else { return }
-        if wallet.accountToken == nil {
+        guard !Task.isCancelled else { return }
+        if requests.needsRefresh {
             await refreshEntitlements()
             return
         }
-        if let latest = try? await readRequests(), latest != sharedRequests {
+        guard hasPendingPurchase else { return }
+        if await requests.sharedStateChanged() {
             await refreshEntitlements()
             return
         }
@@ -370,7 +374,7 @@ final class StoreKitModel: ObservableObject {
         // after finishing the delivery. Check only the affected products.
         for id in CreditCatalog.activeProductIDs where isPurchasePending(id) {
             guard case let .verified(transaction)? = await Transaction.latest(for: id),
-                  matchingRequest(transaction) != nil else { continue }
+                  requests.matchingKey(for: transaction) != nil else { continue }
             if transaction.revocationDate == nil {
                 guard let first = CreditGrantPlanner.grants(for: transaction.creditPurchase).first else { continue }
                 let granted = try? await wallet.hasGrant(id: first.id, for: transaction)
@@ -385,57 +389,14 @@ final class StoreKitModel: ObservableObject {
 // MARK: - Purchase history
 
 extension StoreKitModel {
-    private enum DeliveryStatus {
-        case confirmed, pastPeriod, unconfirmed
-    }
-
-    private func deliveryStatus(_ transaction: Transaction) async -> DeliveryStatus {
-        // Ask to Buy can briefly surface an initial subscription in both queues.
-        // Another device won't have the request marker, so check every new plan.
-        guard transaction.productType == .autoRenewable, transaction.reason == .purchase,
-              CreditCatalog.activeProductIDs.contains(transaction.productID),
-              transaction.revocationDate == nil, !transaction.isUpgraded else { return .confirmed }
-        guard let status = await transaction.subscriptionStatus,
-              case let .verified(latest) = status.transaction else { return .unconfirmed }
-
-        if latest.id == transaction.id {
-            switch status.state {
-            case .subscribed, .inGracePeriod: return .confirmed
-            case .expired, .inBillingRetryPeriod: return .pastPeriod
-            default: return .unconfirmed
-            }
-        }
-
-        // A new purchase after a lapse also replaces the status transaction.
-        // Require the same wallet and subscription chain, and never use a new
-        // unapproved attempt as proof of payment for an earlier period.
-        guard latest.originalID == transaction.originalID,
-              latest.appAccountToken == transaction.appAccountToken,
-              latest.purchaseDate >= transaction.purchaseDate else { return .unconfirmed }
-        if latest.reason == .renewal { return .pastPeriod }
-        guard latest.reason == .purchase, let expiration = transaction.expirationDate,
-              expiration <= latest.purchaseDate,
-              [.subscribed, .inGracePeriod, .expired, .inBillingRetryPeriod].contains(status.state) else {
-            return .unconfirmed
-        }
-        return .pastPeriod
-    }
-
     private func readEntitlements() async {
-        try? await loadPendingRequests()
-        let now = Date.now
-        let validRequests = pendingRequests.filter { $0.value.addingTimeInterval(Self.requestLifetime) > now }
-        if validRequests.count != pendingRequests.count {
-            pendingRequests = validRequests
-            await savePendingRequests()
-        }
-
+        try? await requests.load()
         // Use one status per transaction throughout this snapshot, even if
         // approval arrives between the unfinished and current entitlement scans.
-        var statuses = [UInt64: DeliveryStatus]()
-        func status(for transaction: Transaction) async -> DeliveryStatus {
+        var statuses = [UInt64: SubscriptionDelivery]()
+        func status(for transaction: Transaction) async -> SubscriptionDelivery {
             if let cached = statuses[transaction.id] { return cached }
-            let result = await deliveryStatus(transaction)
+            let result = await SubscriptionDelivery.status(for: transaction)
             statuses[transaction.id] = result
             return result
         }
@@ -459,7 +420,7 @@ extension StoreKitModel {
                   PurchaseGroup.allProductIDs.contains(transaction.productID),
                   transaction.revocationDate == nil, !transaction.isUpgraded,
                   await status(for: transaction) == .confirmed else { continue }
-            if !delivered.contains(transaction.id), matchingRequest(transaction) != nil {
+            if !delivered.contains(transaction.id), requests.matchingKey(for: transaction) != nil {
                 pendingEntitlements.insert(transaction.id)
             } else {
                 identifiers.insert(transaction.productID)
@@ -481,7 +442,7 @@ extension StoreKitModel {
         for await result in Transaction.all {
             guard case let .verified(transaction) = result,
                   PurchaseGroup.allProductIDs.contains(transaction.productID) else { continue }
-            if !foundPurchases, matchingRequest(transaction) == nil, await status(for: transaction) != .unconfirmed {
+            if !foundPurchases, requests.matchingKey(for: transaction) == nil, await status(for: transaction) != .unconfirmed {
                 foundPurchases = true
             }
             // Finish the queued delivery itself. Only a refund or upgrade in
@@ -496,7 +457,7 @@ extension StoreKitModel {
         }
 
         await wallet.refresh()
-        if let latest = try? await readRequests(), latest != sharedRequests { sharedRequests = latest }
+        try? await requests.refresh()
         // A wallet failure also matters when StoreKit returns no transactions.
         // Restore must not report success (or no purchases) while storage failed.
         creditError = wallet.message
@@ -530,15 +491,14 @@ extension StoreKitModel {
             }
         }
 
+        await requests.publishOutstanding()
         monitorPendingDeliveries()
         scheduleRefresh(at: nextExpiration)
     }
 
     private func scheduleRefresh(at entitlementDeadline: Date?) {
-        let localDeadline = pendingRequests.values.min()?.addingTimeInterval(Self.requestLifetime)
-        let sharedDeadline = sharedRequests.values.map(\.deadline).filter { $0 > .now }.min()
         expiration?.cancel()
-        if let nextExpiration = [entitlementDeadline, localDeadline, sharedDeadline].compactMap({ $0 }).min() {
+        if let nextExpiration = [entitlementDeadline, requests.deadline].compactMap({ $0 }).min() {
             expiration = Task { [weak self] in
                 let delay = max(0, nextExpiration.timeIntervalSinceNow)
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
@@ -557,13 +517,13 @@ extension StoreKitModel {
         // Another device can grant and finish an approval before we resume.
         // Check the exact grant only for outstanding requests and annual installments.
         let annual = CreditCatalog.subscription(for: transaction.productID)?.schedule == .annual
-        guard annual || pendingEntitlement || matchingRequest(transaction) != nil,
+        guard annual || pendingEntitlement || requests.matchingKey(for: transaction) != nil,
               let first = CreditGrantPlanner.grants(for: transaction.creditPurchase).first,
               try await wallet.hasGrant(id: first.id, for: transaction) else { return false }
 
         if hasPurchaseHistory != true { hasPurchaseHistory = true }
         if pendingEntitlement { purchasedIdentifiers.insert(transaction.productID) }
-        await completeRequest(for: transaction)
+        await requests.complete(transaction)
         // A finished purchase already funded the wallet. Only later annual installments can be due.
         if annual { try await grant(transaction) }
         return true
@@ -573,89 +533,20 @@ extension StoreKitModel {
 // MARK: - Pending purchases
 
 extension StoreKitModel {
-    private func loadPendingRequests() async throws {
-        guard !loadedRequests else { return }
-        let stored = try await pendingStore.load()
-        guard !loadedRequests else { return }
-        loadedRequests = true
-        pendingRequests.merge(stored, uniquingKeysWith: max)
-        if pendingRequests != stored { await savePendingRequests() }
-    }
-
-    private func savePendingRequests() async {
-        // Keep the old defaults record as a fallback if a Keychain write fails.
-        defaults.set(pendingRequests, forKey: Self.pendingKey)
-        guard loadedRequests else { return }
-        do {
-            try await pendingStore.save(pendingRequests)
-        } catch {
-            loadedRequests = false
-        }
-    }
-
-    private func readRequests() async throws -> WalletPurchaseRequests {
-        var requests = try await wallet.purchaseRequests(.read)
-        // Connectivity may have dropped after StoreKit returned .pending.
-        // Extend only this device's original checkout, never a replacement.
-        for (claimKey, request) in requests where !request.awaitingApproval && pendingRequests[claimKey] == request.start {
-            requests = try await wallet.purchaseRequests(.pending(claimKey, request.id))
-        }
-        return requests
-    }
-
-    private func updateRequests(_ update: PurchaseRequestUpdate) async throws -> WalletPurchaseRequests {
-        let requests = try await wallet.purchaseRequests(update)
-        if sharedRequests != requests { sharedRequests = requests }
-        return requests
-    }
-
-    private func releaseRequest(_ claimKey: String, id: UUID) async {
-        guard sharedRequests[claimKey]?.id == id else { return }
-        _ = try? await updateRequests(.release(claimKey, id))
-    }
-
-    private func completeRequest(for transaction: Transaction) async {
-        guard let claimKey = matchingRequest(transaction) else { return }
-        let claim = sharedRequests[claimKey]
-        if requesting?.key == claimKey { requesting = nil }
-        if pendingRequests.removeValue(forKey: claimKey) != nil { await savePendingRequests() }
-        if let claim { await releaseRequest(claimKey, id: claim.id) }
-    }
-
-    private func requestKey(_ productID: String, account: UUID) -> String {
-        account.uuidString + "." + productID
-    }
-
-    private func matchingRequest(_ transaction: Transaction) -> String? {
-        // A verified refund resolves the original request even when the app
-        // never saw approval. The ledger processes the reversal before clearing it.
-        guard transaction.reason == .purchase, !transaction.isUpgraded,
-              let account = transaction.appAccountToken ?? wallet.accountToken else { return nil }
-        let claimKey = requestKey(transaction.productID, account: account)
-        let start = [requesting?.key == claimKey ? requesting?.request.start : nil, pendingRequests[claimKey],
-                     sharedRequests[claimKey]?.start].compactMap { $0 }.max()
-        // StoreKit dates have millisecond precision. Older purchases and renewals
-        // must still reconcile without clearing this wallet's new request.
-        guard let start, transaction.purchaseDate.timeIntervalSince(start) > -0.001 else { return nil }
-        return claimKey
-    }
-
     func isPurchasePending(_ productID: String, at date: Date = .now) -> Bool {
-        guard let account = wallet.accountToken else { return false }
-        let claimKey = requestKey(productID, account: account)
-        if let claim = sharedRequests[claimKey], claim.deadline > date { return true }
-        guard let start = pendingRequests[claimKey] else { return false }
-        return start.addingTimeInterval(Self.requestLifetime) > date
+        requests.phase(productID, at: date) != nil
     }
 
-    var hasPendingPurchase: Bool {
-        // Suppress automatic offers while a wallet outage prevents us from identifying
-        // the account. Product-specific purchase controls still require a matching wallet.
-        guard wallet.accountToken != nil else {
-            return pendingRequests.values.contains { $0.addingTimeInterval(Self.requestLifetime) > .now }
+    func pendingMessage(for productID: String) -> String? {
+        switch requests.phase(productID) {
+        case .checkingOut: String(localized: "Purchase in progress.")
+        case .awaitingApproval: String(localized: "Purchase requested. Credits will appear here after approval.")
+        case .verifying: String(localized: "Checking your purchase with the App Store.")
+        case nil: nil
         }
-        return CreditCatalog.activeProductIDs.contains { isPurchasePending($0) }
     }
+
+    var hasPendingPurchase: Bool { requests.hasPending }
 
     func canPurchase(_ product: Product) -> Bool {
         hasCheckedEntitlements && !isProcessing && wallet.accountToken != nil

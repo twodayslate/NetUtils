@@ -2,12 +2,33 @@ import Foundation
 import KeychainAccess
 
 /// One checkout per wallet and product. A crashed sheet must not block a
-/// customer for a full day. Only an Ask to Buy result extends that deadline.
+/// customer for a full day. Approval or verification can take longer.
 struct WalletPurchaseRequest: Codable, Equatable {
     static let approvalLifetime: TimeInterval = 24 * 60 * 60
     let id: UUID
     let start: Date
-    var awaitingApproval = false
+    private var isPending = false
+    private(set) var verificationID: UInt64?
+
+    /// Older clients use this Boolean to select the 24-hour deadline.
+    private enum CodingKeys: String, CodingKey {
+        case id, start, verificationID
+        case isPending = "awaitingApproval"
+    }
+
+    enum Phase {
+        case checkingOut, awaitingApproval, verifying
+    }
+
+    var phase: Phase {
+        if verificationID != nil { return .verifying }
+        return isPending ? .awaitingApproval : .checkingOut
+    }
+
+    mutating func waitForDelivery(verificationID: UInt64? = nil) {
+        isPending = true
+        self.verificationID = verificationID ?? self.verificationID
+    }
 
     init(start: Date = .now) {
         id = UUID()
@@ -15,7 +36,7 @@ struct WalletPurchaseRequest: Codable, Equatable {
     }
 
     var deadline: Date {
-        start.addingTimeInterval(awaitingApproval ? Self.approvalLifetime : 10 * 60)
+        start.addingTimeInterval(phase == .checkingOut ? 10 * 60 : Self.approvalLifetime)
     }
 }
 
@@ -24,7 +45,7 @@ typealias WalletPurchaseRequests = [String: WalletPurchaseRequest]
 enum PurchaseRequestUpdate {
     case read
     case claim(String, WalletPurchaseRequest)
-    case pending(String, UUID)
+    case pending(String, UUID, verificationID: UInt64? = nil)
     case release(String, UUID)
 
     func applying(to stored: WalletPurchaseRequests, at date: Date = .now) -> WalletPurchaseRequests {
@@ -32,12 +53,12 @@ enum PurchaseRequestUpdate {
         switch self {
         case .read: break
         case let .claim(claimKey, request):
-            if requests[claimKey] == nil { requests[claimKey] = request }
-        case let .pending(claimKey, id):
+            if requests[claimKey] == nil, request.deadline > date { requests[claimKey] = request }
+        case let .pending(claimKey, id, verificationID):
             // An approval can arrive before the purchase sheet returns.
             // Never resurrect a completed request or replace a newer one.
             if var request = stored[claimKey], request.id == id {
-                request.awaitingApproval = true
+                request.waitForDelivery(verificationID: verificationID)
                 if request.deadline > date { requests[claimKey] = request }
             }
         case let .release(claimKey, id):
@@ -47,28 +68,67 @@ enum PurchaseRequestUpdate {
     }
 }
 
+/// Durable local work for a wallet. Only requests that were never published
+/// can create a missing claim. A remote completion must not be undone on launch.
+struct PurchaseRequestJournal: Codable, Equatable {
+    var pending = WalletPurchaseRequests()
+    var unpublished = Set<String>()
+    var releases = [String: UUID]()
+
+    mutating func migrate(_ dates: [String: Date]) {
+        for (claimKey, start) in dates where pending[claimKey].map({ $0.start < start }) ?? true {
+            var request = WalletPurchaseRequest(start: start)
+            request.waitForDelivery()
+            pending[claimKey] = request
+            unpublished.insert(claimKey)
+        }
+    }
+
+    mutating func expire(at date: Date) {
+        pending = pending.filter { $0.value.deadline > date }
+        unpublished.formIntersection(pending.keys)
+    }
+}
+
 /// Device-local Ask to Buy markers. The wallet and product identify a request.
 /// A marker can prevent another purchase, but never authorizes a credit grant.
 actor PendingPurchaseStore {
     static let shared = PendingPurchaseStore()
 
     private let keychain: Keychain
-    private let key = "pendingRequests"
+    private let keychainKey = "pendingRequests"
 
     init(service: String = "com.twodayslate.ec3730.pendingPurchases") {
         keychain = Keychain(service: service).synchronizable(false).accessibility(.afterFirstUnlockThisDeviceOnly)
     }
 
+    func readJournal() throws -> PurchaseRequestJournal {
+        guard let data = try keychain.getData(keychainKey) else { return PurchaseRequestJournal() }
+        let decoder = PropertyListDecoder()
+        if let journal = try? decoder.decode(PurchaseRequestJournal.self, from: data) { return journal }
+        var journal = PurchaseRequestJournal()
+        try journal.migrate(decoder.decode([String: Date].self, from: data))
+        return journal
+    }
+
+    func writeJournal(_ journal: PurchaseRequestJournal) throws {
+        if journal.pending.isEmpty, journal.releases.isEmpty {
+            try keychain.remove(keychainKey)
+        } else {
+            try keychain.set(PropertyListEncoder().encode(journal), key: keychainKey)
+        }
+    }
+
+    /// Date-only access supports the previous on-device format.
     func load() throws -> [String: Date] {
-        guard let data = try keychain.getData(key) else { return [:] }
-        return try PropertyListDecoder().decode([String: Date].self, from: data)
+        try readJournal().pending.mapValues(\.start)
     }
 
     func save(_ requests: [String: Date]) throws {
         if requests.isEmpty {
-            try keychain.remove(key)
+            try keychain.remove(keychainKey)
         } else {
-            try keychain.set(PropertyListEncoder().encode(requests), key: key)
+            try keychain.set(PropertyListEncoder().encode(requests), key: keychainKey)
         }
     }
 }

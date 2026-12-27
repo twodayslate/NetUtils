@@ -95,6 +95,7 @@ jobs:
             -only-testing:ec3730Tests/CreditLedgerTests \
             -only-testing:ec3730Tests/StoreKitModelTests/testAskToBuyGrantsOnlyAfterApprovalThroughUpdates \
             -only-testing:ec3730Tests/StoreKitCreditRegressionTests \
+            -only-testing:ec3730Tests/PurchaseRecoveryTests \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
             -maximum-test-execution-time-allowance 120 \
             -parallel-testing-enabled NO -skipMacroValidation CODE_SIGN_IDENTITY=- \

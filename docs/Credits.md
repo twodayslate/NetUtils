@@ -12,17 +12,29 @@ The fixed migration cutover is December 23, 2026, 00:00 UTC. Completed subscript
 
 Purchased and granted credits do not expire after cancellation or subscription expiration. Billing failures do not create a new verified renewal and therefore do not create extra credits. A refund or revocation reverses its grants; if already spent, the wallet can be negative and future purchases repay that amount. Annual refunds also record revocation for future installments. Stale transaction delivery cannot undo a recorded refund.
 
-When a subscription duration change is deferred, StoreKit returns the current plan's transaction. The app accepts a verified transaction from the requested subscription group and reconciles only its existing paid period. The selected plan's allowance starts when its renewal transaction arrives.
+A deferred duration change returns the existing plan's transaction. A verified result for a different plan in the requested subscription group and the same wallet completes checkout. The app reconciles the old plan through the normal receipt refresh. The new plan receives credits at renewal. An unavailable subscription status during this change cannot create an approval request for the new plan.
 
 The app includes finished consumables in StoreKit history using `SKIncludeConsumableInAppPurchaseHistory`. A transaction is finished only after its grant is durably stored. Pending purchases receive no credits. Unverified transactions receive no credits. Failed saves leave transactions unfinished for later reconciliation.
 
 A new credit purchase requires a verified purchase result, [transaction update](https://developer.apple.com/documentation/storekit/product/purchaseresult/pending) or [unfinished transaction](https://developer.apple.com/documentation/storekit/transaction/unfinished). StoreKit testing can expose a signed history entry before approval. Losing the pending request or reaching its timeout never makes that entry sufficient to issue credits. The wallet already holds the balance from finished packs. History still reconciles refunds, legacy conversions and renewals. Later installments on an initial annual purchase require the first grant in the wallet.
 
-Before opening StoreKit, each device claims the product for the current wallet in CloudKit. Even if both devices show an enabled Buy button, only one can start checkout. A cancelled or failed checkout releases its claim. An interrupted checkout times out after 10 minutes. A pending result extends the deadline to [24 hours](https://support.apple.com/en-us/105055) from the original request because StoreKit sends no decline callback. The device Keychain retains the request time across launches and preferences resets. Only the matching request can be released, so a delayed callback cannot cancel a newer checkout.
+### Checkout and delivery
+
+`PurchaseRequestCoordinator` coordinates checkout for each wallet and product. It claims the product in CloudKit before opening StoreKit, even if two devices both show an enabled Buy button. The claim has three possible states.
+
+| State | When it applies | Deadline from checkout |
+| --- | --- | --- |
+| Checking out | StoreKit has the purchase sheet open | 10 minutes |
+| Awaiting approval | StoreKit returned pending | [24 hours](https://support.apple.com/en-us/105055) |
+| Verifying | A new subscription returned a signed success but status is unconfirmed | 24 hours |
+
+The deadline controls repeat requests only. The app can deliver an approved purchase after the deadline. StoreKit sends no callback for a declined Ask to Buy request.
+
+The device Keychain stores pending requests, requests awaiting upload and cancellations awaiting release. Preferences retain a fallback until the Keychain write succeeds. During an upgrade, the app checks finished receipts first, then publishes unresolved date-only markers for the current wallet with their original deadlines. If another device clears a published claim before StoreKit history catches up, the app remembers the upload and avoids recreating the claim. An interrupted release is retried immediately, on refresh and after relaunch. Only the original checkout ID can release a claim, so retries cannot cancel a replacement.
 
 The app listens for StoreKit updates and checks the unfinished queue for missed deliveries. Launch, foreground refresh and Restore also check for approvals. StoreKit testing can return a signed success or show an unapproved subscription in the unfinished queue and current entitlements. Every device checks verified subscription status before crediting an initial purchase, including a direct success from the purchase sheet. Only an active subscription or billing grace period confirms current ownership.
 
-If a customer renews or resubscribes after a lapse before the app reopens, the latest verified transaction can confirm the earlier unfinished purchase. Both periods must share the original transaction ID and wallet token. For a new purchase, the earlier period must have ended by the new purchase date and the later subscription status must confirm a paid period. Each period funds the wallet once. Expired periods do not restore active access.
+`SubscriptionDelivery` evaluates each verified receipt separately from the checkout state. A later verified renewal or resubscription can confirm an earlier unfinished period in the same wallet and subscription chain. For resubscriptions, the first period must have ended by the new purchase date. A confirmed refund of the later purchase reverses that transaction alone. Each paid period funds the wallet once. Expired periods do not restore active access.
 
 While a request is pending, the app also checks for changes to the shared request. If another device already finished the transaction, the app checks for its exact, unrevoked grant in the same wallet, even if the other device never cleared the request. A match clears the request and restores purchase history without adding credits again. Active subscriptions regain their ownership indicator during that refresh. A verified refund clears its matching request after the wallet records the reversal, even when approval and refund both happened while the app was closed. If approval arrives before the purchase sheet returns, the caller sees a completed purchase.
 
@@ -98,7 +110,9 @@ Validate on two physical devices using the same iCloud account, then sign out an
 
 - Start the same pack or subscription on both devices at once. Confirm only one Ask to Buy request appears, the balance stays unchanged and the new plan stays inactive until approval.
 - Keep the requesting device open while the second device finishes the approval. Check that the first device updates automatically. Repeat with a refund before the first refresh and verify the pack can be bought again with no net grant.
-- Delay the first refresh until after renewal, then repeat with a lapse and resubscription. Confirm both paid periods appear once, only the current plan is active and Restore leaves the balance unchanged.
+- Delay the first refresh until after renewal, then repeat with a lapse and resubscription. Confirm both paid periods appear once, only the current plan is active and Restore leaves the balance unchanged. Refund just the replacement before first refresh and verify the earlier paid credits remain.
+- Upgrade with a pending pack request and refresh the first device before attempting the same purchase on a second device. Confirm one approval adds one pack.
+- Cancel checkout while disconnected, then reconnect and relaunch. Verify the pack becomes available on both devices. Check that a deferred plan change during a status outage has no approval prompt and the new plan grants once at renewal.
 
 The shared subscription drafts are configured in App Store Connect under [NetUtils Credits](https://appstoreconnect.apple.com/apps/1434360325/distribution/subscription-groups/22747168), group ID `22747168`. English (U.S.) allowance descriptions, all 175 storefronts plus future storefronts, individual App Store purchases, and USD prices are saved. Family Sharing and multiseat purchases are off. The annual product uses upfront billing; monthly billing with a 12-month commitment is not enabled.
 

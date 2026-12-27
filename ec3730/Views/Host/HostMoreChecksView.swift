@@ -131,8 +131,8 @@ private struct HostCheckOfferView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .accessibilityIdentifier("host-check-run")
-            } else if let pack, store.isPurchasePending(pack.id) {
-                Label("Purchase requested. Credits will appear here after approval.", systemImage: "clock")
+            } else if let pack, let message = store.pendingMessage(for: pack.id) {
+                Label(message, systemImage: "clock")
                     .font(.subheadline)
                     .accessibilityIdentifier("host-check-requested")
             } else if let balance, let pack, let product {

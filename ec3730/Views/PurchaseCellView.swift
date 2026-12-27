@@ -39,15 +39,16 @@ struct PurchaseCellView: View {
                 Text(model.creditError ?? model.wallet.message ?? CreditError.unavailable.localizedDescription)
                     .font(.footnote)
             }
-            if let pack, model.isPurchasePending(pack.id) {
-                Label("Purchase requested. Credits will appear here after approval.", systemImage: "clock")
+            if let pack, let message = model.pendingMessage(for: pack.id) {
+                Label(message, systemImage: "clock")
                     .font(.subheadline)
             } else if let pack, let product = model.products[pack.id] {
                 Button("Get \(pack.credits.formatted()) credits for \(product.displayPrice)") {
                     Task {
                         do {
-                            if try await model.purchase(product) == .pending {
-                                presentMessage(String(localized: "Your purchase is pending approval."))
+                            if try await model.purchase(product) == .pending,
+                               let message = model.pendingMessage(for: product.id) {
+                                presentMessage(message)
                             }
                         } catch { presentMessage(error.localizedDescription) }
                     }

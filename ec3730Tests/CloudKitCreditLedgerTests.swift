@@ -38,7 +38,7 @@ final class CloudKitCreditLedgerTests: XCTestCase {
         XCTAssertTrue([request.id, competing.id].contains(winner.id))
 
         let pending = try await first.purchaseRequests(.pending(claimKey, winner.id))
-        XCTAssertTrue(try XCTUnwrap(pending[claimKey]).awaitingApproval)
+        XCTAssertEqual(try XCTUnwrap(pending[claimKey]).phase, .awaitingApproval)
         let reopened = try await other.purchaseRequests(.claim(claimKey, WalletPurchaseRequest()))
         XCTAssertEqual(reopened, pending)
         let separate = try await other.purchaseRequests(.claim(claimKey + ".other", WalletPurchaseRequest()))
@@ -405,7 +405,7 @@ actor FakeCreditRecordDatabase: CreditRecordDatabase {
     private var readVersions = [ObjectIdentifier: Int]()
     private var account = CKRecord.ID(recordName: "first-account")
     private var shouldDropResponse = false
-    private var shouldFailSave = false
+    private var failedSavesRemaining = 0
     private var shouldConflict = false
     private var historyError: CKError?
 
@@ -428,7 +428,7 @@ actor FakeCreditRecordDatabase: CreditRecordDatabase {
 
     func ensureZone(_: CKRecordZone.ID) async throws {}
     func dropNextResponse() { shouldDropResponse = true }
-    func failNextSave() { shouldFailSave = true }
+    func failNextSave(count: Int = 1) { failedSavesRemaining = count }
     func conflictNextSave() { shouldConflict = true }
 
     func storedSchema() throws -> [String: [String: String]] {
@@ -457,8 +457,8 @@ actor FakeCreditRecordDatabase: CreditRecordDatabase {
     }
 
     func saveAtomically(_ batch: [CKRecord]) async throws {
-        if shouldFailSave {
-            shouldFailSave = false
+        if failedSavesRemaining > 0 {
+            failedSavesRemaining -= 1
             throw URLError(.networkConnectionLost)
         }
         if shouldConflict {
