@@ -292,6 +292,7 @@
               ],
             },
             { "path": "StoreKitModel.swift", "target-membership": [ "ec3730/compile-sources" ] },
+            { "path": "PendingPurchaseStore.swift", "target-membership": [ "ec3730/compile-sources" ] },
             { "path": "CreditCatalog.swift", "target-membership": [ "ec3730/compile-sources" ] },
             { "path": "CreditLedger.swift", "target-membership": [ "ec3730/compile-sources" ] },
             { "path": "CreditGrantPlanner.swift", "target-membership": [ "ec3730/compile-sources" ] },
