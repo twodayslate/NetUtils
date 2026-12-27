@@ -68,8 +68,18 @@ highest observed build, with a minimum of `1001`. For example, an existing
 `1011.1` yields `1012`, even when retrying an older Actions run. The workflow
 fails if the lookup fails or the next number exceeds `9999`.
 
-The upload waits for processing, attaches the commit subject and Actions run
-link as What to Test, and adds the build to the existing **App Store Connect
+What to Test includes the subjects and descriptions of commits since the last
+confirmed upload on `master`, including merged branches. Pushes and manual runs
+count only when the upload step succeeded. A failed or canceled upload leaves
+its commits for the next build. A manual rebuild of the same commit reports
+no new commits. With no prior upload, the first build uses all available history.
+
+The notes include a link to the Actions run when space permits. Above the
+4,000 UTF-16 code unit limit, the workflow lists commit subjects and shortens
+them only if needed. The `testflight-release-notes` artifact contains the full
+messages and the submitted text when artifact storage is available.
+
+The upload waits for processing and adds the build to the existing **App Store Connect
 Users** internal group. Export compliance uses the app's existing
 `ITSAppUsesNonExemptEncryption = false` declaration. External Beta App Review
 and production App Store submission remain manual.
