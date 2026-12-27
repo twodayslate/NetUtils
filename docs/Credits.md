@@ -42,7 +42,9 @@ Every shared read or write returns the wallet's entire request list. If an obser
 
 If the initial wallet read fails while processing receipts, the app retries once unless signed out. An unidentified wallet leaves the purchase queued. Each receipt produces a `DeliveryOutcome` that controls checkout, transaction completion and the next refresh. A signed purchase with a durable grant reports success even if the shared release needs a retry.
 
-Each confirmed grant or reversal updates an in-memory `DeliveryRecord` keyed by wallet and StoreKit transaction ID. The checkout keeps a reference to that identity after its claim is released. A callback that arrives after foreground delivery can return the recorded result without another wallet read. A newer refund takes precedence, including when approval and refund both precede an Ask to Buy callback. The record tracks which installments were applied, so a new installment still goes through the ledger. Changing iCloud accounts clears the records. After relaunch the ledger provides durable payment evidence.
+Each confirmed grant or reversal updates an in-memory `DeliveryRecord` keyed by wallet and StoreKit transaction ID. The checkout keeps a reference to that identity after its claim is released. A callback that arrives after foreground delivery can return the recorded result without another wallet read. A newer refund takes precedence, including when approval and refund both precede an Ask to Buy callback. The record tracks which installments were applied, so a new installment still goes through the ledger. The wallet changes its generation on an iCloud account reset, which clears these records. A transient read error preserves the generation. After relaunch the ledger provides durable payment evidence.
+
+If StoreKit still lists a delivery after `finish()`, the app retries immediately and checks again after short delays while it remains queued. Only the acknowledged transaction, product, wallet token and refund or upgrade state qualify. A newer version must go through reconciliation before the app can finish it.
 
 | Outcome | Action |
 | --- | --- |

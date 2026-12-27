@@ -1,4 +1,3 @@
-import CloudKit
 import Combine
 import Foundation
 import StoreKit
@@ -86,7 +85,7 @@ final class StoreKitModel: ObservableObject {
     private let pollDelay: PollDelay
     private var walletChanges: AnyCancellable?
     private var deliveries = [DeliveryRecord.Identifier: DeliveryRecord]()
-    private var accountObserver: NSObjectProtocol?
+    private var accountChanges: AnyCancellable?
 
     init(wallet: CreditWallet? = nil, defaults: UserDefaults = .standard,
          pendingStore: PendingPurchaseStore = .shared, pollDelay: PollDelay? = nil,
@@ -102,11 +101,10 @@ final class StoreKitModel: ObservableObject {
         walletChanges = self.wallet.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in
             self?.objectWillChange.send()
         }
-        accountObserver = NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.deliveries.removeAll()
-                await self?.refreshEntitlements()
-            }
+        accountChanges = self.wallet.$generation.dropFirst().sink { [weak self] _ in
+            guard let self else { return }
+            deliveries.removeAll()
+            enqueueRefresh()
         }
     }
 
@@ -155,7 +153,6 @@ final class StoreKitModel: ObservableObject {
         storefrontUpdates?.cancel()
         expiration?.cancel()
         deliveryCheck?.cancel()
-        if let accountObserver { NotificationCenter.default.removeObserver(accountObserver) }
     }
 
     func products(for group: PurchaseGroup) -> [Product] {
@@ -517,7 +514,7 @@ extension StoreKitModel {
             account = .failure(CreditError.accountChanged)
         }
         var checkoutOutcome: DeliveryOutcome?
-        var finished = Set<Transaction>()
+        var finished = [UInt64: Transaction]()
         for receipt in scan.receipts {
             let transaction = receipt.transaction
             let purchase = transaction.id == delivery?.id ? checkout : nil
@@ -529,7 +526,7 @@ extension StoreKitModel {
             if purchase != nil { checkoutOutcome = outcome }
             if let delivery = await settle(outcome, for: receipt, account: pending.account,
                                            matching: matches, checkout: purchase) {
-                finished.insert(delivery)
+                finished[delivery.id] = delivery
             }
             if let error = outcome.failure { failure = CreditError.message(for: error) }
             scan.record(outcome, for: receipt, matchingRequest: !matches.isEmpty,
@@ -622,13 +619,25 @@ extension StoreKitModel {
         return try await wallet.hasGrant(id: first.id, for: transaction)
     }
 
-    private func retryFinishes(_ finished: Set<Transaction>) async {
-        // A successful finish() can leave a delivery queued. Retry once
-        // for this wallet's reconciled receipts without replaying grants.
-        if !finished.isEmpty {
-            for await case let .verified(transaction) in Transaction.unfinished where finished.contains(transaction) {
+    private func retryFinishes(_ finished: [UInt64: Transaction]) async {
+        // StoreKit can keep returning a receipt after finish(). Only wait
+        // when the queue still contains our acknowledged version. A newer
+        // refund or upgrade must go through reconciliation first.
+        var pending = finished
+        for delay in [Duration.zero, .milliseconds(100), .milliseconds(300)] {
+            guard !pending.isEmpty else { return }
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            var remaining = [UInt64: Transaction]()
+            for await case let .verified(transaction) in Transaction.unfinished {
+                guard let settled = pending[transaction.id],
+                      settled.productID == transaction.productID,
+                      settled.appAccountToken == transaction.appAccountToken,
+                      settled.revocationDate == transaction.revocationDate,
+                      settled.isUpgraded == transaction.isUpgraded else { continue }
+                remaining[transaction.id] = transaction
                 await transaction.finish()
             }
+            pending = remaining
         }
     }
 

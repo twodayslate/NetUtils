@@ -15,7 +15,9 @@ final class CreditWallet: ObservableObject {
     private var storage: CreditLedgerStorage?
     private var environment: String?
     private var accountObserver: NSObjectProtocol?
-    private var generation = UUID()
+    // Only the wallet decides when its identity has been invalidated. A
+    // transient read failure can clear accountToken without starting a new generation.
+    @Published private(set) var generation = UUID()
     private var revision = -1
     private var pendingSpending = [String: CreditLedgerEntry]()
     private let injectedStorage: Bool
