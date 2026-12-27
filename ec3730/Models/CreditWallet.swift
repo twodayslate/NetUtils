@@ -44,7 +44,8 @@ final class CreditWallet: ObservableObject {
         if let accountObserver { NotificationCenter.default.removeObserver(accountObserver) }
     }
 
-    func refresh() async {
+    @discardableResult
+    func refresh() async -> Result<UUID, Error> {
         let current = generation
         isRefreshing = true
         defer { isRefreshing = false }
@@ -61,12 +62,14 @@ final class CreditWallet: ObservableObject {
                 balance = available.balance
             }
             message = nil
+            return .success(token)
         } catch {
-            guard current == generation else { return }
+            guard current == generation else { return .failure(CreditError.accountChanged) }
             isSignedOut = (error as? CKError)?.code == .notAuthenticated
             balance = nil
             accountToken = nil
             message = CreditError.message(for: error)
+            return .failure(error)
         }
     }
 

@@ -106,22 +106,27 @@ final class PurchaseRequestCoordinator {
         await release(checkout.claimKey, id: checkout.request.id)
     }
 
-    private func release(_ claimKey: String, id: UUID) async {
+    private func release(_ claimKey: String, id: UUID, transactionID: UInt64? = nil) async {
+        // Persist the cleanup in the same journal write that removes the
+        // pending request. A crash or failed cloud read cannot lose the UUID.
+        journal.setRelease(claimKey, id: id, transactionID: transactionID)
+        await persist()
         do {
-            try await update(.release(claimKey, id))
+            try await retryRelease(claimKey, id: id)
         } catch {
-            // Release is conditional on this UUID, so replay is safe even after
-            // a crash or if another device has since started a new checkout.
-            journal.releases[claimKey] = id
-            await persist()
+            // Leave the exact release queued if the immediate retry fails.
             try? await retryRelease(claimKey, id: id)
         }
     }
 
     private func retryRelease(_ claimKey: String, id: UUID) async throws {
-        try await update(.release(claimKey, id))
         guard journal.releases[claimKey] == id else { return }
-        journal.releases[claimKey] = nil
+        guard let account = wallet.accountToken, claimKey.hasPrefix(account.uuidString + ".") else {
+            throw CreditError.accountChanged
+        }
+        try await update(.release(claimKey, id, transactionID: journal.releaseTransactions?[claimKey]))
+        guard journal.releases[claimKey] == id else { return }
+        journal.setRelease(claimKey, id: nil)
         await persist()
     }
 
@@ -206,17 +211,22 @@ final class PurchaseRequestCoordinator {
     }
 
     /// Called only after the wallet accepted a grant or recorded its reversal.
-    func complete(_ transaction: Transaction, matching matches: Set<UUID>) async {
-        guard let account = wallet.accountToken, !matches.isEmpty else { return }
+    func complete(_ transaction: Transaction, account: UUID?, matching matches: Set<UUID>) async {
+        guard let account, !matches.isEmpty else { return }
         let claimKey = requestKey(transaction.productID, account: account)
-        let remoteID = shared[claimKey]?.id
-        if let active, active.claimKey == claimKey, matches.contains(active.request.id) { self.active = nil }
+        // A missing cached record does not prove the claim was released.
+        // Prefer a matching shared UUID, then the matching local copy.
+        var releaseID = shared[claimKey].flatMap { matches.contains($0.id) ? $0.id : nil }
+        if let active, active.claimKey == claimKey, matches.contains(active.request.id) {
+            releaseID = releaseID ?? active.request.id
+            self.active = nil
+        }
         if let local = journal.pending[claimKey], matches.contains(local.id) {
+            releaseID = releaseID ?? local.id
             journal.pending[claimKey] = nil
             journal.unpublished.remove(claimKey)
-            await persist()
         }
-        if let remoteID, matches.contains(remoteID) { await release(claimKey, id: remoteID) }
+        if let releaseID { await release(claimKey, id: releaseID, transactionID: transaction.id) }
     }
 
     var deadline: Date? {

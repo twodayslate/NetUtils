@@ -65,7 +65,7 @@ enum PurchaseRequestUpdate {
     case read
     case claim(String, WalletPurchaseRequest)
     case pending(String, UUID, verificationID: UInt64? = nil)
-    case release(String, UUID)
+    case release(String, UUID, transactionID: UInt64? = nil)
 
     func applying(to stored: WalletPurchaseRequests, at date: Date = .now) -> WalletPurchaseRequests {
         var requests = stored.filter { $0.value.deadline > date }
@@ -81,8 +81,12 @@ enum PurchaseRequestUpdate {
                 request.waitForDelivery(verificationID: verificationID)
                 if request.deadline > date { requests[claimKey] = request }
             }
-        case let .release(claimKey, id):
-            if requests[claimKey]?.id == id { requests[claimKey] = nil }
+        case let .release(claimKey, id, transactionID):
+            guard let request = requests[claimKey], request.id == id else { break }
+            // The cloud copy may have acquired a verification ID since the
+            // local approval was saved. Respect it even on a delayed release.
+            if let transactionID, let expected = request.verificationID, expected != transactionID { break }
+            requests[claimKey] = nil
         }
         return requests
     }
@@ -94,6 +98,15 @@ struct PurchaseRequestJournal: Codable, Equatable {
     var pending = WalletPurchaseRequests()
     var unpublished = Set<String>()
     var releases = [String: UUID]()
+    /// Optional for journals that predate receipt-bound cleanup.
+    private(set) var releaseTransactions: [String: UInt64]?
+
+    mutating func setRelease(_ claimKey: String, id: UUID?, transactionID: UInt64? = nil) {
+        releases[claimKey] = id
+        if transactionID != nil, releaseTransactions == nil { releaseTransactions = [:] }
+        releaseTransactions?[claimKey] = transactionID
+        if releaseTransactions?.isEmpty == true { releaseTransactions = nil }
+    }
 
     mutating func migrate(_ dates: [String: Date]) {
         for (claimKey, start) in dates {

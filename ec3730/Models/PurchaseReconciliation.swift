@@ -65,6 +65,18 @@ enum DeliveryOutcome {
         default: return false
         }
     }
+
+    /// The result of a signed purchase is independent of whether its shared
+    /// checkout has been released yet.
+    func purchaseResult() throws -> StoreKitModel.PurchaseOutcome {
+        switch self {
+        case .granted, .alreadyGranted: return .purchased
+        case .reversed: return .cancelled
+        case .deferred, .unresolved(nil), .historyOnly: return .pending
+        case let .unresolved(error?): throw error
+        case let .rejected(error): throw error
+        }
+    }
 }
 
 /// Each receipt gets one status and one decision, regardless of how many
@@ -100,6 +112,7 @@ struct PurchaseReceipt {
 struct PurchaseReconciliation {
     let receipts: [PurchaseReceipt]
     private(set) var nextExpiration: Date?
+    private(set) var needsInstallmentRetry = false
     private(set) var owned = Set<String>()
     private var history = PurchaseState.History.empty
     private var fundedCurrent = [UInt64: UUID]()
@@ -173,6 +186,12 @@ struct PurchaseReconciliation {
         case let .unresolved(error):
             if error != nil, !hasHistory { history = .unresolved }
             canRetain = error != nil && previouslyFunded
+            if error != nil, receipt.annual, receipt.current {
+                // A read failure doesn't move the anniversary. At or after
+                // the deadline nextDue already points to the following month.
+                schedule(receipt.plan.nextDue)
+                needsInstallmentRetry = true
+            }
         case .reversed, .rejected:
             if receipt.status.verifiesPayment || transaction.revocationDate != nil { history = .confirmed }
             return

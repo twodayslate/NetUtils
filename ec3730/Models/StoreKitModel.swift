@@ -113,6 +113,7 @@ final class StoreKitModel: ObservableObject {
     private var refresh: Task<PurchaseOutcome, Error>?
     private var queuedRefreshes = 0
     private var expiration: Task<Void, Never>?
+    private var installmentRetryDelay: TimeInterval = 0
     private var deliveryCheck: Task<Void, Never>?
     private var productsNeedReload = false
 
@@ -387,11 +388,19 @@ extension StoreKitModel {
         let timestamp = currentDate()
         var scan = await PurchaseReconciliation.read(delivery: delivery, at: timestamp)
         if !hasCheckedEntitlements { initialDelivery = scan.receipts.contains(where: \.canDeliver) }
-        await wallet.refresh()
+        // Bind both the request snapshot and grants to the same wallet. If
+        // identification fails, retry before freezing the set of checkout IDs.
+        var account = await wallet.refresh()
+        if case .failure = account, !wallet.isSignedOut, !scan.receipts.isEmpty {
+            account = await wallet.refresh()
+        }
         let sharedLoaded = await (try? requests.refresh()) != nil
         let pending = requests.snapshot
+        if case let .success(token) = account, token != pending.account {
+            account = .failure(CreditError.accountChanged)
+        }
         var failure = wallet.message
-        var checkoutError: Error?
+        var checkoutOutcome: DeliveryOutcome?
         var finished = Set<Transaction>()
         for receipt in scan.receipts {
             let transaction = receipt.transaction
@@ -399,15 +408,14 @@ extension StoreKitModel {
             var matches = pending.matchingIDs(for: transaction, directID: purchase?.request.id)
             // Only the returned transaction can resolve this particular checkout.
             if let checkout, purchase == nil { matches.remove(checkout.request.id) }
-            let outcome = await resolve(receipt, matchingRequest: !matches.isEmpty, historyKnown: scan.hasHistory)
-            if let delivery = await settle(outcome, for: receipt, matching: matches, checkout: purchase) {
+            let outcome = await resolve(receipt, account: account, matchingRequest: !matches.isEmpty,
+                                        historyKnown: scan.hasHistory)
+            if purchase != nil { checkoutOutcome = outcome }
+            if let delivery = await settle(outcome, for: receipt, account: pending.account,
+                                           matching: matches, checkout: purchase) {
                 finished.insert(delivery)
             }
-            if case let .unresolved(error?) = outcome {
-                failure = CreditError.message(for: error)
-                if purchase != nil { checkoutError = error }
-            }
-            if case let .rejected(error) = outcome, purchase != nil { checkoutError = error }
+            if case let .unresolved(error?) = outcome { failure = CreditError.message(for: error) }
             scan.record(outcome, for: receipt, matchingRequest: !matches.isEmpty,
                         previous: purchaseState, account: pending.account, at: timestamp)
         }
@@ -419,19 +427,18 @@ extension StoreKitModel {
         if purchaseState != result { purchaseState = result }
         creditError = failure
         monitorPendingDeliveries()
-        scheduleRefresh(at: scan.nextExpiration)
-        if let checkoutError { throw checkoutError }
-        if let checkout, requests.isActive(checkout) { return .pending }
-        return .purchased
+        scheduleRefresh(for: scan)
+        guard let checkoutOutcome else { return checkout == nil ? .purchased : .pending }
+        return try checkoutOutcome.purchaseResult()
     }
 
     /// Return the actual delivery to recheck if StoreKit still lists it as unfinished.
-    private func settle(_ outcome: DeliveryOutcome, for receipt: PurchaseReceipt, matching requestIDs: Set<UUID>,
-                        checkout: PurchaseRequestCoordinator.Checkout?) async -> Transaction? {
+    private func settle(_ outcome: DeliveryOutcome, for receipt: PurchaseReceipt, account: UUID?,
+                        matching requestIDs: Set<UUID>, checkout: PurchaseRequestCoordinator.Checkout?) async -> Transaction? {
         let transaction = receipt.transaction
         switch outcome {
         case .granted, .alreadyGranted, .reversed:
-            await requests.complete(transaction, matching: requestIDs)
+            await requests.complete(transaction, account: account, matching: requestIDs)
             guard receipt.delivered else { return nil }
             await transaction.finish()
             return transaction
@@ -445,9 +452,11 @@ extension StoreKitModel {
         return nil
     }
 
-    private func resolve(_ receipt: PurchaseReceipt, matchingRequest: Bool, historyKnown: Bool) async -> DeliveryOutcome {
+    private func resolve(_ receipt: PurchaseReceipt, account: Result<UUID, Error>,
+                         matchingRequest: Bool, historyKnown: Bool) async -> DeliveryOutcome {
         let transaction = receipt.transaction
         do {
+            guard try account.get() == wallet.accountToken else { throw CreditError.accountChanged }
             if receipt.shouldApply {
                 guard try await wallet.accepts(transaction) else { return .rejected(.accountChanged) }
                 return try await grant(receipt)
@@ -505,9 +514,16 @@ extension StoreKitModel {
         }
     }
 
-    private func scheduleRefresh(at entitlementDeadline: Date?) {
+    private func scheduleRefresh(for scan: PurchaseReconciliation) {
         expiration?.cancel()
-        if let nextExpiration = [entitlementDeadline, requests.deadline].compactMap({ $0 }).min() {
+        var deadlines = [scan.nextExpiration, requests.deadline].compactMap { $0 }
+        if scan.needsInstallmentRetry, !wallet.isSignedOut {
+            installmentRetryDelay = min(300, max(1, installmentRetryDelay * 2))
+            deadlines.append(currentDate().addingTimeInterval(installmentRetryDelay))
+        } else {
+            installmentRetryDelay = 0
+        }
+        if let nextExpiration = deadlines.min() {
             expiration = Task { [weak self, currentDate] in
                 let delay = max(0, nextExpiration.timeIntervalSince(currentDate()))
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))

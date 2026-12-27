@@ -26,17 +26,19 @@ A new credit purchase requires a verified purchase result, [transaction update](
 | --- | --- | --- |
 | Checking out | StoreKit has the purchase sheet open | 10 minutes |
 | Awaiting approval | StoreKit returned pending | [24 hours](https://support.apple.com/en-us/105055) |
-| Verifying | A new subscription returned a signed success but status is unconfirmed | 24 hours |
+| Verifying | StoreKit returned a signed purchase and the app is still checking subscription status or wallet delivery | 24 hours |
 
 The deadline controls repeat requests only. The app can deliver an approved purchase after the deadline. StoreKit sends no callback for a declined Ask to Buy request.
 
-The device Keychain stores pending requests, requests awaiting upload and cancellations awaiting release. Preferences retain a fallback until the Keychain write succeeds. During an upgrade, the app checks finished receipts first, then publishes unresolved date-only markers for the current wallet with their original deadlines. If another device clears a published claim before StoreKit history catches up, the app remembers the upload and avoids recreating the claim. An interrupted release is retried immediately, on refresh and after relaunch. Only the original checkout ID can release a claim, so retries cannot cancel a replacement.
+The device Keychain stores pending requests, requests awaiting upload and outstanding releases. Preferences retain a fallback until the Keychain write succeeds. During an upgrade, the app checks finished receipts first, then publishes unresolved date-only markers for the current wallet with their original deadlines. If another device clears a published claim before StoreKit history catches up, the app remembers the upload and avoids recreating the claim.
+
+When delivery completes, the app saves the release in the same journal update that clears the local request. Even if the shared read failed, it can release the matching local checkout ID. It retries an interrupted release immediately, on refresh and after relaunch. The wallet checks the original checkout ID and, for a delivery, any verification ID on the shared claim. A retry cannot cancel a replacement or a different transaction.
 
 ### Reconciling purchases
 
 A purchase result, live update, foreground refresh, poll or Restore enters the same queue. Each pass combines verified unfinished transactions, current entitlements and history by transaction ID. A refund or upgrade takes precedence over older copies. The app refreshes the wallet and its shared requests before deciding which receipts match a request. It publishes purchase history, owned products and pending requests together in one `PurchaseState` after completing the wallet work.
 
-Each receipt produces a `DeliveryOutcome`. The same decision controls checkout, transaction completion and the next refresh.
+If the initial wallet read fails while processing receipts, the app retries once unless signed out. An unidentified wallet leaves the purchase queued. Each receipt produces a `DeliveryOutcome` that controls checkout, transaction completion and the next refresh. A signed purchase with a durable grant reports success even if the shared release needs a retry.
 
 | Outcome | Action |
 | --- | --- |
@@ -46,6 +48,8 @@ Each receipt produces a `DeliveryOutcome`. The same decision controls checkout, 
 | Unresolved | Retain the signed checkout for verification, including its shared claim. A failed read or write leaves the delivery available for retry. |
 | Rejected | Leave a foreign or ineligible receipt untouched. Release only the associated interactive checkout. |
 | History only | Use verified history for display without issuing a new grant or clearing an outstanding request. |
+
+An unresolved read for a current annual plan preserves the next installment date. The app also retries with exponential backoff up to five minutes so that a failure on the due date cannot postpone delivery until the following month. Each retry checks the receipt and wallet again.
 
 StoreKit testing can expose a signed subscription before approval. The app checks subscription status before the first grant, even for direct purchase results. If status is unavailable, an existing, unrevoked grant for that exact receipt in the selected wallet proves prior payment. If reading the grant also fails, history remains unresolved unless another receipt proves a purchase. The app can retain an active indicator only for a verified, unexpired current entitlement whose grant it previously confirmed in the same wallet. A matching balance alone proves nothing about that receipt.
 
