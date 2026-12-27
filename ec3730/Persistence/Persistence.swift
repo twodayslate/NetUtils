@@ -24,6 +24,8 @@ struct PersistenceController {
         container = NSPersistentCloudKitContainer(name: "DataModel")
         if inMemory {
             container.persistentStoreDescriptions.first!.url = URL(fileURLWithPath: "/dev/null")
+        } else {
+            container.configureUITestStorageIfRequested()
         }
         container.loadPersistentStores(completionHandler: { _, error in
             if let error = error as NSError? {
@@ -41,5 +43,28 @@ struct PersistenceController {
                 fatalError("Unresolved error \(error), \(error.userInfo)")
             }
         })
+    }
+}
+
+extension NSPersistentCloudKitContainer {
+    /// A test keeps its own on-disk history across app relaunches without sharing
+    /// saved lookups, usage records or CloudKit changes with other tests.
+    func configureUITestStorageIfRequested() {
+        #if DEBUG
+            guard let value = ProcessInfo.processInfo.environment["NETUTILS_UI_TEST_STORE_ID"],
+                  let identifier = UUID(uuidString: value) else { return }
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("NetUtilsUITests", isDirectory: true)
+                .appendingPathComponent(identifier.uuidString, isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            } catch {
+                fatalError("Could not create UI test storage: \(error)")
+            }
+            for description in persistentStoreDescriptions {
+                description.url = directory.appendingPathComponent("\(name).sqlite")
+                description.cloudKitContainerOptions = nil
+            }
+        #endif
     }
 }

@@ -3,7 +3,7 @@ import XCTest
 final class WhoisXMLHostUITests: XCTestCase {
     func testPlaceholderLookupWithAllTools() {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         app.launchArguments = ["UI-Testing"]
         app.launchEnvironment["NETUTILS_GATEWAY_DEVELOPER_KEY"] = ""
         app.launch()
@@ -36,7 +36,7 @@ final class WhoisXMLHostUITests: XCTestCase {
 
     func testAdditionalHostServicesAreEnabledByDefault() {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.isolatedForTesting()
         app.launchArguments = ["UI-Testing"]
         app.launch()
         if app.alerts.buttons["Okay"].waitForExistence(timeout: 3) {

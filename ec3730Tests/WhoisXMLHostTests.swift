@@ -477,6 +477,7 @@ final class WhoisXMLHostTests: XCTestCase {
         session.resetToDefaultState()
         session.clearTransactions()
         session.disableDialogs = true
+        session.timeRate = .realTime
         defer {
             session.clearTransactions()
             session.resetToDefaultState()
@@ -485,10 +486,17 @@ final class WhoisXMLHostTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let storage = UnavailableCreditStorage()
-        let store = StoreKitModel(wallet: CreditWallet(storage: storage), defaults: defaults)
+        let pendingStore = PendingPurchaseStore(service: suite)
+        addTeardownBlock { try await pendingStore.save([:]) }
+        let store = StoreKitModel(wallet: CreditWallet(storage: storage), defaults: defaults,
+                                  pendingStore: pendingStore)
         StoreKitModel.shared = store
-        _ = try await session.buyProduct(identifier: "whois.onetime")
-        try await AppStore.sync()
+        // Establish the local catalog before reading StoreKit history in a fresh test host.
+        // AppStore.sync() is a restore operation and can request account authentication.
+        await store.loadProducts()
+        _ = try XCTUnwrap(store.products["whois.onetime"], "The local StoreKit catalog must be ready")
+        let transaction = try await session.buyProduct(identifier: "whois.onetime", options: [])
+        XCTAssertEqual(transaction.environment, .xcode)
         await store.refreshEntitlements()
         XCTAssertTrue(store.hasLegacyAccessAwaitingConversion(.whois))
 

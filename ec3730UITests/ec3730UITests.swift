@@ -27,7 +27,7 @@ class EC3730UITests: XCTestCase {
         // In UI tests it is usually best to stop immediately when a failure occurs.
         continueAfterFailure = false
         // UI tests must launch the application that they test. Doing this in setup will make sure it happens for each test method.
-        app = XCUIApplication()
+        app = XCUIApplication.isolatedForTesting()
         app.launchArguments += ["UI-Testing"]
         setupSnapshot(app)
         app.resetAuthorizationStatus(for: .location)
@@ -2941,6 +2941,26 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(app.buttons["scanner-scan"].isEnabled)
         XCTAssertFalse(app.staticTexts["Stop scan"].exists)
         XCTAssertFalse(app.staticTexts["Scan complete"].exists)
+    }
+
+    func testSavedLookupStorageIsIsolatedAndSurvivesRelaunch() {
+        openTimeMachineWithLocalLookups()
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "UI-Testing" }
+        app.launch()
+        openVC("Host")
+        app.buttons["host-query-history"].tap()
+        let saved = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "queryThread-"))
+        XCTAssertTrue(saved.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(saved.count, 1, "The same fixture must retain its saved lookup after relaunch")
+
+        app.terminate()
+        app.launchEnvironment["NETUTILS_UI_TEST_STORE_ID"] = UUID().uuidString
+        app.launch()
+        openVC("Host")
+        app.buttons["host-query-history"].tap()
+        XCTAssertTrue(app.staticTexts["No Saved Lookups"].waitForExistence(timeout: 5),
+                      "A different fixture must not inherit the previous fixture's history")
     }
 
     func testTimeMachineFullScreenAndHistoricalComparison() throws {
