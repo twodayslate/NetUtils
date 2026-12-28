@@ -1114,6 +1114,7 @@ struct HostOnboardingCompanion: View {
     let expand: () -> Void
     let finish: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var showCloseConfirmation = false
 
     private var usesCompactControls: Bool { compactControls || dynamicTypeSize.isAccessibilitySize }
     private var step: HostOnboardingStep { flow.step }
@@ -1206,13 +1207,19 @@ struct HostOnboardingCompanion: View {
                 .accessibilityLabel("Expand Onboarding")
                 .accessibilityIdentifier("host-expand-onboarding")
 
-                Button(action: finish) {
+                Button { showCloseConfirmation = true } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 20, weight: .semibold))
                         .frame(minWidth: 44, minHeight: 44)
                 }
-                .accessibilityLabel("Finish onboarding")
+                .accessibilityLabel("Close Guide")
                 .accessibilityIdentifier("host-finish-onboarding")
+                .confirmationDialog("Close the guide?", isPresented: $showCloseConfirmation, titleVisibility: .visible) {
+                    Button("Close Guide", action: finish)
+                    Button("Continue Guide", role: .cancel) {}
+                } message: {
+                    Text("You can reopen the full guide anytime in Settings → Host → Show Onboarding Again.")
+                }
             }
             .font(.system(size: 18, weight: .semibold))
 

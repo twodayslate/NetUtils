@@ -146,12 +146,8 @@ struct HostView: View {
                                        description: Text("Run the free example.com lookup to explore its results."))
             }
             if !showFullOnboarding, !hasLookupContent, draft.mode != .guided {
-                HStack {
-                    Text("Tools").font(.title2.bold())
-                    Spacer()
-                    Button("Back to Start", action: restartOnboarding)
-                        .accessibilityIdentifier("host-back-to-start")
-                }
+                Text("Tools").font(.title2.bold())
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
