@@ -321,17 +321,25 @@ private struct CreditUsageActivitySection: View {
 #endif
 
 private enum UsageKeyProvider: String, CaseIterable, Identifiable {
-    case whois, webRisk
+    case whois, webRisk, treg
     var id: Self {
         self
     }
 
     var title: LocalizedStringResource {
-        self == .whois ? "WhoisXML API Key" : "Google Web Risk API Key"
+        switch self {
+        case .whois: "WhoisXML API Key"
+        case .webRisk: "Google Web Risk API Key"
+        case .treg: "Treg API Key"
+        }
     }
 
     var feed: DataFeedPurchaseProtocol {
-        self == .whois ? WhoisXml.current : GoogleWebRisk.current
+        switch self {
+        case .whois: WhoisXml.current
+        case .webRisk: GoogleWebRisk.current
+        case .treg: Treg.current
+        }
     }
 }
 
