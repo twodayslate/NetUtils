@@ -366,17 +366,10 @@ struct HostView: View {
             ToolbarItem(id: "host-tool-filter", placement: .topBarTrailing) {
                 HostToolFilterMenu(showSettings: $showToolSettings, showToolOnboarding: $showToolOnboarding,
                                    sections: displayedTools, hiddenTools: hiddenTools,
-                                   inReplay: isOnboardingDemo) {
-                    if hasLookupContent, !showFullOnboarding {
-                        if draft.mode == .dismissed {
-                            draft.prepareGuide(in: model)
-                            draft.mode = .browsing
-                        }
-                    } else {
-                        restartOnboarding()
-                    }
-                }
-                .disabled(showsStart || waitingForExample)
+                                   inReplay: isOnboardingDemo,
+                                   offersToolChoices: model.offersToolChoices(creditBalance: store.creditBalance,
+                                                                              toolOverrides: draft.toolOverrides))
+                    .disabled(showsStart || waitingForExample)
             }
             ToolbarItem(placement: .navigationBarTrailing, content: {
                 Button {
@@ -502,12 +495,6 @@ struct HostView: View {
             && WhoisXml.current.userKey == nil
     }
 
-    private func restartOnboarding() {
-        draft.restartOnboarding(in: model)
-        // An explicit restart also works when Browse Tools disabled the last personal tool.
-        showFullOnboarding = true
-    }
-
     private func resumeFromOnboarding() {
         draft.onboarding.didNavigate()
         showFullOnboarding = false
@@ -617,7 +604,7 @@ private struct HostToolFilterMenu: View {
     let sections: [HostViewSection]
     @Binding var hiddenTools: [String]
     let inReplay: Bool
-    let showGuide: () -> Void
+    let offersToolChoices: Bool
 
     private var isFiltered: Bool {
         sections.contains { hiddenTools.contains($0.sectionModel.service.name) }
@@ -625,15 +612,13 @@ private struct HostToolFilterMenu: View {
 
     var body: some View {
         Menu {
-            Button("Host Guide", systemImage: "questionmark.circle") {
-                showGuide()
+            if offersToolChoices {
+                Button("Tools & Credits", systemImage: "sparkles") {
+                    showToolOnboarding = true
+                }
+                .disabled(model.isQuerying)
+                .accessibilityIdentifier("host-choose-tool-preset")
             }
-            .accessibilityIdentifier("host-guide")
-            Button("Choose Free or Paid Tools", systemImage: "slider.horizontal.3") {
-                showToolOnboarding = true
-            }
-            .disabled(model.isQuerying)
-            .accessibilityIdentifier("host-choose-tool-preset")
             Button {
                 showSettings = true
             } label: {

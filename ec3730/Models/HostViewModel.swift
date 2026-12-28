@@ -244,6 +244,10 @@ class HostViewModel: ObservableObject {
         }
     }
 
+    func offersToolChoices(creditBalance: Int?, toolOverrides: HostToolPreferences = .init()) -> Bool {
+        (creditBalance ?? 0) <= 0 || !hasPaidTools(toolOverrides: toolOverrides)
+    }
+
     /// An additional result is pinned above the list and replaces its saved tool for this lookup.
     func movableSections(inReplay: Bool) -> [HostViewSection] {
         if inReplay { return visibleReplaySections }

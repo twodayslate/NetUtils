@@ -566,6 +566,39 @@ final class HostToolSettingsTests: XCTestCase {
         XCTAssertTrue(model.hasPaidTools(toolOverrides: overrides))
     }
 
+    func testToolChoicesFollowCreditsAndEnabledPaidTools() throws {
+        let suite = "HostToolChoices.\(UUID())"
+        let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { storage.removePersistentDomain(forName: suite) }
+        let model = HostViewModel(defaults: storage)
+        XCTAssertTrue(model.offersToolChoices(creditBalance: nil))
+        XCTAssertTrue(model.offersToolChoices(creditBalance: 0))
+        XCTAssertFalse(model.offersToolChoices(creditBalance: 1))
+
+        // Free example pricing and visibility do not change which tools are enabled.
+        XCTAssertEqual(model.estimatedCreditCost(for: URL(string: "https://example.com")), 0)
+        model.hiddenTools = model.sections.map(\.sectionModel.service.name)
+        XCTAssertFalse(model.offersToolChoices(creditBalance: 1))
+
+        model.applyToolPreset(freeOnly: true)
+        for balance in [nil, 0, 1, 10000] as [Int?] {
+            XCTAssertTrue(model.offersToolChoices(creditBalance: balance))
+        }
+        XCTAssertTrue(HostViewModel(defaults: storage).offersToolChoices(creditBalance: 10000))
+
+        model.applyToolPreset(freeOnly: false)
+        var overrides = HostToolPreferences()
+        for tool in HostTool.allCases where tool.isPaid {
+            let enabled = try XCTUnwrap(tool.options.first { $0.id == "enabled" })
+            overrides.set("0", for: tool, option: enabled)
+        }
+        XCTAssertTrue(model.offersToolChoices(creditBalance: 1, toolOverrides: overrides))
+        let enabled = try XCTUnwrap(HostTool.whois.options.first { $0.id == "enabled" })
+        overrides.set("1", for: .whois, option: enabled)
+        XCTAssertFalse(model.offersToolChoices(creditBalance: 1, toolOverrides: overrides))
+        XCTAssertTrue(model.offersToolChoices(creditBalance: 0, toolOverrides: overrides))
+    }
+
     func testDefaultsPersistAndSingleOptionOverridesInheritOtherDefaults() throws {
         let suite = "HostToolSettingsTests.\(UUID())"
         let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
