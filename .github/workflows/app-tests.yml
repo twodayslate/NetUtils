@@ -22,15 +22,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Use configured Xcode
-        id: xcode
-        uses: maxim-lobanov/setup-xcode@1242409711ff5721add51979e9e11e23ebb7e5a4 # v1
+      - name: Pin Xcode for this job
+        uses: twodayslate/apple-ci/actions/setup-xcode@566359a02b1abce893cae9c779804dd3c75fd6d7 # v1.0.0
         with:
-          xcode-version: ${{ env.XCODE_VERSION }}
+          version: ${{ env.XCODE_VERSION }}
+          platforms: iOS
+          metal: 'true'
 
-      - name: Prepare Xcode
-        env:
-          XCODE_APP_PATH: ${{ steps.xcode.outputs.path }}
+      - name: Prepare host build tools
         run: bash Scripts/CI/prepare-xcode.sh
 
       - name: Test Core Data, StoreKit and credit migrations

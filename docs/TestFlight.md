@@ -1,5 +1,7 @@
 # TestFlight publishing
 
+For local CI checks, [install the pinned apple-ci helpers](../.github/APPLE-CI.md) first. GitHub Actions installs them after checkout.
+
 The `TestFlight` GitHub Actions workflow archives and uploads NetUtils whenever
 `master` is pushed. It can also be run manually against `master`. Pull requests
 do not trigger this workflow. The separate `CI checks` workflow validates the
