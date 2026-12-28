@@ -68,13 +68,14 @@ with the Production CloudKit environment.
 
 ## Versions and testers
 
-The release version remains the project's `MARKETING_VERSION`. Like
-ChainOfCustody, publishing installs the App Store Connect CLI. Inside the
-serialized release, the CLI checks processed builds and in-flight uploads for
-this app's iOS builds. The workflow chooses the next whole number above the
-highest observed build, with a minimum of `1001`. For example, an existing
-`1011.1` yields `1012`, even when retrying an older Actions run. The workflow
-fails if the lookup fails or the next number exceeds `9999`.
+The build number uses the UTC year and the TestFlight workflow's
+`GITHUB_RUN_NUMBER`. For example, run 100 in 2027 builds `2027.100`.
+The marketing version stays in the project.
+
+The App Store Connect CLI checks both processed and in-flight builds.
+Publishing stops if the lookup fails or an equal or newer build exists.
+Rerunning a job keeps its run number. If a build was already uploaded,
+start a new TestFlight workflow on the default branch for a fresh number.
 
 What to Test starts with “Bug fixes and improvements.” followed by a blank
 line and one abbreviated commit ID per line, oldest first. The upload omits
