@@ -1482,7 +1482,7 @@ private struct HostGuideStep: View {
         .background(Color(uiColor: .systemGroupedBackground))
 }
 
-/// Explains the tradeoff before applying either saved tool selection.
+/// Leads with the value of paid tools, then explains coverage and credit costs.
 struct HostToolOnboardingView: View {
     let isQuerying: Bool
     let usesOnlyFreeTools: Bool
@@ -1497,46 +1497,17 @@ struct HostToolOnboardingView: View {
         NavigationStack {
             List {
                 Section {
-                    HostPaidToolsOffer(usesOnlyFreeTools: usesOnlyFreeTools, creditBalance: creditBalance,
-                                       isQuerying: isQuerying, enablePaidTools: { apply(freeOnly: false) },
-                                       viewPlans: { showsPlans = true }, estimatedCost: estimatedPaidCost,
-                                       hasSubscription: hasSubscription)
+                    HostToolUpgradeOffer(usesOnlyFreeTools: usesOnlyFreeTools, creditBalance: creditBalance,
+                                         estimatedCost: estimatedPaidCost, hasSubscription: hasSubscription,
+                                         isQuerying: isQuerying, enableTools: { apply(freeOnly: false) },
+                                         viewPlans: { showsPlans = true })
                         .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                 }
-                Section {
-                    Text("Free tools cover the basics. Paid services add context that can matter when investigating a host or checking its security.")
-                }
-
-                Section("Included with Free Tools") {
-                    Label("IP address lookup", systemImage: "network")
-                    Label("Basic WHOIS registration data", systemImage: "person.text.rectangle")
-                    Label("Adult content and malware DNS filtering check", systemImage: "shield.lefthalf.filled")
-                    Label("URL components", systemImage: "link")
-                }
-
-                Section {
-                    Label("Full DNS records, including mail servers", systemImage: "server.rack")
-                    Label("IP geolocation and network intelligence", systemImage: "mappin.and.ellipse")
-                    Label("Hosted reputation and threat intelligence", systemImage: "exclamationmark.shield")
-                    Label("Related domains, certificates, and website technologies", systemImage: "point.3.connected.trianglepath.dotted")
-                } header: {
-                    Text("What Free Tools Leave Out")
-                } footer: {
-                    Text("Free tools alone leave out important data. A basic DNS filtering check does not include the additional reputation and threat checks from paid services. Results vary by host and provider.")
-                }
-
-                Section {
-                    Button("Enable All Tools") { apply(freeOnly: false) }
-                        .accessibilityIdentifier("host-use-all-tools")
-                    Button("Use Free Tools Only") { apply(freeOnly: true) }
-                        .accessibilityIdentifier("host-use-free-tools")
-                        .disabled(isQuerying)
-                } footer: {
-                    Text("Your choice is saved for future lookups. Enabling tools does not run them. Review the credit estimate before tapping Lookup; hosted tools may use credits. You can change individual tools in Manage Tools.")
-                }
-                .disabled(isQuerying)
+                HostPaidToolCoverageSection(estimatedCost: estimatedPaidCost)
+                HostFreeToolSelectionSection(isQuerying: isQuerying, selectTools: { apply(freeOnly: true) })
             }
-            .navigationTitle("Choose Host Tools")
+            .navigationTitle("Tools & Credits")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -1553,5 +1524,138 @@ struct HostToolOnboardingView: View {
     private func apply(freeOnly: Bool) {
         selectTools(freeOnly)
         dismiss()
+    }
+}
+
+private struct HostToolUpgradeOffer: View {
+    let usesOnlyFreeTools: Bool
+    let creditBalance: Int?
+    let estimatedCost: Int?
+    let hasSubscription: Bool
+    let isQuerying: Bool
+    let enableTools: () -> Void
+    let viewPlans: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label("Go beyond basic lookups", systemImage: "sparkles")
+                .font(.title2.bold())
+                .foregroundStyle(.tint)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("host-tool-upgrade-offer")
+            Text("Uncover DNS and email issues, investigate threat signals, and connect related domains with paid host intelligence.")
+                .foregroundStyle(.secondary)
+
+            if let creditBalance, creditBalance > 0 {
+                Text("You have \(creditBalance.formatted()) credits ready to use.")
+                    .font(.subheadline.bold())
+            }
+
+            HostToolUpgradeActions(usesOnlyFreeTools: usesOnlyFreeTools, creditBalance: creditBalance,
+                                   estimatedCost: estimatedCost, hasSubscription: hasSubscription,
+                                   enableTools: enableTools, viewPlans: viewPlans)
+                .disabled(isQuerying)
+
+            Text("One balance for every paid tool. Buy credits as needed, or subscribe for regular credit grants. Credits do not expire.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(20)
+        .background(Color.accentColor.opacity(0.06), in: .rect(cornerRadius: 24))
+    }
+}
+
+private struct HostToolUpgradeActions: View {
+    let usesOnlyFreeTools: Bool
+    let creditBalance: Int?
+    let estimatedCost: Int?
+    let hasSubscription: Bool
+    let enableTools: () -> Void
+    let viewPlans: () -> Void
+
+    private var canUseExistingCredits: Bool {
+        if estimatedCost == 0 { return true }
+        return (creditBalance ?? 0) >= max(1, estimatedCost ?? 1)
+    }
+
+    private var plansTitle: LocalizedStringResource {
+        hasSubscription ? "Buy More Credits" : "Buy Credits or Subscribe"
+    }
+
+    private var enableTitle: LocalizedStringResource {
+        usesOnlyFreeTools ? "Enable Paid Tools" : "Enable All Tools"
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if usesOnlyFreeTools, canUseExistingCredits {
+                Button(action: enableTools) {
+                    Label { Text(enableTitle) } icon: { Image(systemName: "sparkles") }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("host-use-all-tools")
+                Button(action: viewPlans) {
+                    Text(plansTitle).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .accessibilityIdentifier("host-onboarding-plans")
+            } else {
+                Button(action: viewPlans) {
+                    Label { Text(plansTitle) } icon: { Image(systemName: "creditcard") }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("host-onboarding-plans")
+                Button(action: enableTools) {
+                    Text(enableTitle).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .accessibilityIdentifier("host-use-all-tools")
+            }
+        }
+    }
+}
+
+private struct HostFreeToolSelectionSection: View {
+    let isQuerying: Bool
+    let selectTools: () -> Void
+
+    var body: some View {
+        Section {
+            Label("IP address lookup", systemImage: "network")
+            Label("Basic WHOIS registration data", systemImage: "person.text.rectangle")
+            Label("Adult content and malware DNS filtering check", systemImage: "shield.lefthalf.filled")
+            Label("URL components", systemImage: "link")
+            Button("Use Free Tools Only", action: selectTools)
+                .disabled(isQuerying)
+                .accessibilityIdentifier("host-use-free-tools")
+        } header: {
+            Text("Free Tools")
+        } footer: {
+            Text("A starting point for quick lookups. DNS filtering is a basic check; it does not include the reputation and threat reports available from paid services.")
+        }
+    }
+}
+
+private struct HostPaidToolCoverageSection: View {
+    let estimatedCost: Int?
+
+    var body: some View {
+        Section {
+            Label("Full DNS records and mail servers", systemImage: "server.rack")
+            Label("IP geolocation and network details", systemImage: "mappin.and.ellipse")
+            Label("Reputation and threat reports", systemImage: "exclamationmark.shield")
+            Label("Related domains, certificates, and website technologies", systemImage: "point.3.connected.trianglepath.dotted")
+            if let estimatedCost {
+                Text("All tools: up to \(estimatedCost.formatted()) credits per lookup on a non-example host. Choose individual tools to lower the cost.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("host-onboarding-paid-estimate")
+            }
+        } header: {
+            Text("What Paid Tools Add")
+        } footer: {
+            Text("Your selection is saved for future lookups. Enabling tools does not run a lookup or spend credits. Review the estimate before tapping Lookup, or customize your selection in Manage Tools. Results vary by host and provider.")
+        }
     }
 }
