@@ -98,15 +98,17 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
     let serviceId: String
     let token: String?
     let authenticationKey: String
+    let authenticationType: GatewayServiceAuthType
     /// The app's free URL policy opts normal provider requests into shared caching.
     var serverCacheTarget: URL?
 
     init(host: String, path: String, queryItems: [URLQueryItem], serviceName: String,
-         serviceId: String, token: String?, authenticationKey: String) {
+         serviceId: String, token: String?, authenticationKey: String, authenticationType: GatewayServiceAuthType = .query) {
         self.serviceName = serviceName
         self.serviceId = serviceId
         self.token = token
         self.authenticationKey = authenticationKey
+        self.authenticationType = authenticationType
         super.init(host: host, path: path, queryItems: queryItems)
     }
 
@@ -130,7 +132,7 @@ class GatewayDataFeedEndpoint: DataFeedEndpoint {
         request.setValue(upstreamHost, forHTTPHeaderField: "x-gateway-service-host")
         request.setValue(serviceName, forHTTPHeaderField: "x-gateway-service-name")
         request.setValue(serviceId, forHTTPHeaderField: "x-gateway-service-id")
-        request.setValue(GatewayServiceAuthType.query.rawValue, forHTTPHeaderField: "x-gateway-service-auth-type")
+        request.setValue(authenticationType.rawValue, forHTTPHeaderField: "x-gateway-service-auth-type")
         request.setValue(authenticationKey, forHTTPHeaderField: "x-gateway-service-auth-key")
         request.setValue(serverCacheTarget == nil ? token : nil, forHTTPHeaderField: "x-gateway-service-token")
         request.setValue(Bundle.main.bundleIdentifier, forHTTPHeaderField: "x-gateway-bundle-identifier")

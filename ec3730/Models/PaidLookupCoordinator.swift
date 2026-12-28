@@ -115,6 +115,7 @@ private final class PaidLookupCallers: @unchecked Sendable {
 
 extension Service {
     var creditServiceID: String? {
+        if let service = self as? TregHostService { return service.api.serviceID }
         if let service = self as? WhoisXMLService { return service.id }
         if self is GoogleWebRisk.GoogleWebRiskLookupService { return "webRisk" }
         return nil

@@ -84,11 +84,11 @@ final class CachedLookupTests: XCTestCase {
                 guard case let .completed(errors) = outcome else { return XCTFail("Free replay was blocked") }
                 XCTAssertTrue(errors.isEmpty, errors.map(\.localizedDescription).joined(separator: "\n"))
             }
-            XCTAssertEqual(model.resultSections.count, 27)
+            XCTAssertEqual(model.resultSections.count, HostTool.allCases.count)
             XCTAssertEqual(Set(draft.results(in: model, demo: true).map(\.sectionModel.service.name)), Set(names))
             XCTAssertTrue(model.resultSections.allSatisfy { $0.sectionModel.querySettings?.isEnabled != false })
             let hosted = CacheTestProtocol.requests.filter { $0.url?.path != "/_gateway/cache" }
-            XCTAssertEqual(Set(hosted.compactMap { $0.value(forHTTPHeaderField: "x-gateway-service-id") }).count, 23)
+            XCTAssertEqual(Set(hosted.compactMap { $0.value(forHTTPHeaderField: "x-gateway-service-id") }).count, CreditCatalog.serviceCharges.count)
             XCTAssertTrue(hosted.allSatisfy { $0.value(forHTTPHeaderField: "x-gateway-cache-ttl") == "7776000" })
             XCTAssertEqual(storage.calls, 0)
             XCTAssertFalse(StoreKitModel.shared.hasCheckedEntitlements)
@@ -99,7 +99,7 @@ final class CachedLookupTests: XCTestCase {
             XCTAssertNotEqual(model.visibleReplaySections.map(\.sectionModel.service.name), original)
             model.moveVisibleTool(HostTool.urlParse.serviceName, by: 1, inReplay: true)
             model.setToolVisibility(HostTool.urlParse.serviceName, isVisible: false, inReplay: true)
-            XCTAssertEqual(model.visibleReplaySections.count, 26)
+            XCTAssertEqual(model.visibleReplaySections.count, original.count - 1)
             XCTAssertEqual(model.order, order)
             XCTAssertEqual(model.disabledTools, disabled)
             XCTAssertEqual(model.hiddenTools, hidden)
@@ -889,7 +889,7 @@ final class CachedLookupTests: XCTestCase {
             let model = HostViewModel(defaults: defaults)
             XCTAssertFalse(model.hasStartedLookup)
             XCTAssertTrue(model.disabledTools.isEmpty)
-            XCTAssertEqual(model.sections.count, 27)
+            XCTAssertEqual(model.sections.count, HostTool.allCases.count)
             let sections = model.sections.map(\.sectionModel).filter { $0.service.creditServiceID != nil }
             var localSections = [CachedLocalLookupSpy]()
             // Keep the actual default catalog and stub only the four local tools' network work.
@@ -901,7 +901,7 @@ final class CachedLookupTests: XCTestCase {
                 return HostViewSection(model: model, sectionModel: spy)
             }
             let target = URL(string: "https://example.com/")!
-            XCTAssertEqual(sections.count, 23)
+            XCTAssertEqual(sections.count, CreditCatalog.serviceCharges.count)
             XCTAssertEqual(model.estimatedCreditCost(for: target), 0)
             XCTAssertGreaterThan(model.estimatedCreditCost(for: URL(string: "https://google.com")), 0)
             for section in sections { XCTAssertTrue(section.canQuery(url: target), section.service.name) }
@@ -1021,6 +1021,8 @@ final class CachedLookupTests: XCTestCase {
         let authentication = GatewayDataFeedEndpoint.authenticationProvider
         let whoisSession = WhoisXml.session
         let googleSession = GoogleWebRisk.session
+        let tregSession = Treg.session
+        let tregKey = Treg.current.userKey
         let whoisKey = WhoisXml.current.userKey
         let googleKey = GoogleWebRisk.current.userKey
         let toolDefaults = UserDefaults.standard.object(forKey: HostToolPreferences.defaultsKey)
@@ -1032,6 +1034,8 @@ final class CachedLookupTests: XCTestCase {
         let session = URLSession(configuration: configuration)
         WhoisXml.session = session
         GoogleWebRisk.session = session
+        Treg.session = session
+        Treg.current.userKey = nil
         WhoisXml.current.userKey = nil
         GoogleWebRisk.current.userKey = nil
         CacheTestProtocol.reset()
@@ -1039,6 +1043,8 @@ final class CachedLookupTests: XCTestCase {
             session.invalidateAndCancel()
             WhoisXml.session = whoisSession
             GoogleWebRisk.session = googleSession
+            Treg.session = tregSession
+            Treg.current.userKey = tregKey
             WhoisXml.current.userKey = whoisKey
             GoogleWebRisk.current.userKey = googleKey
             UserDefaults.standard.set(toolDefaults, forKey: HostToolPreferences.defaultsKey)
@@ -1095,6 +1101,7 @@ private final class CacheTestProtocol: URLProtocol {
         mode = .cacheHit
         responseOverrides = [:]
     }
+
     override class func canInit(with _: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
@@ -1130,6 +1137,8 @@ private final class CacheTestProtocol: URLProtocol {
                 }
                 let recordsJSON = String(data: try! JSONSerialization.data(withJSONObject: records), encoding: .utf8)!
                 data = Data("{\"DNSData\":{\"domainName\":\"example.com\",\"types\":[1],\"dnsTypes\":\"_all\",\"audit\":\(audit),\"dnsRecords\":\(recordsJSON)}}".utf8)
+            } else if let api = TregHostAPI.allCases.first(where: { $0.serviceID == tool }) {
+                data = Data(api.demoJSON.utf8)
             } else if tool == "whoisxml-website-screenshot" {
                 let fixture = try! JSONDecoder().decode([String: String].self, from: Data(WhoisXMLHostAPI.screenshot.demoJSON.utf8))
                 data = Data(fixture["imageBase64"]!.utf8)

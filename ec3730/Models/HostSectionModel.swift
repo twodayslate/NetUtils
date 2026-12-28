@@ -197,6 +197,7 @@ class HostSectionModel: ObservableObject, Equatable, Identifiable, Hashable {
             CloudflareFamilyDNSSectionModel(),
             UrlParsedModel(),
         ] + WhoisXMLHostAPI.allCases.map { WhoisXMLLookupSectionModel(api: $0) }
+            + TregHostAPI.allCases.map { TregLookupSectionModel(api: $0) }
     }
 
     @MainActor

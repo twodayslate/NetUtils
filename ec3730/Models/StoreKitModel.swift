@@ -164,7 +164,8 @@ final class StoreKitModel: ObservableObject {
     }
 
     func hasLegacyAccessAwaitingConversion(_ group: PurchaseGroup) -> Bool {
-        group.productIDs.contains { purchasedIdentifiers.contains($0) && !convertedLegacyProducts.contains($0) }
+        // Shared credit products grant a balance; owning one never grants unmetered access.
+        group != .credits && group.productIDs.contains { purchasedIdentifiers.contains($0) && !convertedLegacyProducts.contains($0) }
     }
 
     func canUseHostedService(id: String, group: PurchaseGroup) -> Bool {

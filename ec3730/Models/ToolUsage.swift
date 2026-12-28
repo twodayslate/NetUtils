@@ -53,7 +53,7 @@ enum ToolUsageStore {
 
     /// Exact legacy service names retain attribution without changing the store schema.
     private static let serviceIDsByName: [String: String] = {
-        let services = WhoisXml.current.services + GoogleWebRisk.current.services
+        let services = WhoisXml.current.services + GoogleWebRisk.current.services + Treg.current.services
             + LocalDns.current.services + URLParsedFeed.current.services + CloudflareFamilyDNS.current.services + FreeWhois.current.services
         return Dictionary(services.map { ($0.name, $0.usageServiceID) }, uniquingKeysWith: { first, _ in first })
     }()

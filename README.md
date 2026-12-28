@@ -56,7 +56,7 @@ Users can enter their own service API keys under **Settings → Data Feeds** to 
 
 Open `ec3730.xcworkspace` and run the `ec3730` scheme to test purchases locally with `ec3730/Store.storekit`. The `ec3730Tests` target uses the same catalog for its StoreKit tests.
 
-See [Gateway integration](docs/Gateway.md) for upstream secrets and live verification tests.
+See [Gateway integration](docs/Gateway.md) for upstream secrets and live verification tests. [Treg Host tools](docs/Treg.md) add paid Mail Security, Domain Authority, Backlink Summary, and Search Traffic checks.
 
 WhoisXML and Google Web Risk require App Attest for NetUtils. Device and release builds fail if app verification is unavailable. Debug physical-device builds use the separate `netutils-development` App Attest identity. Debug simulator runs use `netutils` and can use an app-scoped credential injected through `NETUTILS_GATEWAY_DEVELOPER_KEY`; keep its value outside the repository.
 

@@ -241,6 +241,7 @@ final class StoreKitCreditRegressionTests: StoreKitCreditTestCase {
         XCTAssertFalse(reopened.hasPendingPurchase)
         XCTAssertEqual(reopened.owns(.credits), subscription)
         XCTAssertEqual(reopened.purchasedIdentifiers.contains(productID), subscription)
+        XCTAssertFalse(reopened.hasLegacyAccessAwaitingConversion(.credits), "Credit subscriptions must not bypass charges for Treg tools")
         await reopened.refreshEntitlements()
         XCTAssertEqual(reopened.creditBalance, credits)
     }

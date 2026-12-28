@@ -175,6 +175,18 @@ class HostViewModel: ObservableObject {
         if !previouslyOptIn.isEmpty, previouslyOptIn.isSubset(of: Set(disabled)) {
             disabled.removeAll { previouslyOptIn.contains($0) }
         }
+        // Keep an existing Basic selection free when the paid catalog grows.
+        let tregMigrationKey = "host.tregToolsIntroduced.v1"
+        if !defaults.bool(forKey: tregMigrationKey) {
+            let previousPaidTools = HostTool.allCases.filter { $0.isPaid && TregHostAPI(rawValue: $0.rawValue) == nil }
+            let preferences = HostToolPreferences.load(from: defaults)
+            if previousPaidTools.allSatisfy({ disabled.contains($0.serviceName) || !preferences.configuration(for: $0).isEnabled }) {
+                for name in TregHostAPI.allCases.map(\.name) where !disabled.contains(name) {
+                    disabled.append(name)
+                }
+            }
+            defaults.set(true, forKey: tregMigrationKey)
+        }
         disabledTools = disabled
         defaults.set(disabled, forKey: Self.disabledToolsKey)
         defaults.removeObject(forKey: Self.knownWhoisServicesKey)

@@ -1478,7 +1478,7 @@ class EC3730UITests: XCTestCase {
     private func checkHostPlansEstimate() {
         XCTAssertTrue(app.navigationBars["NetUtils Credits"].waitForExistence(timeout: 5))
         let header = app.tables.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS[c] %@", "Up to 4,160 credits")
+            NSPredicate(format: "label CONTAINS[c] %@", "Up to 4,250 credits")
         ).firstMatch
         XCTAssertTrue(header.waitForExistence(timeout: 5))
     }
@@ -2095,6 +2095,42 @@ class EC3730UITests: XCTestCase {
         XCTAssertTrue(directUse.label.contains("WHOIS"), directUse.label)
         XCTAssertFalse(directUse.label.contains("WhoisXML API"), directUse.label)
         attachScreenshot("WHOIS providers in recent tool uses")
+    }
+
+    func testUsageDataFeedsIncludesTregKeyEditor() {
+        app.terminate()
+        app.launchArguments += ["CreditUsage-Demo"]
+        app.launch()
+        openVC("Settings")
+        app.buttons["settings-credit-usage"].tap()
+        XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout: 5))
+        let treg = app.buttons["usage-api-key-treg"]
+        for _ in 0 ..< 16 {
+            if treg.exists, treg.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(treg.isHittable)
+        XCTAssertEqual(treg.label, "Treg API Key")
+        attachScreenshot("Treg in Usage Data Feeds")
+        treg.tap()
+        XCTAssertTrue(app.navigationBars["Treg"].waitForExistence(timeout: 5))
+        let key = app.textFields["API Key"]
+        XCTAssertTrue(key.waitForExistence(timeout: 5))
+        key.tap()
+        key.typeText("treg-ui-test-key")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(key.waitForNonExistence(timeout: 5))
+
+        app.buttons["Usage options"].tap()
+        app.buttons["API Keys"].tap()
+        // Native menu items omit identifiers; exclude the list row with the same label.
+        app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Treg API Key", "usage-api-key-treg")).firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Treg"].waitForExistence(timeout: 5))
+        XCTAssertEqual(key.value as? String, "treg-ui-test-key")
+        key.clearAndEnterText("")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(key.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Usage"].exists)
     }
 
     func testUsageWarnsWhenRemovingKeyForPaidSchedule() throws {

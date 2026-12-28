@@ -67,7 +67,8 @@ struct CreditToolUsage: Identifiable, Equatable {
         case "familyDNS": String(localized: "NSFW Check")
         case CreditUsageReport.unattributedID: String(localized: "Unknown tool")
         case let id where id.hasPrefix("service:"): String(id.dropFirst("service:".count))
-        default: WhoisXMLHostAPI.allCases.first { $0.serviceID == id }?.name ?? String(localized: "Other tool")
+        default: TregHostAPI.allCases.first { $0.serviceID == id }?.name
+            ?? WhoisXMLHostAPI.allCases.first { $0.serviceID == id }?.name ?? String(localized: "Other tool")
         }
     }
 
