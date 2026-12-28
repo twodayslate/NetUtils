@@ -1,5 +1,7 @@
 # CloudKit schema automation
 
+For local CI checks, [install the pinned apple-ci helpers](../.github/APPLE-CI.md) first. GitHub Actions installs them after checkout.
+
 The TestFlight workflow covers the full `iCloud.com.twodayslate.netutils`
 container for team `C6L3992RFB`. Core Data entities come from every current app
 model registered in Xcode: `DataModel` (host history and pings) and

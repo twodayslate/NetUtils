@@ -238,3 +238,7 @@ def preservation_problems(existing, desired):
             elif not value.indexes <= other.indexes:
                 problems.append(f"Unplanned indexes: {name}.{key}")
     return problems
+
+
+# Deployment policy consumed by the pinned apple-ci CloudKit tools.
+USE_LIVE_BASELINE = False
