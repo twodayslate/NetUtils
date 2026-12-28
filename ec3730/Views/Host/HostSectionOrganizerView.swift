@@ -117,6 +117,8 @@ private struct HostToolSettingsRow: View {
                         .foregroundStyle(.secondary)
                         if let api = WhoisXMLHostAPI.allCases.first(where: { $0.name == name }) {
                             Text(api.description).font(.caption).foregroundStyle(.secondary)
+                        } else if let api = TregHostAPI.allCases.first(where: { $0.name == name }) {
+                            Text(api.description).font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

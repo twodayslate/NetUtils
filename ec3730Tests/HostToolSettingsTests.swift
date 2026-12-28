@@ -635,7 +635,7 @@ final class HostToolSettingsTests: XCTestCase {
         let services: [Service] = [LocalDns.lookupService, FreeWhois.lookupService, WhoisXml.whoisService, WhoisXml.dnsService,
                                    WhoisXml.reputationService, WhoisXml.contactsService, WhoisXml.GeoLocationService,
                                    WhoisXml.CategorizationService, GoogleWebRisk.lookupService,
-                                   CloudflareFamilyDNS.lookupService, URLParsedFeed.lookupService] + WhoisXml.additionalServices
+                                   CloudflareFamilyDNS.lookupService, URLParsedFeed.lookupService] + WhoisXml.additionalServices + Treg.current.services
         XCTAssertEqual(Set(services.compactMap(\.hostTool)), Set(HostTool.allCases))
         XCTAssertEqual(tools.count, HostViewModel().sections.count)
         for tool in HostTool.allCases {
@@ -667,16 +667,16 @@ final class HostToolSettingsTests: XCTestCase {
         let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { storage.removePersistentDomain(forName: suite) }
         let model = HostViewModel(defaults: storage)
-        XCTAssertEqual(model.estimatedCreditCost, 4160)
+        XCTAssertEqual(model.estimatedCreditCost, 4250)
         let full = preferences(.reputation, ["mode": "full"])
-        XCTAssertEqual(model.estimatedCreditCost(for: URL(string: "https://example.net"), toolOverrides: full), 5720)
+        XCTAssertEqual(model.estimatedCreditCost(for: URL(string: "https://example.net"), toolOverrides: full), 5810)
         XCTAssertEqual(model.estimatedCreditCost(for: URL(string: "https://example.com"), toolOverrides: full), 2340)
         let section = try XCTUnwrap(model.sections.first { $0.sectionModel.service.hostTool == .reputation })
         section.sectionModel.querySettings = full.configuration(for: .reputation)
-        XCTAssertEqual(model.estimatedCreditCost, 4160)
+        XCTAssertEqual(model.estimatedCreditCost, 4250)
         storage.set(full.rawValue, forKey: HostToolPreferences.defaultsKey)
-        XCTAssertEqual(model.estimatedCreditCost, 5720)
-        XCTAssertEqual(model.estimatedCreditCost(for: nil, toolOverrides: preferences(.reputation, ["enabled": "0"])), 3380)
+        XCTAssertEqual(model.estimatedCreditCost, 5810)
+        XCTAssertEqual(model.estimatedCreditCost(for: nil, toolOverrides: preferences(.reputation, ["enabled": "0"])), 3470)
     }
 
     func testFreeCacheRequiresFactoryRequestOptionsForEveryTool() throws {

@@ -33,6 +33,11 @@
       "host": "website-categorization.whoisxmlapi.com",
       "authMode": "enforce"
     },
+    "treg": {
+      "host": "treg.to",
+      "pathPrefix": "/call",
+      "authMode": "enforce"
+    },
     "google-web-risk": {
       "host": "webrisk.googleapis.com",
       "authMode": "enforce"
@@ -119,6 +124,7 @@
     }
   },
   "gatewayKeyAliases": {
+    "TREG_TO_API_KEY": "TREG_TOKEN",
     "DOMAIN_AVAILABILITY_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
     "REVERSE_IP_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",
     "REVERSE_MX_WHOISXMLAPI_COM_API_KEY": "WWW_WHOISXMLAPI_COM_API_KEY",

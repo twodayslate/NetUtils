@@ -42,11 +42,11 @@ The owner confirmed a DRS replenishment rate of **$30 per 1,000 credits**, or **
 
 The base pack budgets $5.00 in provider cost. With the owner's confirmed 15% Apple commission, its $9.99 price yields $8.4915 before other costs and taxes: a 69.83% markup over the provider budget. The 60,000-credit pack budgets $30.00 and yields $42.4915, a 41.64% markup. The largest pack budgets $65.00 and yields $84.9915, a 30.76% markup. The 500-credit top-up budgets $0.25 and yields $0.8415, a 236.60% markup. The requirement is at least 10% of the USD customer price remaining after the 15% Apple commission and provider budget. The 130,000-credit pack leaves $19.9915, or 19.99% of its price. Gateway overhead, taxes, refunds, and unused subscription allowances remain additional costs.
 
-The annual plan has the lowest receipts per credit among the new paid products: $99.99 × 0.85 / 144,000 = **$0.00059021875**. A tool whose cost fits the $0.0005 credit budget therefore leaves at least **12.99% of the USD customer price** after Apple and the provider. The service-cost regression test checks all 23 paid tools against independent provider purchase quotes and endpoint unit counts; the product-margin test checks the budget against configured StoreKit prices and grants.
+The annual plan has the lowest receipts per credit among the new paid products: $99.99 × 0.85 / 144,000 = **$0.00059021875**. A tool whose cost fits the $0.0005 credit budget therefore leaves at least **12.99% of the USD customer price** after Apple and the provider. The service-cost regression test checks all 27 paid tools against independent provider purchase quotes and endpoint unit counts; the product-margin test checks the budget against configured StoreKit prices and grants.
 
 ## Planned service charges
 
-These charges are configured in `CreditCatalog.swift`. A complete lookup means one invocation of each of the 23 current paid tools, without extra pages or retries. Some tools require a different kind of input, so this budget sums the catalog even when every tool would not be applicable to the same hostname.
+These charges are configured in `CreditCatalog.swift`. A complete lookup means one invocation of each of the 27 current paid tools, without extra pages or retries. Some tools require a different kind of input, so this budget sums the catalog even when every tool would not be applicable to the same hostname.
 
 | Tool | Provider cost basis per invocation (USD) | NetUtils credits |
 | --- | ---: | ---: |
@@ -73,11 +73,17 @@ These charges are configured in `CreditCatalog.swift`. A complete lookup means o
 | Website Technologies (TechRecon) | $0.00690 | 20 |
 | Typosquatting (`checkDomain`, 1 DRS credit) | $0.03000 | 60 |
 | Google Web Risk (Lookup API) | $0.00050 | 10 |
-| **Complete catalog lookup** | **$2.04919** | **4,160** |
+| Mail Security (Crawl4AI via Treg) | $0.00045 | 10 |
+| Domain Authority (Moz via Treg) | $0.006667 | 20 |
+| Backlink Summary (DataForSEO via Treg) | $0.024036 | 50 |
+| Search Traffic (SpyFu via Treg, one month) | $0.00050 | 10 |
+| **Complete catalog lookup** | **$2.080843** | **4,250** |
 
-Five complete lookups cost **20,800 credits**. The 10,000-credit base pack covers **two** complete catalog lookups, so the earlier five-lookup target cannot be met with the current pack quantity and service charges. Preserving that target requires a separate decision about pack price and quantity; increasing its grant alone to 20,800 would budget $10.40 of provider cost against $8.4915 after Apple's commission on a $9.99 sale. Reputation remains in `fast` mode; switching to `full` would require 2,340 credits for Reputation and raise a complete lookup to 5,720 credits.
+Five complete lookups cost **21,250 credits**. The 10,000-credit base pack covers **two** complete catalog lookups, so the earlier five-lookup target cannot be met with the current pack quantity and service charges. Preserving that target requires a separate decision about pack price and quantity; increasing its grant alone to 21,250 would budget $10.625 of provider cost against $8.4915 after Apple's commission on a $9.99 sale. Reputation remains in `fast` mode; switching to `full` would require 2,340 credits for Reputation and raise a complete lookup to 5,810 credits.
 
 Brand Alerts is not implemented or included in these totals. The existing Typosquatting tool calls Bulk Registration Risk's basic `checkDomain` endpoint for one DRS credit. If Brand Alerts is added later, a standard purchased report costs ten DRS credits ($0.30; 600 NetUtils credits); including typos costs 300 DRS credits ($9.00; 18,000 NetUtils credits). It must not inherit the basic Typosquatting charge.
+
+Treg endpoint prices and fixed request limits were checked on December 28, 2026. See [Treg pricing evidence](Treg.md#pricing-evidence-december-28-2026).
 
 ## Sources and assumptions
 

@@ -1478,7 +1478,7 @@ class EC3730UITests: XCTestCase {
     private func checkHostPlansEstimate() {
         XCTAssertTrue(app.navigationBars["NetUtils Credits"].waitForExistence(timeout: 5))
         let header = app.tables.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS[c] %@", "Up to 4,160 credits")
+            NSPredicate(format: "label CONTAINS[c] %@", "Up to 4,250 credits")
         ).firstMatch
         XCTAssertTrue(header.waitForExistence(timeout: 5))
     }

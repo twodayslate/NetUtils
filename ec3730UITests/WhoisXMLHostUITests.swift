@@ -1,6 +1,42 @@
 import XCTest
 
 final class WhoisXMLHostUITests: XCTestCase {
+    func testTregToolsAreEnabledAndPricedInHost() {
+        continueAfterFailure = false
+        let app = XCUIApplication.isolatedForTesting()
+        app.launchArguments = ["UI-Testing"]
+        app.launch()
+        if app.alerts.buttons["Okay"].waitForExistence(timeout: 3) { app.alerts.buttons["Okay"].tap() }
+        let browse = app.buttons["host-browse-tools"]
+        XCTAssertTrue(browse.waitForExistence(timeout: 10))
+        browse.tap()
+        let filter = app.buttons["host-tool-filter"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 10))
+        filter.tap()
+        let manage = app.buttons["Manage Tools"]
+        for _ in 0 ..< 5 where !manage.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        manage.tap()
+        XCTAssertTrue(app.navigationBars["Tools"].waitForExistence(timeout: 5))
+        for (name, tool, cost) in [("Mail Security", "tregMailSecurity", "10"), ("Domain Authority", "tregDomainAuthority", "20"), ("Backlink Summary", "tregBacklinks", "50"), ("Search Traffic", "tregSearchTraffic", "10")] {
+            let toggle = app.switches["host-tool-enabled-" + name]
+            for _ in 0 ..< 16 {
+                if toggle.exists, toggle.isHittable, toggle.frame.maxY <= app.windows.firstMatch.frame.maxY - 40 { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(toggle.isHittable, name)
+            XCTAssertEqual(toggle.value as? String, "1", name)
+            app.buttons["tool-settings-" + tool].tap()
+            let price = app.descendants(matching: .any).matching(identifier: "tool-credit-cost").firstMatch
+            XCTAssertTrue(price.waitForExistence(timeout: 5), name)
+            XCTAssertEqual(price.value as? String, cost, name)
+            app.navigationBars.buttons["Tools"].tap()
+        }
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Treg Host tools and credit prices"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testPlaceholderLookupWithAllTools() {
         continueAfterFailure = false
         let app = XCUIApplication.isolatedForTesting()

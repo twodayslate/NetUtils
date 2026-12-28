@@ -45,7 +45,7 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
                     .accessibilityLabel("Website screenshot")
             ))]
         } else if hasRecords(object) {
-            content = Self.rows(object)
+            content = HostJSONResult.rows(object)
         }
         let saved = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
         latestData = saved
@@ -122,9 +122,13 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
         if let array = value as? [Any] { return array.contains(where: hasValues) }
         return !(value is NSNull)
     }
+}
 
+/// Shared lossless rows for provider JSON, with bounded nesting in the Host list.
+enum HostJSONResult {
+    private static let acronyms: Set<String> = ["SPF", "DMARC", "DKIM", "MX", "DNS", "IP", "URL", "ASN", "TTL", "SSL", "HTTP"]
     @MainActor
-    private static func rows(_ value: Any, depth: Int = 0) -> [CopyCellType] {
+    static func rows(_ value: Any, depth: Int = 0) -> [CopyCellType] {
         if let object = value as? [String: Any] {
             return object.keys.sorted().map { key in row(title: title(key), value: object[key]!, depth: depth) }
         }
@@ -159,8 +163,12 @@ class WhoisXMLLookupSectionModel: HostSectionModel {
 
     private static func title(_ key: String) -> String {
         let known = ["ip": "IP", "ipAddress": "IP Address", "domainName": "Domain Name", "asn": "ASN", "ttl": "TTL", "dns": "DNS", "ssl": "SSL", "URL": "URL"]
-        return known[key] ?? key.replacingOccurrences(of: "([a-z0-9])([A-Z])", with: "$1 $2", options: .regularExpression)
+        if let title = known[key] { return title }
+        let title = key.replacingOccurrences(of: "([a-z0-9])([A-Z])", with: "$1 $2", options: .regularExpression)
             .replacingOccurrences(of: "_", with: " ").capitalized
+        return title.split(separator: " ").map {
+            acronyms.contains($0.uppercased()) ? $0.uppercased() : String($0)
+        }.joined(separator: " ")
     }
 }
 

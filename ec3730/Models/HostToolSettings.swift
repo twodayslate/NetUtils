@@ -5,6 +5,7 @@ enum HostTool: String, CaseIterable, Identifiable {
     case localDNS, freeWhois, whois, dns, reputation, contacts, geolocation, categorization, webRisk, familyDNS, urlParse
     case domainAvailability, reverseIP, reverseMX, reverseNS, reverseDNS, reverseWhois, subdomains, discovery
     case ipNetblocks, sslCertificates, threatIntelligence, screenshot, domainInfo, vpnProxy, techRecon, typosquatting
+    case tregMailSecurity, tregDomainAuthority, tregBacklinks, tregSearchTraffic
 
     var id: String { rawValue }
 
@@ -21,7 +22,7 @@ enum HostTool: String, CaseIterable, Identifiable {
         case .webRisk: "Google Web Risk Lookup API"
         case .familyDNS: "NSFW Check"
         case .urlParse: "Parse URL"
-        default: WhoisXMLHostAPI(rawValue: rawValue)!.name
+        default: TregHostAPI(rawValue: rawValue)?.name ?? WhoisXMLHostAPI(rawValue: rawValue)!.name
         }
     }
 
@@ -34,7 +35,7 @@ enum HostTool: String, CaseIterable, Identifiable {
         case .categorization: "21"
         case .geolocation: "8"
         case .webRisk: "webRisk"
-        default: WhoisXMLHostAPI(rawValue: rawValue)?.serviceID
+        default: TregHostAPI(rawValue: rawValue)?.serviceID ?? WhoisXMLHostAPI(rawValue: rawValue)?.serviceID
         }
     }
 

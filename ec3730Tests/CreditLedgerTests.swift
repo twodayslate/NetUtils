@@ -4,10 +4,10 @@ import XCTest
 final class CreditLedgerTests: XCTestCase {
     @MainActor
     func testCatalogPricesEveryPaidTool() throws {
-        let services = WhoisXml.current.services.compactMap { $0 as? WhoisXMLService }.map(\.id) + ["webRisk"]
+        let services = WhoisXml.current.services.compactMap { $0 as? WhoisXMLService }.map(\.id) + ["webRisk"] + TregHostAPI.allCases.map(\.serviceID)
         XCTAssertEqual(Set(services), Set(CreditCatalog.serviceCharges.keys))
         let completeLookup = try services.reduce(0) { try $0 + XCTUnwrap(CreditCatalog.serviceCharges[$1]) }
-        XCTAssertEqual(completeLookup, 4160)
+        XCTAssertEqual(completeLookup, 4250)
         XCTAssertLessThan(try XCTUnwrap(CreditCatalog.pack(for: "credits.tier1")).credits, completeLookup)
     }
 
@@ -24,6 +24,10 @@ final class CreditLedgerTests: XCTestCase {
             ("21", 2500, 1000, 1),
             ("8", 4900, 100_000, 1),
             ("webRisk", 50, 1000, 1),
+            ("treg-crawl4ai.domains.mail.security", 45, 1000, 1),
+            ("treg-moz.web.url.metrics", 100, 150, 1),
+            ("treg-dataforseo.web.backlinks.summary", 24036, 10000, 1),
+            ("treg-spyfu.google.domain.overview", 50, 1000, 1),
             ("whoisxml-domain-availability", 5000, 2000, 1),
             ("whoisxml-reverse-ip", 3000, 1000, 5),
             ("whoisxml-reverse-mx", 3000, 1000, 5),

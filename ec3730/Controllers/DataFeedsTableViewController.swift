@@ -64,6 +64,7 @@ final class DataFeedsTableViewController: PurchaseTableViewController {
     private let feeds: [(feed: DataFeedPurchaseProtocol, description: String)] = [
         (WhoisXml.current, "Look up WHOIS records, DNS, reputation, contacts, geolocation, and website categories."),
         (GoogleWebRisk.current, "Check URLs for security threats."),
+        (Treg.current, "Check mail security, domain authority, backlinks, and search traffic."),
     ]
 
     override func viewDidLoad() {

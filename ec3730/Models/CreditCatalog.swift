@@ -27,6 +27,10 @@ enum CreditCatalog {
         "21": 50, // Website Categorization: $25 / 1,000 queries
         "8": 10, // Geolocation
         "webRisk": 10,
+        "treg-crawl4ai.domains.mail.security": 10, // $0.00045 per call
+        "treg-moz.web.url.metrics": 20, // $0.006667 for one target, no distributions/history
+        "treg-dataforseo.web.backlinks.summary": 50, // $0.024 + $0.000036 for one summary
+        "treg-spyfu.google.domain.overview": 10, // $0.0005 for one month
         "whoisxml-domain-availability": 60,
         "whoisxml-reverse-ip": 5 * creditsPerDRSCredit,
         "whoisxml-reverse-mx": 5 * creditsPerDRSCredit,

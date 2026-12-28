@@ -63,6 +63,10 @@ Live requests through the gateway returned HTTP 200 for all 16 added services us
 
 The app's 34 targeted unit tests and one Tools picker UI test passed after removing the history tools. Gateway validation passed 22 unit tests, 17 Worker integration tests, TypeScript checking, and lint.
 
+## Treg Host tools
+
+Mail Security, Domain Authority, Backlink Summary, and Search Traffic use the deployed `treg.to` `/call` route, with `HEADER` authentication and upstream key `X-Treg-Token`. The gateway aliases `TREG_TO_API_KEY` to its encrypted `TREG_TOKEN`. These tools require NetUtils credits for hosted live lookups. See [Treg.md](Treg.md) for endpoint contracts, prices, and verification.
+
 ## App Attest
 
 The release gateway app ID is `netutils`, registered to Apple App ID `C6L3992RFB.com.twodayslate.ec3730` for the `gateway` audience. The [registration and service definitions](gateway-netutils.json) protect each listed host with `authMode: enforce`, including balance checks. Other gateway apps and unrelated services retain their existing policy.
