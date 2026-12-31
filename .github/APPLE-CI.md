@@ -20,3 +20,7 @@ For local CI tests, run the following from this repository's root after checkout
 ```
 
 Dependabot checks GitHub Actions weekly and groups changes to apple-ci into one review. Keep all its references at the same full commit SHA. The shared workflow checks this on pull requests.
+
+## Signed iOS archives
+
+The TestFlight workflow uses `apple-ci/actions/download-profiles` to stage each bundle’s profiles in an isolated temporary home. It passes those staging directories to `apple-ci/actions/archive-testflight`, which validates and installs the selected profiles, archives, exports and verifies the IPA, and cleans up its profiles and signing keychain. Profile names and target-specific signing settings remain in `Configuration/TestFlightExportOptions.plist` and `Configuration/TestFlightSigning.xcconfig`. Signing/archive fixtures live in apple-ci.

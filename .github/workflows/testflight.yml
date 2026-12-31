@@ -58,11 +58,11 @@ jobs:
           fetch-depth: 0
 
       - name: Install shared Apple CI tools
-        uses: twodayslate/apple-ci/actions/setup@566359a02b1abce893cae9c779804dd3c75fd6d7 # v1.0.0
+        uses: twodayslate/apple-ci/actions/setup@92a72a9b295fc6ecaf822122e3f4d404b280d1d2 # shared archive actions
 
       - name: Generate TestFlight release notes
         id: release-notes
-        uses: twodayslate/apple-ci/actions/testflight-notes@566359a02b1abce893cae9c779804dd3c75fd6d7 # v1.0.0
+        uses: twodayslate/apple-ci/actions/testflight-notes@92a72a9b295fc6ecaf822122e3f4d404b280d1d2 # shared archive actions
 
       - name: Save TestFlight release notes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -74,7 +74,7 @@ jobs:
           overwrite: true
 
       - name: Pin Xcode for this job
-        uses: twodayslate/apple-ci/actions/setup-xcode@566359a02b1abce893cae9c779804dd3c75fd6d7 # v1.0.0
+        uses: twodayslate/apple-ci/actions/setup-xcode@92a72a9b295fc6ecaf822122e3f4d404b280d1d2 # shared archive actions
         with:
           version: ${{ env.XCODE_VERSION }}
           platforms: iOS
@@ -104,17 +104,11 @@ jobs:
           python3 Scripts/CI/deploy-cloudkit-schema.py --apply
           python3 Scripts/CI/check-cloudkit-schema.py --live
 
-      - name: Import distribution certificate
-        uses: Apple-Actions/import-codesign-certs@288b8ec97b82c66b6f2a6baaf7acc8dfbcbe331c # v7
-        with:
-          p12-file-base64: ${{ secrets.APPSTORE_CERTIFICATES_FILE_BASE64 }}
-          p12-password: ${{ secrets.APPSTORE_CERTIFICATES_PASSWORD }}
-
       - name: Download app provisioning profile
-        uses: Apple-Actions/download-provisioning-profiles@233aa54e59082c0e8a8cf8b0b02c72dea2422ef9 # v7.1.0
+        id: app-profile
+        uses: twodayslate/apple-ci/actions/download-profiles@92a72a9b295fc6ecaf822122e3f4d404b280d1d2 # shared archive actions
         with:
           bundle-id: com.twodayslate.ec3730
-          profile-type: IOS_APP_STORE
           issuer-id: ${{ env.APPSTORE_ISSUER_ID }}
           api-key-id: ${{ env.APPSTORE_API_KEY_ID }}
           api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
@@ -129,28 +123,26 @@ jobs:
           ASC_ISSUER_ID: ${{ env.APPSTORE_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
           ASC_TIMEOUT: 4m
-        uses: twodayslate/apple-ci/actions/build-number@566359a02b1abce893cae9c779804dd3c75fd6d7 # v1.0.0
+        uses: twodayslate/apple-ci/actions/build-number@92a72a9b295fc6ecaf822122e3f4d404b280d1d2 # shared archive actions
         with:
           check-store: 'true'
 
       - name: Build signed IPA
         id: signed-build
-        uses: Apple-Actions/xcodebuild@082b0cef7dd252ee247a2b40358ba5cbe992fad7 # v1
+        uses: twodayslate/apple-ci/actions/archive-testflight@92a72a9b295fc6ecaf822122e3f4d404b280d1d2 # shared archive actions
         with:
           workspace: ec3730.xcworkspace
           scheme: ec3730
-          sdk: iphoneos
-          destination: generic/platform=iOS
-          action: archive
-          archive-path: .build/Archives/NetUtils.xcarchive
-          export-options-plist: Configuration/TestFlightExportOptions.plist
           build-number: ${{ steps.release.outputs.build_number }}
-          extra-arguments: -xcconfig Configuration/TestFlightSigning.xcconfig -skipMacroValidation
-          disable-automatic-package-resolution: "false"
-          output-formatter: ""
+          queue: 'false'
+          allow-dispatch: 'true'
+          certificates-base64: ${{ secrets.APPSTORE_CERTIFICATES_FILE_BASE64 }}
+          certificates-password: ${{ secrets.APPSTORE_CERTIFICATES_PASSWORD }}
+          profile-directories: |
+            ${{ steps.app-profile.outputs.directory }}
 
       - name: Upload app to TestFlight
-        uses: twodayslate/apple-ci/actions/publish-testflight@566359a02b1abce893cae9c779804dd3c75fd6d7 # v1.0.0
+        uses: twodayslate/apple-ci/actions/publish-testflight@92a72a9b295fc6ecaf822122e3f4d404b280d1d2 # shared archive actions
         with:
           allow-dispatch: 'true'
           app-path: ${{ steps.signed-build.outputs.ipa-path }}

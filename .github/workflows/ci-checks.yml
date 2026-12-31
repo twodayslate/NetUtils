@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   lint:
-    uses: twodayslate/apple-ci/.github/workflows/validate.yml@566359a02b1abce893cae9c779804dd3c75fd6d7 # v1.0.0
+    uses: twodayslate/apple-ci/.github/workflows/validate.yml@92a72a9b295fc6ecaf822122e3f4d404b280d1d2 # shared archive actions
     with:
       check-export: true
 
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install shared Apple CI tools
-        uses: twodayslate/apple-ci/actions/setup@566359a02b1abce893cae9c779804dd3c75fd6d7 # v1.0.0
+        uses: twodayslate/apple-ci/actions/setup@92a72a9b295fc6ecaf822122e3f4d404b280d1d2 # shared archive actions
 
       - name: Check the app build scripts
         run: |
