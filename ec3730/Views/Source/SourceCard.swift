@@ -1,5 +1,6 @@
 import Combine
 import Runestone
+import SimpleCommon
 import SwiftUI
 import TreeSitterCSSRunestone
 import TreeSitterHTMLRunestone
@@ -21,6 +22,7 @@ extension TreeSitterLanguage: @retroactive Hashable {
 }
 
 struct SourceCardView: View {
+    @Environment(\.self) private var environment
     private let collapsedPanelHeight: CGFloat = 88
     private let panelSpacing: CGFloat = 8
     @Bindable var draft: SourcePageState
@@ -30,9 +32,17 @@ struct SourceCardView: View {
     }
 
     @State var showShareSheet = false
-    @State private var pageBackgroundColor = UIColor.systemGroupedBackground
-    @State private var pageColorScheme: ColorScheme?
+    @State private var pageBackgroundColor: UIColor?
     @FocusState private var isURLFocused: Bool
+
+    private var pageColorScheme: ColorScheme? {
+        guard let pageBackgroundColor else { return nil }
+        let foreground = Color(uiColor: pageBackgroundColor).contrastingForeground(
+            over: Color(uiColor: .systemGroupedBackground),
+            in: environment
+        )
+        return foreground == .white ? .dark : .light
+    }
 
     var body: some View {
         GeometryReader { reader in
@@ -81,19 +91,10 @@ struct SourceCardView: View {
             }
         }
         .background {
-            Color(uiColor: pageBackgroundColor).ignoresSafeArea(.container, edges: .vertical)
+            Color(uiColor: pageBackgroundColor ?? .systemGroupedBackground).ignoresSafeArea(.container, edges: .vertical)
         }
         .onReceive(draft.webView.publisher(for: \.underPageBackgroundColor)) { color in
-            pageBackgroundColor = color ?? .systemGroupedBackground
-            var red: CGFloat = 0
-            var green: CGFloat = 0
-            var blue: CGFloat = 0
-            guard let color, color.getRed(&red, green: &green, blue: &blue, alpha: nil) else {
-                pageColorScheme = nil
-                return
-            }
-            let brightness = 0.2126 * red + 0.7152 * green + 0.0722 * blue
-            pageColorScheme = brightness < 0.5 ? .dark : .light
+            pageBackgroundColor = color
         }
         .onChange(of: draft.url) {
             if !isURLFocused { draft.urlText = draft.url.absoluteString }
